@@ -19,6 +19,39 @@ _enforcer = casbin.Enforcer(
 )
 
 
+async def require_admin_soc(
+    credentials=Depends(_security),
+    session: AsyncSession = Depends(get_db_session),
+) -> User:
+    """FastAPI dependency — requires admin_soc role."""
+    if credentials is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication credentials were not provided.",
+        )
+    payload = verify_token(credentials.credentials)
+    role = payload.get("role", "")
+    if role != "admin_soc":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="SOC admin role required.",
+        )
+    try:
+        user_id = UUID(payload["sub"])
+    except (KeyError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token subject."
+        ) from exc
+    statement = select(User).where(User.id == user_id, User.is_active.is_(True))
+    user = (await session.execute(statement)).scalar_one_or_none()
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="User not found or inactive.",
+        )
+    return user
+
+
 def get_current_user_with_rbac(required_role: str):
     async def dependency(
         request: Request,

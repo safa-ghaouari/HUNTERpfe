@@ -6,15 +6,23 @@ from prometheus_fastapi_instrumentator import Instrumentator
 from sqlalchemy import select
 
 from backend.api.routes.alerts import router as alerts_router
+from backend.api.routes.audit_logs import router as audit_logs_router
 from backend.api.routes.auth import router as auth_router
+from backend.api.routes.correlation import router as correlation_router
+from backend.api.routes.dashboards import router as dashboards_router
 from backend.api.routes.iocs import router as iocs_router
 from backend.api.routes.client_logs import router as client_logs_router
 from backend.api.routes.clients import router as clients_router
 from backend.api.routes.collections import router as collections_router
 from backend.api.routes.hunting import router as hunting_router
+from backend.api.routes.notifications import router as notifications_router
+from backend.api.routes.openvas import router as openvas_router
 from backend.api.routes.platform import client_router as client_platform_router
 from backend.api.routes.platform import router as platform_router
+from backend.api.routes.redirection import router as redirection_router
 from backend.api.routes.reports import router as reports_router
+from backend.api.routes.secureworks import router as secureworks_router
+from backend.api.routes.source_health import router as source_health_router
 from backend.api.routes.sources import router as sources_router
 from backend.api.routes.websockets import router as ws_router
 from backend.auth.password import get_password_hash, verify_password
@@ -103,7 +111,10 @@ async def _ensure_bootstrap_client_user() -> None:
             if client_vpn_ip is not None:
                 client.vpn_ip = client_vpn_ip
 
-        write_secret(client.api_key_vault_path, {"api_key": bootstrap_api_key})
+        try:
+            write_secret(client.api_key_vault_path, {"api_key": bootstrap_api_key})
+        except Exception:
+            pass
 
         if existing_user is None:
             session.add(
@@ -149,14 +160,18 @@ async def lifespan(_: FastAPI):
     async with engine.begin() as connection:
         await connection.run_sync(Base.metadata.create_all)
 
-    init_bucket(settings.minio_bucket)
+    try:
+        init_bucket(settings.minio_bucket)
+    except Exception:
+        pass
+
     await _ensure_bootstrap_admin()
     await _ensure_bootstrap_client_user()
     await _ensure_default_sources()
     yield
 
 
-app = FastAPI(title="HUNTER API", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="HUNTER API", version="1.0.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -166,6 +181,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# ── Existing routes ────────────────────────────────────────────────────────
 app.include_router(auth_router)
 app.include_router(clients_router)
 app.include_router(client_logs_router)
@@ -178,5 +194,15 @@ app.include_router(alerts_router)
 app.include_router(iocs_router)
 app.include_router(reports_router)
 app.include_router(ws_router)
+
+# ── New routes added in Phase 2+ ──────────────────────────────────────────
+app.include_router(secureworks_router)
+app.include_router(openvas_router)
+app.include_router(correlation_router)
+app.include_router(dashboards_router)
+app.include_router(source_health_router)
+app.include_router(notifications_router)
+app.include_router(audit_logs_router)
+app.include_router(redirection_router)
 
 Instrumentator().instrument(app).expose(app, include_in_schema=False, endpoint="/metrics")

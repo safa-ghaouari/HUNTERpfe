@@ -1,0 +1,42 @@
+[
+  {
+    "id": "sw-entity-001",
+    "__typename": "EndpointEntity",
+    "type": "endpoint",
+    "hostname": "WKSTN-001",
+    "ipAddresses": ["192.168.10.50"],
+    "username": "john.doe",
+    "macAddress": "00:1A:2B:3C:4D:5E"
+  },
+  {
+    "id": "sw-entity-002",
+    "__typename": "EndpointEntity",
+    "type": "endpoint",
+    "hostname": "WKSTN-002",
+    "ipAddresses": ["192.168.10.51"],
+    "username": "jane.smith",
+    "macAddress": "00:1A:2B:3C:4D:5F"
+  },
+  {
+    "id": "sw-entity-003",
+    "__typename": "EndpointEntity",
+    "type": "endpoint",
+    "hostname": "SRV-DC-01",
+    "ipAddresses": ["192.168.1.10"],
+    "username": "SYSTEM",
+    "macAddress": "00:1A:2B:3C:4D:60"
+  },
+  {
+    "id": "sw-entity-004",
+    "__typename": "UserEntity",
+    "type": "user",
+    "username": "john.doe",
+    "emailAddress": "john.doe@company-a.local"
+  },
+  {
+    "id": "sw-entity-005",
+    "__typename": "DomainEntity",
+    "type": "domain",
+    "name": "evil-c2.example.com"
+  }
+]

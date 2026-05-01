@@ -53,6 +53,29 @@ from backend.models.alert import Alert
 # ── Group 6: Reporting ────────────────────────────────────────────────────
 from backend.models.report import Report
 
+# ── Group 7: Secureworks Integration ──────────────────────────────────────
+from backend.models.secureworks import (
+    SecureworksConfig,
+    SecureworksAlert,
+    SecureworksInvestigation,
+    SecureworksEntity,
+    InternalTelemetryEvent,
+)
+
+# ── Group 8: OpenVAS Integration ──────────────────────────────────────────
+from backend.models.openvas import OpenVASFinding
+
+# ── Group 9: Correlation Engine Output ────────────────────────────────────
+from backend.models.correlation import CorrelationFinding
+
+# ── Group 10: Audit & Notifications ───────────────────────────────────────
+from backend.models.audit_log import AuditLog
+from backend.models.notification import Notification
+
+# ── Group 11: Scheduling & Redirection ────────────────────────────────────
+from backend.models.hunt_schedule import HuntSchedule
+from backend.models.redirection import RedirectionRecommendation
+
 __all__ = [
     # Base
     "Base",
@@ -77,10 +100,21 @@ __all__ = [
     # Models
     "Alert",
     "Asset",
+    "AuditLog",
     "Client",
+    "CorrelationFinding",
     "HuntingJob",
+    "HuntSchedule",
+    "InternalTelemetryEvent",
     "IoC",
+    "Notification",
+    "OpenVASFinding",
+    "RedirectionRecommendation",
     "Report",
+    "SecureworksAlert",
+    "SecureworksConfig",
+    "SecureworksEntity",
+    "SecureworksInvestigation",
     "Source",
     "Tag",
     "Threat",

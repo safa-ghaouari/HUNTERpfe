@@ -21,3 +21,7 @@ async def get_db_session() -> AsyncGenerator[AsyncSession, None]:
     async with AsyncSessionLocal() as session:
         yield session
 
+
+# Alias used by newer route modules
+get_session = get_db_session
+

@@ -13,6 +13,10 @@ celery_app = Celery(
         "backend.tasks.nlp_pipeline",
         "backend.tasks.backup",
         "backend.tasks.sigma_scan",
+        "backend.tasks.secureworks_tasks",
+        "backend.tasks.correlation_tasks",
+        "backend.tasks.openvas_tasks",
+        "backend.tasks.report_gen",
     ],
 )
 
@@ -36,6 +40,14 @@ celery_app.conf.update(
         "sigma-rule-scan": {
             "task": "backend.tasks.run_sigma_scan",
             "schedule": crontab(minute="*/15"),
+        },
+        "secureworks-recent-sync-all-clients": {
+            "task": "backend.tasks.secureworks_sync_all_clients",
+            "schedule": crontab(minute=0),  # every hour
+        },
+        "run-scheduled-hunts": {
+            "task": "backend.tasks.run_scheduled_hunts",
+            "schedule": crontab(minute="*/30"),  # every 30 minutes
         },
     },
 )

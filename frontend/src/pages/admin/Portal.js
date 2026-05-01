@@ -7,7 +7,7 @@ import PortalShell, {
   StatCard, StatusPill, usePortalUi, useToast,
 } from "../../components/PortalShell";
 import { useAuth } from "../../contexts/AuthContext";
-import { alerts, clients, collections, hunting, iocs, platform, reports, sources } from "../../services/api";
+import { alerts, auditLogs, clients, collections, correlation, dashboards, hunting, iocs, notifications, openvas, platform, redirection, reports, secureworks, sourceHealth, sources } from "../../services/api";
 
 // ─── Nav ──────────────────────────────────────────────────────────────────────
 const ADMIN_ITEMS = [
@@ -16,10 +16,16 @@ const ADMIN_ITEMS = [
   { key: "clients", label: "Clients", icon: "clients", section: "operations" },
   { key: "sources", label: "Sources", icon: "sources", section: "operations" },
   { key: "collections", label: "Collections", icon: "collections", section: "operations" },
+  { key: "secureworks", label: "Secureworks XDR", icon: "sources", section: "integrations" },
+  { key: "openvas", label: "OpenVAS", icon: "sources", section: "integrations" },
+  { key: "source_health", label: "Source Health", icon: "platform", section: "integrations" },
   { key: "jobs", label: "Hunting Jobs", icon: "jobs", section: "intelligence" },
   { key: "iocs", label: "IoC Center", icon: "iocs", section: "intelligence" },
+  { key: "correlation", label: "Correlation", icon: "jobs", section: "intelligence" },
   { key: "alerts", label: "Alerts", icon: "alerts", section: "intelligence" },
   { key: "reports", label: "Reports", icon: "reports", section: "intelligence" },
+  { key: "redirection", label: "Redirection", icon: "alerts", section: "response" },
+  { key: "audit_logs", label: "Audit Logs", icon: "platform", section: "system" },
   { key: "platform", label: "Platform", icon: "platform", section: "system" },
 ];
 
@@ -2017,6 +2023,490 @@ function AdminPlatformView() {
   );
 }
 
+// ─── Secureworks XDR ─────────────────────────────────────────────────────────
+function AdminSecureworksView() {
+  const toast = useToast();
+  const [clients_list, setClientsList] = useState([]);
+  const [selectedClient, setSelectedClient] = useState("");
+  const [config, setConfig] = useState(null);
+  const [swAlerts, setSwAlerts] = useState([]);
+  const [swInvs, setSwInvs] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [testing, setTesting] = useState(false);
+
+  useEffect(() => {
+    clients.list().then((r) => {
+      const list = r.data || [];
+      setClientsList(list);
+      if (list.length > 0) setSelectedClient(String(list[0].id));
+    }).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!selectedClient) return;
+    setLoading(true);
+    Promise.all([
+      secureworks.getConfig(selectedClient).catch(() => ({ data: null })),
+      secureworks.alerts(selectedClient, { limit: 50 }).catch(() => ({ data: [] })),
+      secureworks.investigations(selectedClient, { limit: 50 }).catch(() => ({ data: [] })),
+    ]).then(([cfgRes, alRes, invRes]) => {
+      setConfig(cfgRes.data);
+      setSwAlerts(alRes.data || []);
+      setSwInvs(invRes.data || []);
+    }).finally(() => setLoading(false));
+  }, [selectedClient]);
+
+  function handleTest() {
+    if (!selectedClient) return;
+    setTesting(true);
+    secureworks.test(selectedClient)
+      .then(() => toast("Connection test passed", "success"))
+      .catch((e) => toast(e.response?.data?.detail || "Connection test failed", "error"))
+      .finally(() => setTesting(false));
+  }
+
+  function handleSync() {
+    if (!selectedClient) return;
+    setSyncing(true);
+    secureworks.sync(selectedClient)
+      .then(() => toast("Sync triggered", "success"))
+      .catch((e) => toast(e.response?.data?.detail || "Sync failed", "error"))
+      .finally(() => setSyncing(false));
+  }
+
+  const clientOptions = clients_list.map((c) => ({ value: String(c.id), label: c.name }));
+
+  return (
+    <div className="portal-page-grid">
+      <PortalPageHeader eyebrow="Integrations" title="Secureworks Taegis XDR" subtitle="Manage Secureworks XDR connection and view synced data." />
+
+      <Panel title="Client" subtitle="Select a client to manage its Secureworks configuration">
+        <FormField label="Client">
+          <FormSelect value={selectedClient} onChange={(v) => setSelectedClient(v)} options={clientOptions} />
+        </FormField>
+      </Panel>
+
+      {config && (
+        <Panel title="Connection" subtitle={`Region: ${config.region || "—"}  •  Mode: ${config.mode || "—"}`}>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button className="btn btn--primary btn--sm" onClick={handleTest} disabled={testing}>{testing ? "Testing…" : "Test Connection"}</button>
+            <button className="btn btn--secondary btn--sm" onClick={handleSync} disabled={syncing}>{syncing ? "Syncing…" : "Sync Now"}</button>
+          </div>
+          <div style={{ marginTop: 12, display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12 }}>
+            <StatCard label="Status" value={tc(config.status || "unknown")} tone={config.status === "ok" ? "teal" : "amber"} />
+            <StatCard label="Mode" value={tc(config.mode || "—")} tone="ice" />
+            <StatCard label="Last Sync" value={fdt(config.last_success_at)} tone="purple" />
+          </div>
+        </Panel>
+      )}
+
+      {loading ? <LoadingState /> : (
+        <>
+          <Panel title={`Alerts (${swAlerts.length})`} subtitle="Synced from Secureworks Taegis XDR">
+            <DataTable
+              columns={[
+                { key: "title", label: "Title" },
+                { key: "severity", label: "Severity", render: (v) => <StatusPill label={tc(v)} tone={severityTone(v)} /> },
+                { key: "status", label: "Status", render: (v) => <StatusPill label={tc(v)} tone={statusTone(v)} /> },
+                { key: "created_at", label: "Created", render: (v) => fdt(v) },
+              ]}
+              rows={swAlerts}
+              emptyState={<EmptyState label="No alerts synced" detail="Trigger a sync or check Secureworks configuration." />}
+            />
+          </Panel>
+
+          <Panel title={`Investigations (${swInvs.length})`} subtitle="Synced from Secureworks Taegis XDR">
+            <DataTable
+              columns={[
+                { key: "title", label: "Title" },
+                { key: "priority", label: "Priority", render: (v) => <StatusPill label={tc(v)} tone={severityTone(v)} /> },
+                { key: "status", label: "Status", render: (v) => <StatusPill label={tc(v)} tone={statusTone(v)} /> },
+                { key: "created_at", label: "Created", render: (v) => fdt(v) },
+              ]}
+              rows={swInvs}
+              emptyState={<EmptyState label="No investigations synced" detail="Trigger a sync to load investigations." />}
+            />
+          </Panel>
+        </>
+      )}
+    </div>
+  );
+}
+
+// ─── OpenVAS ──────────────────────────────────────────────────────────────────
+function AdminOpenVASView() {
+  const toast = useToast();
+  const [clients_list, setClientsList] = useState([]);
+  const [selectedClient, setSelectedClient] = useState("");
+  const [findings, setFindings] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [importing, setImporting] = useState(false);
+
+  useEffect(() => {
+    clients.list().then((r) => {
+      const list = r.data || [];
+      setClientsList(list);
+      if (list.length > 0) setSelectedClient(String(list[0].id));
+    }).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!selectedClient) return;
+    setLoading(true);
+    openvas.findings(selectedClient, { limit: 100 })
+      .then((r) => setFindings(r.data || []))
+      .catch(() => setFindings([]))
+      .finally(() => setLoading(false));
+  }, [selectedClient]);
+
+  function handleImport() {
+    if (!selectedClient) return;
+    setImporting(true);
+    openvas.import(selectedClient)
+      .then((r) => toast(`Imported ${r.data.findings_imported ?? 0} findings`, "success"))
+      .catch((e) => toast(e.response?.data?.detail || "Import failed", "error"))
+      .finally(() => setImporting(false));
+  }
+
+  const clientOptions = clients_list.map((c) => ({ value: String(c.id), label: c.name }));
+  const critCount = findings.filter((f) => f.severity === "critical").length;
+  const highCount = findings.filter((f) => f.severity === "high").length;
+
+  return (
+    <div className="portal-page-grid">
+      <PortalPageHeader eyebrow="Integrations" title="OpenVAS / Greenbone" subtitle="Vulnerability scan findings imported from OpenVAS." />
+
+      <Panel title="Client" subtitle="Select a client to view vulnerability findings">
+        <div style={{ display: "flex", gap: 12, alignItems: "flex-end" }}>
+          <FormField label="Client" style={{ flex: 1 }}>
+            <FormSelect value={selectedClient} onChange={(v) => setSelectedClient(v)} options={clientOptions} />
+          </FormField>
+          <button className="btn btn--primary btn--sm" onClick={handleImport} disabled={importing} style={{ marginBottom: 4 }}>
+            {importing ? "Importing…" : "Import Findings"}
+          </button>
+        </div>
+      </Panel>
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12 }}>
+        <StatCard label="Total Findings" value={findings.length} tone="teal" />
+        <StatCard label="Critical" value={critCount} tone="red" />
+        <StatCard label="High" value={highCount} tone="amber" />
+      </div>
+
+      {loading ? <LoadingState /> : (
+        <Panel title="Findings" subtitle="Vulnerability findings from OpenVAS scans">
+          <DataTable
+            columns={[
+              { key: "name", label: "Vulnerability" },
+              { key: "cve_id", label: "CVE" },
+              { key: "severity", label: "Severity", render: (v) => <StatusPill label={tc(v)} tone={severityTone(v)} /> },
+              { key: "host", label: "Host" },
+              { key: "cvss_score", label: "CVSS", render: (v) => v != null ? v.toFixed(1) : "—" },
+              { key: "scanned_at", label: "Scanned", render: (v) => fd(v) },
+            ]}
+            rows={findings}
+            emptyState={<EmptyState label="No findings" detail="Import findings to populate this table." />}
+          />
+        </Panel>
+      )}
+    </div>
+  );
+}
+
+// ─── Source Health ────────────────────────────────────────────────────────────
+function AdminSourceHealthView() {
+  const [sources_list, setSources] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    setLoading(true);
+    sourceHealth.list()
+      .then((r) => { setSources(r.data || []); setError(""); })
+      .catch((e) => setError(e.response?.data?.detail || "Could not load source health."))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const okCount = sources_list.filter((s) => s.status === "ok").length;
+  const warnCount = sources_list.filter((s) => s.status === "warn").length;
+  const errCount = sources_list.filter((s) => s.status === "error" || s.status === "err").length;
+
+  return (
+    <div className="portal-page-grid">
+      <PortalPageHeader eyebrow="Integrations" title="Source Health" subtitle="Real-time status of all configured intelligence sources." />
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12 }}>
+        <StatCard label="Healthy" value={okCount} tone="teal" />
+        <StatCard label="Warning" value={warnCount} tone="amber" />
+        <StatCard label="Error" value={errCount} tone="red" />
+      </div>
+
+      {loading ? <LoadingState /> : error ? <ErrorState label={error} /> : (
+        <Panel title={`Sources (${sources_list.length})`} subtitle="Status of each configured source">
+          <DataTable
+            columns={[
+              { key: "name", label: "Source" },
+              { key: "type", label: "Type", render: (v) => tc(v) },
+              { key: "status", label: "Status", render: (v) => <StatusPill label={tc(v)} tone={v === "ok" ? "success" : v === "warn" ? "warning" : "critical"} /> },
+              { key: "detail", label: "Detail" },
+              { key: "last_checked_at", label: "Last Check", render: (v) => fdt(v) },
+            ]}
+            rows={sources_list}
+            emptyState={<EmptyState label="No sources configured" detail="Add sources to monitor their health." />}
+          />
+        </Panel>
+      )}
+    </div>
+  );
+}
+
+// ─── Correlation ──────────────────────────────────────────────────────────────
+function AdminCorrelationView() {
+  const toast = useToast();
+  const [clients_list, setClientsList] = useState([]);
+  const [selectedClient, setSelectedClient] = useState("");
+  const [findings, setFindings] = useState([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [loading, setLoading] = useState(false);
+  const [running, setRunning] = useState(false);
+  const [selected, setSelected] = useState(null);
+
+  useEffect(() => {
+    clients.list().then((r) => {
+      const list = r.data || [];
+      setClientsList(list);
+      if (list.length > 0) setSelectedClient(String(list[0].id));
+    }).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    setLoading(true);
+    const params = { page, per_page: PER_PAGE };
+    if (selectedClient) params.client_id = selectedClient;
+    correlation.findings(params)
+      .then((r) => { setFindings(r.data.items || r.data || []); setTotal(r.data.total || (r.data || []).length); })
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, [selectedClient, page]);
+
+  function handleRun() {
+    if (!selectedClient) return;
+    setRunning(true);
+    correlation.run(selectedClient)
+      .then((r) => toast(`Correlation complete: ${r.data.findings} findings, ${r.data.alerts} alerts`, "success"))
+      .catch((e) => toast(e.response?.data?.detail || "Correlation failed", "error"))
+      .finally(() => setRunning(false));
+  }
+
+  const clientOptions = [{ value: "", label: "All clients" }, ...clients_list.map((c) => ({ value: String(c.id), label: c.name }))];
+
+  return (
+    <div className="portal-page-grid">
+      <PortalPageHeader eyebrow="Intelligence" title="Correlation Engine" subtitle="Cross-source IoC matching and risk findings." />
+
+      <Panel title="Controls" subtitle="Run correlation for a specific client">
+        <div style={{ display: "flex", gap: 12, alignItems: "flex-end" }}>
+          <FormField label="Client" style={{ flex: 1 }}>
+            <FormSelect value={selectedClient} onChange={(v) => { setSelectedClient(v); setPage(1); }} options={clientOptions} />
+          </FormField>
+          <button className="btn btn--primary btn--sm" onClick={handleRun} disabled={running || !selectedClient} style={{ marginBottom: 4 }}>
+            {running ? "Running…" : "Run Correlation"}
+          </button>
+        </div>
+      </Panel>
+
+      {loading ? <LoadingState /> : (
+        <Panel title={`Findings (${total})`} subtitle="Correlated IoC matches with risk scores">
+          <DataTable
+            columns={[
+              { key: "match_type", label: "Type", render: (v) => tc(v) },
+              { key: "matched_value", label: "Matched Value" },
+              { key: "risk_score", label: "Risk", render: (v) => <StatusPill label={v != null ? String(v) : "—"} tone={v >= 75 ? "critical" : v >= 50 ? "warning" : "info"} /> },
+              { key: "severity", label: "Severity", render: (v) => <StatusPill label={tc(v)} tone={severityTone(v)} /> },
+              { key: "explanation", label: "Explanation" },
+              { key: "created_at", label: "Found", render: (v) => fdt(v) },
+            ]}
+            rows={findings}
+            onRowClick={(row) => setSelected(row)}
+            emptyState={<EmptyState label="No findings" detail="Run correlation to discover IoC matches." />}
+          />
+          <Pagination page={page} total={total} perPage={PER_PAGE} onChange={setPage} />
+        </Panel>
+      )}
+
+      {selected && (
+        <Drawer title="Finding Detail" onClose={() => setSelected(null)}>
+          <DetailRow label="Match Type" value={tc(selected.match_type)} />
+          <DetailRow label="Matched Value" value={selected.matched_value} />
+          <DetailRow label="Risk Score" value={selected.risk_score != null ? String(selected.risk_score) : "—"} />
+          <DetailRow label="Severity" value={tc(selected.severity)} />
+          <DetailRow label="Source Internal" value={selected.source_internal || "—"} />
+          <DetailRow label="Explanation" value={selected.explanation || "—"} />
+          <DetailRow label="Recommendation" value={selected.recommendation || "—"} />
+          <DetailRow label="Created" value={fdt(selected.created_at)} />
+          {selected.score_breakdown && (
+            <div style={{ marginTop: 12 }}>
+              <strong style={{ fontSize: 12, opacity: 0.7 }}>Score Breakdown</strong>
+              <pre style={{ fontSize: 11, marginTop: 4, whiteSpace: "pre-wrap" }}>{JSON.stringify(selected.score_breakdown, null, 2)}</pre>
+            </div>
+          )}
+        </Drawer>
+      )}
+    </div>
+  );
+}
+
+// ─── Redirection ──────────────────────────────────────────────────────────────
+function AdminRedirectionView() {
+  const toast = useToast();
+  const [recs, setRecs] = useState([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [filter, setFilter] = useState("pending");
+  const [confirm, setConfirm] = useState(null);
+
+  function load() {
+    setLoading(true);
+    redirection.list({ status: filter || undefined, page, per_page: PER_PAGE })
+      .then((r) => { setRecs(r.data.items || r.data || []); setTotal(r.data.total || (r.data || []).length); })
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }
+
+  useEffect(() => { load(); }, [filter, page]); // eslint-disable-line
+
+  function handleApprove(id) {
+    redirection.approve(id)
+      .then(() => { toast("Approved", "success"); load(); })
+      .catch((e) => toast(e.response?.data?.detail || "Failed", "error"));
+  }
+
+  function handleReject(id) {
+    redirection.reject(id)
+      .then(() => { toast("Rejected", "success"); load(); setConfirm(null); })
+      .catch((e) => toast(e.response?.data?.detail || "Failed", "error"));
+  }
+
+  const statusOptions = [
+    { value: "", label: "All" },
+    { value: "pending", label: "Pending" },
+    { value: "approved", label: "Approved" },
+    { value: "rejected", label: "Rejected" },
+  ];
+
+  return (
+    <div className="portal-page-grid">
+      <PortalPageHeader eyebrow="Response" title="Redirection Recommendations" subtitle="Approval-gated defensive redirection actions." />
+
+      <Panel title="Filter" subtitle="Filter recommendations by status">
+        <FormField label="Status">
+          <FormSelect value={filter} onChange={(v) => { setFilter(v); setPage(1); }} options={statusOptions} />
+        </FormField>
+      </Panel>
+
+      {loading ? <LoadingState /> : (
+        <Panel title={`Recommendations (${total})`} subtitle="Pending defensive redirection actions awaiting approval">
+          <DataTable
+            columns={[
+              { key: "title", label: "Title" },
+              { key: "ioc_value", label: "IoC Value" },
+              { key: "action_type", label: "Action", render: (v) => tc(v) },
+              { key: "status", label: "Status", render: (v) => <StatusPill label={tc(v)} tone={v === "approved" ? "success" : v === "rejected" ? "critical" : "warning"} /> },
+              { key: "created_at", label: "Created", render: (v) => fdt(v) },
+              {
+                key: "id", label: "Actions", render: (v, row) => row.status === "pending" ? (
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <button className="btn btn--success btn--xs" onClick={() => handleApprove(v)}>Approve</button>
+                    <button className="btn btn--danger btn--xs" onClick={() => setConfirm(v)}>Reject</button>
+                  </div>
+                ) : null,
+              },
+            ]}
+            rows={recs}
+            emptyState={<EmptyState label="No recommendations" detail="Correlation findings generate redirection recommendations." />}
+          />
+          <Pagination page={page} total={total} perPage={PER_PAGE} onChange={setPage} />
+        </Panel>
+      )}
+
+      {confirm && (
+        <ConfirmDialog
+          title="Reject Recommendation"
+          message="Are you sure you want to reject this redirection recommendation? This action cannot be undone."
+          danger onConfirm={() => handleReject(confirm)}
+          onCancel={() => setConfirm(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+// ─── Audit Logs ───────────────────────────────────────────────────────────────
+function AdminAuditLogsView() {
+  const [logs, setLogs] = useState([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState("");
+  const [selected, setSelected] = useState(null);
+
+  useEffect(() => {
+    setLoading(true);
+    auditLogs.list({ page, per_page: PER_PAGE, q: search || undefined })
+      .then((r) => { setLogs(r.data.items || r.data || []); setTotal(r.data.total || (r.data || []).length); })
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, [page, search]);
+
+  return (
+    <div className="portal-page-grid">
+      <PortalPageHeader eyebrow="System" title="Audit Logs" subtitle="Full audit trail of all platform actions." />
+
+      <Panel title="Search" subtitle="Filter audit log entries">
+        <SearchBar value={search} onChange={(v) => { setSearch(v); setPage(1); }} placeholder="Search action, user, entity…" />
+      </Panel>
+
+      {loading ? <LoadingState /> : (
+        <Panel title={`Events (${total})`} subtitle="Platform audit trail">
+          <DataTable
+            columns={[
+              { key: "action", label: "Action" },
+              { key: "user_id", label: "User ID", render: (v) => v ? String(v).slice(0, 8) + "…" : "system" },
+              { key: "entity_type", label: "Entity", render: (v) => tc(v || "—") },
+              { key: "ip_address", label: "IP" },
+              { key: "created_at", label: "Time", render: (v) => fdt(v) },
+            ]}
+            rows={logs}
+            onRowClick={(row) => setSelected(row)}
+            emptyState={<EmptyState label="No audit logs" detail="Actions will appear here as users interact with the platform." />}
+          />
+          <Pagination page={page} total={total} perPage={PER_PAGE} onChange={setPage} />
+        </Panel>
+      )}
+
+      {selected && (
+        <Drawer title="Audit Event" onClose={() => setSelected(null)}>
+          <DetailRow label="Action" value={selected.action} />
+          <DetailRow label="User ID" value={selected.user_id ? String(selected.user_id) : "system"} />
+          <DetailRow label="Entity Type" value={tc(selected.entity_type || "—")} />
+          <DetailRow label="Entity ID" value={selected.entity_id ? String(selected.entity_id) : "—"} />
+          <DetailRow label="IP Address" value={selected.ip_address || "—"} />
+          <DetailRow label="Time" value={fdt(selected.created_at)} />
+          {selected.details && (
+            <div style={{ marginTop: 12 }}>
+              <strong style={{ fontSize: 12, opacity: 0.7 }}>Details</strong>
+              <pre style={{ fontSize: 11, marginTop: 4, whiteSpace: "pre-wrap" }}>{JSON.stringify(selected.details, null, 2)}</pre>
+            </div>
+          )}
+        </Drawer>
+      )}
+    </div>
+  );
+}
+
 // ─── Root portal ──────────────────────────────────────────────────────────────
 export default function AdminPortal() {
   const navigate = useNavigate();
@@ -2044,10 +2534,16 @@ export default function AdminPortal() {
     clients: <AdminClientsView />,
     sources: <AdminSourcesView />,
     collections: <AdminCollectionsView />,
+    secureworks: <AdminSecureworksView />,
+    openvas: <AdminOpenVASView />,
+    source_health: <AdminSourceHealthView />,
     jobs: <AdminHuntingView navTo={(s) => navigate(`/admin/${s}`)} />,
     iocs: <AdminIoCsView />,
+    correlation: <AdminCorrelationView />,
     alerts: <AdminAlertsView />,
     reports: <AdminReportsView />,
+    redirection: <AdminRedirectionView />,
+    audit_logs: <AdminAuditLogsView />,
     platform: <AdminPlatformView />,
   };
 

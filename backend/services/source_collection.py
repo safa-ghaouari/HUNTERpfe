@@ -17,10 +17,15 @@ from backend.models.source import Source
 _COLLECTION_ITEM_LIMIT = 20
 _ARTICLE_TEXT_LIMIT = 12000
 DEFAULT_ABUSE_CH_DATASET_URL = "https://urlhaus-api.abuse.ch/v2/files/exports/{auth_key}/recent.csv"
+PUBLIC_ABUSE_CH_RECENT_CSV_URL = "https://urlhaus.abuse.ch/downloads/csv_recent/"
 _ABUSE_CH_AUTH_KEY_PLACEHOLDER = "{auth_key}"
 _ABUSE_CH_LEGACY_RECENT_URLS = {
     "https://urlhaus-api.abuse.ch/v1/urls/recent",
     "https://urlhaus-api.abuse.ch/v1/urls/recent/",
+}
+_ABUSE_CH_PUBLIC_RECENT_CSV_URLS = {
+    "https://urlhaus.abuse.ch/downloads/csv_recent",
+    "https://urlhaus.abuse.ch/downloads/csv_recent/",
 }
 
 # newspaper4k (the maintained Newspaper3k successor) is used for full article
@@ -50,7 +55,7 @@ def _source_headers(source: Source) -> dict[str, str]:
     if source.type == SourceType.OTX:
         headers["X-OTX-API-KEY"] = api_key
     elif source.type == SourceType.ABUSE_CH:
-        return headers
+        headers["Auth-Key"] = api_key
     else:
         headers["Authorization"] = api_key
     return headers
@@ -233,10 +238,15 @@ def _build_abuse_ch_dataset_url(url_template: str, auth_key: str) -> str:
 
 
 def _resolve_abuse_ch_dataset_url(source: Source) -> str:
+    source_url = (source.url or "").strip()
+    if source_url.rstrip("/") in {item.rstrip("/") for item in _ABUSE_CH_PUBLIC_RECENT_CSV_URLS}:
+        return source_url or PUBLIC_ABUSE_CH_RECENT_CSV_URL
+
     if not source.api_key_vault_path:
         raise ValueError(
             "Abuse.ch URLhaus collection requires an Auth-Key stored in Vault. "
-            "Update the source with an API key before enabling it."
+            "Update the source with an API key before enabling it, or use the public "
+            f"recent CSV feed at {PUBLIC_ABUSE_CH_RECENT_CSV_URL}."
         )
 
     try:
@@ -268,6 +278,8 @@ def _collect_abuse_ch_csv_entries(source: Source) -> tuple[list[dict[str, str]],
     entries: list[dict[str, str]] = []
     for row in reader:
         url_value = (row.get("url") or "").strip()
+        if url_value.lower() == "url":
+            continue
         threat = (row.get("threat") or "").strip()
         tags = (row.get("tags") or "").strip()
         if not url_value:

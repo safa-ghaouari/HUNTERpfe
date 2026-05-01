@@ -113,4 +113,51 @@ export const platform = {
   status: (role) => api.get(role === "client" ? "/client/platform/status" : "/admin/platform/status"),
 };
 
+export const secureworks = {
+  getConfig: (clientId) => api.get(`/admin/secureworks/config/${clientId}`),
+  saveConfig: (clientId, data) => api.post(`/admin/secureworks/config/${clientId}`, data),
+  test: (clientId) => api.post(`/admin/secureworks/test/${clientId}`),
+  sync: (clientId) => api.post(`/admin/secureworks/sync/${clientId}`),
+  health: (clientId) => api.get(`/admin/secureworks/health/${clientId}`),
+  alerts: (clientId, params) => api.get(`/admin/secureworks/alerts/${clientId}`, { params }),
+  investigations: (clientId, params) => api.get(`/admin/secureworks/investigations/${clientId}`, { params }),
+};
+
+export const openvas = {
+  import: (clientId) => api.post(`/admin/openvas/import/${clientId}`),
+  findings: (clientId, params) => api.get(`/admin/openvas/findings/${clientId}`, { params }),
+};
+
+export const correlation = {
+  run: (clientId) => api.post(`/correlation/run/${clientId}`),
+  findings: (params) => api.get("/correlation/findings", { params }),
+  getFinding: (id) => api.get(`/correlation/findings/${id}`),
+};
+
+export const dashboards = {
+  soc: () => api.get("/dashboard/soc"),
+  client: () => api.get("/dashboard/client"),
+};
+
+export const sourceHealth = {
+  list: () => api.get("/source-health"),
+};
+
+export const notifications = {
+  list: (params) => api.get("/notifications", { params }),
+  unreadCount: () => api.get("/notifications/unread-count"),
+  markRead: (id) => api.post(`/notifications/${id}/read`),
+  markAllRead: () => api.post("/notifications/read-all"),
+};
+
+export const auditLogs = {
+  list: (params) => api.get("/audit-logs", { params }),
+};
+
+export const redirection = {
+  list: (params) => api.get("/redirection/recommendations", { params }),
+  approve: (id) => api.post(`/redirection/recommendations/${id}/approve`),
+  reject: (id) => api.post(`/redirection/recommendations/${id}/reject`),
+};
+
 export default api;
