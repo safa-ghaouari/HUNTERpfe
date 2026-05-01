@@ -3,23 +3,24 @@ import { Navigate, useNavigate, useParams } from "react-router-dom";
 import PortalShell, {
   ActionMenu, ConfirmDialog, DataTable, DetailRow, Drawer, EmptyState,
   ErrorState, FilterSelect, FormField, FormInput, FormSelect, FormTextarea,
-  LoadingState, Modal, Pagination, Panel, PortalPageHeader, SearchBar,
-  StatCard, StatusPill, useToast,
+  Icon, LoadingState, Modal, Pagination, Panel, PortalPageHeader, SearchBar,
+  StatCard, StatusPill, usePortalUi, useToast,
 } from "../../components/PortalShell";
 import { useAuth } from "../../contexts/AuthContext";
-import { alerts, clients, collections, hunting, iocs, reports, sources } from "../../services/api";
+import { alerts, clients, collections, hunting, iocs, platform, reports, sources } from "../../services/api";
 
 // ─── Nav ──────────────────────────────────────────────────────────────────────
 const ADMIN_ITEMS = [
-  { key: "dashboard", label: "Overview",      icon: "◈" },
-  { key: "clients",   label: "Clients",        icon: "◻" },
-  { key: "sources",   label: "Sources",        icon: "⊕" },
-  { key: "collections", label: "Collections",  icon: "↓" },
-  { key: "jobs",      label: "Hunting Jobs",   icon: "⚙" },
-  { key: "iocs",      label: "IoC Center",     icon: "◆" },
-  { key: "alerts",    label: "Alerts",         icon: "⚑" },
-  { key: "reports",   label: "Reports",        icon: "≡" },
-  { key: "platform",  label: "Platform",       icon: "⬡" },
+  { key: "dashboard", label: "Overview", icon: "dashboard", section: "main" },
+  { key: "launch", label: "Launch Center", icon: "launch", section: "main" },
+  { key: "clients", label: "Clients", icon: "clients", section: "operations" },
+  { key: "sources", label: "Sources", icon: "sources", section: "operations" },
+  { key: "collections", label: "Collections", icon: "collections", section: "operations" },
+  { key: "jobs", label: "Hunting Jobs", icon: "jobs", section: "intelligence" },
+  { key: "iocs", label: "IoC Center", icon: "iocs", section: "intelligence" },
+  { key: "alerts", label: "Alerts", icon: "alerts", section: "intelligence" },
+  { key: "reports", label: "Reports", icon: "reports", section: "intelligence" },
+  { key: "platform", label: "Platform", icon: "platform", section: "system" },
 ];
 
 // ─── Shared helpers ───────────────────────────────────────────────────────────
@@ -52,10 +53,338 @@ function statusTone(v) {
 
 const PER_PAGE = 25;
 
+const HUNT_CATEGORY_OPTIONS = [
+  { id: "ransomware", label: "Ransomware", seed: "ransomware" },
+  { id: "apt", label: "APT / Nation-State", seed: "nation-state intrusion" },
+  { id: "phishing", label: "Phishing", seed: "phishing" },
+  { id: "c2", label: "C2 / Beaconing", seed: "command-and-control beaconing" },
+  { id: "lateral", label: "Lateral Movement", seed: "lateral movement" },
+  { id: "credential", label: "Credential Theft", seed: "credential theft" },
+  { id: "exfiltration", label: "Exfiltration", seed: "data exfiltration" },
+  { id: "malware", label: "Malware / Implants", seed: "malware implants" },
+  { id: "vulnerability", label: "Vulnerability", seed: "vulnerability exploitation" },
+  { id: "insider", label: "Insider Threat", seed: "insider threat" },
+  { id: "supply_chain", label: "Supply Chain", seed: "supply chain compromise" },
+  { id: "cloud", label: "Cloud Misconfiguration", seed: "cloud misconfiguration" },
+];
+
+const LAUNCH_PRESETS = [
+  {
+    id: "ransomware_hunt",
+    label: "Ransomware Hunt",
+    icon: "alerts",
+    accent: "var(--red)",
+    type: "full_hunt",
+    categories: ["ransomware", "lateral", "credential"],
+    seedText: "Track ransomware precursors, beaconing, credential theft, and lateral movement across the tenant scope.",
+    periodDays: 7,
+  },
+  {
+    id: "phishing_sweep",
+    label: "Phishing Sweep",
+    icon: "collections",
+    accent: "var(--amber)",
+    type: "full_hunt",
+    categories: ["phishing", "credential", "cloud"],
+    seedText: "Review phishing infrastructure, credential harvesting, suspicious redirect chains, and mailbox abuse.",
+    periodDays: 5,
+  },
+  {
+    id: "apt_refresh",
+    label: "APT IoC Refresh",
+    icon: "iocs",
+    accent: "var(--purple)",
+    type: "collection",
+    categories: ["apt", "c2", "malware"],
+    seedText: "Refresh source intelligence and collect fresh APT-aligned indicators for correlation.",
+    periodDays: 14,
+  },
+  {
+    id: "correlation_pass",
+    label: "Correlation Pass",
+    icon: "jobs",
+    accent: "var(--blue)",
+    type: "correlation",
+    categories: ["c2", "exfiltration", "malware"],
+    seedText: "Cross-match recent indicators, alerts, and extracted entities across active feeds.",
+    periodDays: 7,
+  },
+  {
+    id: "report_followup",
+    label: "Report Follow-up",
+    icon: "reports",
+    accent: "var(--teal)",
+    type: "report_gen",
+    categories: ["ransomware", "phishing"],
+    seedText: "Package the latest hunt findings into a client-ready intelligence report.",
+    periodDays: 7,
+  },
+];
+
+const OPERATION_TYPES = [
+  {
+    id: "full_hunt",
+    label: "Full Threat Hunt",
+    description: "Collect, extract, correlate, score alerts, and generate a report.",
+    icon: "launch",
+    accent: "var(--teal)",
+  },
+  {
+    id: "collection",
+    label: "Intelligence Collection",
+    description: "Pull and ingest source data from the configured threat feeds.",
+    icon: "collections",
+    accent: "var(--blue)",
+  },
+  {
+    id: "nlp",
+    label: "NLP Extraction",
+    description: "Extract entities and candidate indicators from the hunt seed.",
+    icon: "jobs",
+    accent: "var(--amber)",
+  },
+  {
+    id: "correlation",
+    label: "Correlation Pass",
+    description: "Match entities across sources, hunts, and alert evidence.",
+    icon: "iocs",
+    accent: "var(--purple)",
+  },
+  {
+    id: "report_gen",
+    label: "Report Generation",
+    description: "Build a threat hunt report from the collected investigation output.",
+    icon: "reports",
+    accent: "var(--teal)",
+  },
+];
+
+const PIPELINE_STAGES = [
+  {
+    key: "collection",
+    label: "Collection",
+    description: "Feed ingestion and client scope alignment",
+    enabledBy: ["full_hunt", "collection"],
+  },
+  {
+    key: "nlp",
+    label: "NLP",
+    description: "Entity extraction and seed parsing",
+    enabledBy: ["full_hunt", "nlp"],
+  },
+  {
+    key: "correlation",
+    label: "Correlation",
+    description: "Cross-source IoC matching and scoring",
+    enabledBy: ["full_hunt", "correlation"],
+  },
+  {
+    key: "alerts",
+    label: "Alerts",
+    description: "Alert promotion and TheHive handoff",
+    enabledBy: ["full_hunt"],
+  },
+  {
+    key: "report",
+    label: "Report",
+    description: "PDF generation and client delivery",
+    enabledBy: ["full_hunt", "report_gen"],
+  },
+];
+
+function pct(value, total) {
+  if (!total) return 0;
+  return Math.round((value / total) * 100);
+}
+
+function buildThemeFromCategories(categoryIds) {
+  return categoryIds
+    .map((id) => HUNT_CATEGORY_OPTIONS.find((category) => category.id === id)?.seed)
+    .filter(Boolean)
+    .join(", ");
+}
+
+function sortNewest(items) {
+  return [...items].sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
+}
+
+function formatMetricValue(metric) {
+  if (!metric || metric.value == null) return "No data";
+  if (metric.unit === "boolean") return Number(metric.value) > 0 ? "Up" : "Down";
+  if (metric.unit === "req/s") return `${Number(metric.value).toFixed(3)} req/s`;
+  if (metric.unit === "ms") return `${Number(metric.value).toFixed(1)} ms`;
+  if (metric.unit === "%") return `${Number(metric.value).toFixed(1)}%`;
+  if (metric.unit === "cores") return `${Number(metric.value).toFixed(3)} cores`;
+  if (metric.unit === "bytes") return fsize(Number(metric.value));
+  return `${metric.value}${metric.unit ? ` ${metric.unit}` : ""}`;
+}
+
+function metricPillTone(status) {
+  return { ok: "success", warn: "warning", err: "critical" }[status] || "neutral";
+}
+
+function metricCardTone(status, index) {
+  if (status === "err") return "red";
+  if (status === "warn") return "amber";
+  return ["teal", "ice", "purple", "teal"][index % 4];
+}
+
+function grafanaPublicUrl(grafana) {
+  return grafana?.url || "/grafana/d/hunter-platform-ops";
+}
+
 // ─── Dashboard ────────────────────────────────────────────────────────────────
+function GrafanaOperationsPanel({ observability, loading, error, compact = false }) {
+  const metrics = observability?.metrics || [];
+  const targets = observability?.targets || [];
+  const slowHandlers = observability?.latency_by_handler || [];
+  const grafanaHref = grafanaPublicUrl(observability?.grafana);
+  const grafanaEmbedUrl = observability?.grafana?.embed_url;
+
+  return (
+    <Panel
+      title="Grafana Operations"
+      subtitle="Live stats from the provisioned Grafana dashboard and its Prometheus datasource."
+      actions={<a className="portal-button portal-button--secondary" href={grafanaHref} target="_blank" rel="noreferrer">Open Grafana</a>}
+    >
+      {loading ? <LoadingState label="Loading Grafana metrics..." /> : (
+        <div className="grafana-ops">
+          {error ? <div className="config-note config-note--warn">{error}</div> : null}
+          {observability?.errors?.length ? (
+            <div className="config-note config-note--warn">
+              Some Prometheus queries did not return data: {observability.errors.join(", ")}
+            </div>
+          ) : null}
+          <div className="grafana-metrics-grid">
+            {metrics.map((metric, index) => (
+              <StatCard
+                key={metric.key}
+                label={metric.label}
+                value={formatMetricValue(metric)}
+                tone={metricCardTone(metric.status, index)}
+                detail={metric.detail}
+              />
+            ))}
+          </div>
+          {grafanaEmbedUrl ? (
+            <iframe
+              className="grafana-panel-frame"
+              title="Grafana API request rate"
+              src={grafanaEmbedUrl}
+            />
+          ) : null}
+          {!compact ? (
+            <div className="grafana-detail-grid">
+              <div className="grafana-detail-block">
+                <div className="grafana-detail-title">Scrape Targets</div>
+                {targets.length === 0 ? <EmptyState label="No Prometheus targets returned." /> : (
+                  <div className="grafana-target-list">
+                    {targets.map((target) => (
+                      <div className="grafana-target-row" key={target.job}>
+                        <span>{target.job}</span>
+                        <StatusPill tone={metricPillTone(target.status)}>{target.status === "ok" ? "Up" : "Down"}</StatusPill>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div className="grafana-detail-block">
+                <div className="grafana-detail-title">Slowest Handlers</div>
+                {slowHandlers.length === 0 ? <EmptyState label="No latency series yet." /> : (
+                  <div className="grafana-target-list">
+                    {slowHandlers.map((handler) => (
+                      <div className="grafana-target-row" key={handler.handler}>
+                        <span>{handler.handler}</span>
+                        <code>{Number(handler.latency_p95_ms).toFixed(1)} ms</code>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : null}
+        </div>
+      )}
+    </Panel>
+  );
+}
+
+function ThreatFlowConstellation({ clientsCount, sourcesCount, runningJobs, openAlerts }) {
+  const nodes = [
+    { id: "sources", x: 120, y: 150, label: "Sources", value: `${sourcesCount}`, tone: "var(--blue)" },
+    { id: "collection", x: 290, y: 90, label: "Collection", value: "Live", tone: "var(--teal)" },
+    { id: "nlp", x: 290, y: 220, label: "NLP", value: "Parse", tone: "var(--amber)" },
+    { id: "correlation", x: 470, y: 150, label: "Correlation", value: `${runningJobs} jobs`, tone: "var(--purple)" },
+    { id: "alerts", x: 650, y: 90, label: "Alerts", value: `${openAlerts} open`, tone: "var(--red)" },
+    { id: "clients", x: 650, y: 220, label: "Clients", value: `${clientsCount} tenants`, tone: "var(--teal)" },
+    { id: "report", x: 810, y: 150, label: "Report", value: "PDF", tone: "var(--blue)" },
+  ];
+  const links = [
+    ["sources", "collection"],
+    ["sources", "nlp"],
+    ["collection", "correlation"],
+    ["nlp", "correlation"],
+    ["correlation", "alerts"],
+    ["correlation", "clients"],
+    ["alerts", "report"],
+    ["clients", "report"],
+  ];
+  const nodeMap = Object.fromEntries(nodes.map((node) => [node.id, node]));
+
+  return (
+    <section className="constellation-panel">
+      <div className="constellation-panel__header">
+        <div>
+          <div className="constellation-panel__title">Threat Flow Constellation</div>
+          <div className="panel__header-copy">Live pipeline across feeds, hunts, alerts, and client delivery.</div>
+        </div>
+        <div className="constellation-panel__badges">
+          <StatusPill tone="info">{sourcesCount} sources</StatusPill>
+          <StatusPill tone={openAlerts ? "critical" : "success"}>{openAlerts} open alerts</StatusPill>
+        </div>
+      </div>
+      <svg className="constellation-svg" viewBox="0 0 900 340" role="img" aria-label="Threat flow constellation">
+        <defs>
+          <pattern id="constellation-grid" width="40" height="40" patternUnits="userSpaceOnUse">
+            <path d="M 40 0 L 0 0 0 40" fill="none" stroke="rgba(255,255,255,0.04)" />
+          </pattern>
+        </defs>
+        <rect width="900" height="340" fill="url(#constellation-grid)" />
+        {links.map(([from, to]) => (
+          <line
+            key={`${from}-${to}`}
+            x1={nodeMap[from].x}
+            y1={nodeMap[from].y}
+            x2={nodeMap[to].x}
+            y2={nodeMap[to].y}
+            stroke="rgba(90, 120, 152, 0.35)"
+            strokeWidth="1.5"
+          />
+        ))}
+        {nodes.map((node) => (
+          <g key={node.id} transform={`translate(${node.x}, ${node.y})`}>
+            <circle r="30" fill="rgba(9, 22, 36, 0.92)" stroke={node.tone} strokeWidth="2" />
+            <circle r="7" fill={node.tone} opacity="0.95" />
+            <text x="0" y="54" textAnchor="middle" fill="var(--text-1)" fontSize="13" fontWeight="700">
+              {node.label}
+            </text>
+            <text x="0" y="72" textAnchor="middle" fill="var(--text-2)" fontSize="11">
+              {node.value}
+            </text>
+          </g>
+        ))}
+      </svg>
+    </section>
+  );
+}
+
 function AdminDashboardView({ navTo }) {
+  const { tweaks } = usePortalUi();
   const [data, setData] = useState({ clients: [], sources: [], jobs: [], alerts: [], iocs: [], reports: [] });
   const [loading, setLoading] = useState(true);
+  const [observability, setObservability] = useState(null);
+  const [observabilityLoading, setObservabilityLoading] = useState(true);
+  const [observabilityError, setObservabilityError] = useState("");
 
   useEffect(() => {
     Promise.all([
@@ -63,6 +392,14 @@ function AdminDashboardView({ navTo }) {
     ]).then(([c, s, j, a, i, r]) => {
       setData({ clients: c.data, sources: s.data, jobs: j.data, alerts: a.data, iocs: i.data, reports: r.data });
     }).finally(() => setLoading(false));
+
+    platform.observability()
+      .then((response) => {
+        setObservability(response.data);
+        setObservabilityError("");
+      })
+      .catch((error) => setObservabilityError(error.response?.data?.detail || "Could not load Grafana metrics."))
+      .finally(() => setObservabilityLoading(false));
   }, []);
 
   const stats = useMemo(() => ({
@@ -83,8 +420,8 @@ function AdminDashboardView({ navTo }) {
         title="Mission Control"
         subtitle="Live platform view — tenants, intelligence ingestion, hunting jobs, analyst outputs."
         actions={
-          <button className="portal-button portal-button--primary" onClick={() => navTo("jobs")}>
-            + New Hunt
+          <button className="portal-button portal-button--primary" onClick={() => navTo("launch")}>
+            + Launch Hunt
           </button>
         }
       />
@@ -95,6 +432,22 @@ function AdminDashboardView({ navTo }) {
         <StatCard label="Running Jobs" value={stats.runningJobs} tone="amber" detail="Collection & hunt execution" />
         <StatCard label="Open Alerts" value={stats.openAlerts} tone="red" detail={`${stats.criticalAlerts} critical`} />
       </div>
+
+      <GrafanaOperationsPanel
+        observability={observability}
+        loading={observabilityLoading}
+        error={observabilityError}
+        compact
+      />
+
+      {tweaks?.showConstellation !== false ? (
+        <ThreatFlowConstellation
+          clientsCount={stats.clients}
+          sourcesCount={stats.sources}
+          runningJobs={stats.runningJobs}
+          openAlerts={stats.openAlerts}
+        />
+      ) : null}
 
       <div className="dashboard-grid">
         <Panel title="Recent Hunting Jobs" subtitle="Latest orchestration activity"
@@ -645,6 +998,417 @@ function AdminCollectionsView() {
 }
 
 // ─── Hunting Jobs ─────────────────────────────────────────────────────────────
+function AdminLaunchCenterView({ navTo }) {
+  const toast = useToast();
+  const [clientList, setClientList] = useState([]);
+  const [sourceList, setSourceList] = useState([]);
+  const [jobList, setJobList] = useState([]);
+  const [alertList, setAlertList] = useState([]);
+  const [reportList, setReportList] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [lastLaunch, setLastLaunch] = useState(null);
+  const [form, setForm] = useState({
+    type: "full_hunt",
+    client_id: "",
+    source_id: "",
+    categories: ["ransomware", "credential"],
+    theme: "",
+    period_days: "7",
+    seed_text: "",
+  });
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [clientRes, sourceRes, jobRes, alertRes, reportRes] = await Promise.all([
+        clients.list(),
+        sources.list(),
+        hunting.list(),
+        alerts.list({ status: "open" }),
+        reports.list(),
+      ]);
+      setClientList(clientRes.data);
+      setSourceList(sourceRes.data);
+      setJobList(jobRes.data);
+      setAlertList(alertRes.data);
+      setReportList(reportRes.data);
+      setError("");
+    } catch (e) {
+      setError(e.response?.data?.detail || "Failed to load launch data.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  const activeClients = useMemo(() => clientList.filter((client) => client.is_active !== false), [clientList]);
+  const activeSources = useMemo(() => sourceList.filter((source) => source.is_active !== false), [sourceList]);
+  const healthySources = useMemo(
+    () => activeSources.filter((source) => !source.consecutive_failures).length,
+    [activeSources]
+  );
+  const runningJobs = useMemo(
+    () => sortNewest(jobList.filter((job) => ["pending", "running"].includes(job.status))),
+    [jobList]
+  );
+  const recentJobs = useMemo(() => sortNewest(jobList).slice(0, 5), [jobList]);
+  const readyReports = useMemo(() => reportList.filter((report) => report.status === "ready"), [reportList]);
+  const themeFromCategories = useMemo(() => buildThemeFromCategories(form.categories), [form.categories]);
+  const effectiveTheme = form.theme.trim() || themeFromCategories;
+
+  const clientName = (clientId) => activeClients.find((client) => client.id === clientId)?.name || "Selected client";
+  const sourceLabel = !form.source_id
+    ? `${activeSources.length} active source${activeSources.length === 1 ? "" : "s"}`
+    : activeSources.find((source) => source.id === form.source_id)?.name || "Selected source";
+
+  const estimate = useMemo(() => {
+    const sourceFactor = !form.source_id ? Math.max(activeSources.length, 1) : 1;
+    const categoryFactor = Math.max(form.categories.length, 1);
+    const days = Math.max(parseInt(form.period_days || "7", 10) || 7, 1);
+
+    if (form.type === "collection") {
+      const low = sourceFactor * 10 + categoryFactor * 4;
+      return { iocs: `${low}-${low + 60}`, correlation: "Deferred", report: "No", duration: `${Math.max(2, Math.ceil(days / 4))}-${Math.max(4, Math.ceil(days / 2))} min` };
+    }
+    if (form.type === "nlp") {
+      return { iocs: `${categoryFactor * 4}-${categoryFactor * 10}`, correlation: "No", report: "No", duration: "1-3 min" };
+    }
+    if (form.type === "correlation") {
+      return { iocs: `${categoryFactor * 6}-${categoryFactor * 14}`, correlation: "Yes", report: "Optional", duration: "2-5 min" };
+    }
+    if (form.type === "report_gen") {
+      return { iocs: "Existing findings", correlation: "Reuse latest hunt", report: "PDF generated", duration: "1-2 min" };
+    }
+
+    const low = sourceFactor * 6 + categoryFactor * 3;
+    return { iocs: `${low}-${low + 24}`, correlation: "Yes", report: "PDF generated", duration: `${Math.max(4, Math.ceil(days / 3))}-${Math.max(8, Math.ceil(days / 2))} min` };
+  }, [activeSources.length, form.categories.length, form.period_days, form.source_id, form.type]);
+
+  const pipeline = useMemo(() => {
+    const hasClient = Boolean(form.client_id);
+    const hasSources = activeSources.length > 0;
+    return PIPELINE_STAGES.map((stage) => {
+      const enabled = stage.enabledBy.includes(form.type);
+      let ready = false;
+      if (enabled && stage.key === "collection") ready = hasClient && hasSources;
+      if (enabled && stage.key === "nlp") ready = hasClient && Boolean(effectiveTheme || form.seed_text);
+      if (enabled && stage.key === "correlation") ready = hasClient && (hasSources || Boolean(form.seed_text));
+      if (enabled && stage.key === "alerts") ready = hasClient && hasSources;
+      if (enabled && stage.key === "report") ready = hasClient;
+      return { ...stage, enabled, ready };
+    });
+  }, [activeSources.length, effectiveTheme, form.client_id, form.seed_text, form.type]);
+
+  const resourceBars = useMemo(() => ([
+    { label: "Active Clients", value: pct(activeClients.length, clientList.length || 1), detail: `${activeClients.length}/${clientList.length || 0} live`, tone: "var(--teal)" },
+    { label: "Source Health", value: pct(healthySources, activeSources.length || 1), detail: `${healthySources}/${activeSources.length || 0} healthy`, tone: "var(--amber)" },
+    { label: "Job Pressure", value: Math.min(runningJobs.length * 24, 100), detail: `${runningJobs.length} pending/running`, tone: "var(--blue)" },
+    { label: "Reports Ready", value: pct(readyReports.length, reportList.length || 1), detail: `${readyReports.length}/${reportList.length || 0} ready`, tone: "var(--green)" },
+  ]), [activeClients.length, activeSources.length, clientList.length, healthySources, readyReports.length, reportList.length, runningJobs.length]);
+
+  const applyCategories = (categories) => {
+    setForm((current) => {
+      const nextTheme = buildThemeFromCategories(categories);
+      const shouldSyncTheme = !current.theme || current.theme === buildThemeFromCategories(current.categories);
+      return { ...current, categories, theme: shouldSyncTheme ? nextTheme : current.theme };
+    });
+  };
+
+  const toggleCategory = (categoryId) => {
+    applyCategories(
+      form.categories.includes(categoryId)
+        ? form.categories.filter((id) => id !== categoryId)
+        : [...form.categories, categoryId]
+    );
+  };
+
+  const handlePreset = (preset) => {
+    setForm((current) => ({
+      ...current,
+      type: preset.type,
+      categories: preset.categories,
+      theme: buildThemeFromCategories(preset.categories),
+      seed_text: preset.seedText,
+      period_days: String(preset.periodDays || current.period_days),
+    }));
+  };
+
+  const handleLaunch = async () => {
+    if (!form.client_id) {
+      toast("Select a client before launching.", "error");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const response = await hunting.create({
+        type: form.type,
+        client_id: form.client_id,
+        source_id: form.source_id || undefined,
+        theme: effectiveTheme || undefined,
+        period_days: form.period_days ? parseInt(form.period_days, 10) : undefined,
+        seed_text: form.seed_text || undefined,
+      });
+      setLastLaunch(response.data);
+      toast("Hunt launched", "success");
+      await load();
+    } catch (e) {
+      toast(e.response?.data?.detail || "Failed to launch hunt", "error");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (loading) return <LoadingState label="Loading launch center..." />;
+  if (error) return <ErrorState label="Could not load launch center." detail={error} onRetry={load} />;
+
+  return (
+    <div className="portal-page-grid">
+      <PortalPageHeader
+        eyebrow="SOC Admin"
+        title="Launch Center"
+        subtitle="Operational job launchpad for the real hunting pipeline."
+        actions={
+          <button className="portal-button portal-button--secondary" onClick={() => navTo("jobs")}>
+            View Running Jobs
+          </button>
+        }
+      />
+
+      <div className="launch-layout">
+        <div className="launch-main">
+          <Panel title="Hunt Presets" subtitle="One-click templates mapped to live project workflows.">
+            <div className="presets-grid">
+              {LAUNCH_PRESETS.map((preset) => (
+                <button key={preset.id} className="preset-btn" type="button" onClick={() => handlePreset(preset)}>
+                  <Icon name={preset.icon} size={14} color={preset.accent} />
+                  <span>{preset.label}</span>
+                </button>
+              ))}
+            </div>
+          </Panel>
+
+          <Panel title="Operation Type" subtitle="Only real job types exposed by the backend are listed here.">
+            <div className="op-type-grid">
+              {OPERATION_TYPES.map((operation) => (
+                <button
+                  key={operation.id}
+                  type="button"
+                  className={`op-type-card${form.type === operation.id ? " is-selected" : ""}`}
+                  onClick={() => setForm((current) => ({ ...current, type: operation.id }))}
+                >
+                  <div className="op-type-card__icon">
+                    <Icon name={operation.icon} size={18} color={operation.accent} />
+                  </div>
+                  <div className="op-type-card__title">{operation.label}</div>
+                  <div className="op-type-card__desc">{operation.description}</div>
+                </button>
+              ))}
+            </div>
+          </Panel>
+
+          <Panel title="Configure Job" subtitle="Client scope, categories, theme, and execution window.">
+            <div className="launch-form-grid">
+              <FormField label="Client" required>
+                <FormSelect
+                  value={form.client_id}
+                  onChange={(value) => setForm((current) => ({ ...current, client_id: value }))}
+                  options={activeClients.map((client) => ({ value: client.id, label: client.name }))}
+                  placeholder="Select client"
+                />
+              </FormField>
+              <FormField label="Source">
+                <FormSelect
+                  value={form.source_id}
+                  onChange={(value) => setForm((current) => ({ ...current, source_id: value }))}
+                  options={activeSources.map((source) => ({ value: source.id, label: `${source.name} (${tc(source.type)})` }))}
+                  placeholder="All active sources"
+                />
+              </FormField>
+
+              <div className="launch-form-grid__full">
+                <div className="launch-chip-header">
+                  <div>
+                    <div className="form-label">Hunt Categories</div>
+                    <div className="launch-chip-copy">Categories seed the theme below using the live project taxonomy.</div>
+                  </div>
+                  <button type="button" className="launch-link-btn" onClick={() => applyCategories(HUNT_CATEGORY_OPTIONS.map((category) => category.id))}>
+                    Select All
+                  </button>
+                </div>
+                <div className="launch-chip-grid">
+                  {HUNT_CATEGORY_OPTIONS.map((category) => (
+                    <button
+                      key={category.id}
+                      type="button"
+                      className={`launch-chip${form.categories.includes(category.id) ? " is-selected" : ""}`}
+                      onClick={() => toggleCategory(category.id)}
+                    >
+                      {category.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <FormField label="Hunt Theme / Seed">
+                <FormInput
+                  value={form.theme}
+                  onChange={(value) => setForm((current) => ({ ...current, theme: value }))}
+                  placeholder={themeFromCategories || "ransomware, phishing, beaconing"}
+                />
+              </FormField>
+              <FormField label="Period (days)">
+                <FormInput
+                  value={form.period_days}
+                  onChange={(value) => setForm((current) => ({ ...current, period_days: value }))}
+                  type="number"
+                  placeholder="7"
+                />
+              </FormField>
+
+              <div className="launch-form-grid__full">
+                <FormField label="Seed Text" hint="Paste advisory text, raw IoCs, or client-specific context for the pipeline.">
+                  <FormTextarea
+                    value={form.seed_text}
+                    onChange={(value) => setForm((current) => ({ ...current, seed_text: value }))}
+                    rows={5}
+                    placeholder="Paste intelligence content, reported TTPs, or client telemetry notes here."
+                  />
+                </FormField>
+              </div>
+            </div>
+
+            <div className="launch-estimate">
+              <div className="launch-estimate__title">Estimated Output</div>
+              <div className="launch-estimate__grid">
+                <div className="launch-estimate__card">
+                  <span>Likely IoCs</span>
+                  <strong>{estimate.iocs}</strong>
+                </div>
+                <div className="launch-estimate__card">
+                  <span>Correlation</span>
+                  <strong>{estimate.correlation}</strong>
+                </div>
+                <div className="launch-estimate__card">
+                  <span>Report</span>
+                  <strong>{estimate.report}</strong>
+                </div>
+                <div className="launch-estimate__card">
+                  <span>Duration</span>
+                  <strong>{estimate.duration}</strong>
+                </div>
+              </div>
+            </div>
+
+            <div className="launch-actions">
+              <button className="portal-button portal-button--secondary" type="button" onClick={() => handlePreset(LAUNCH_PRESETS[0])}>
+                Reset to Hunt Baseline
+              </button>
+              <button className="portal-button portal-button--primary" type="button" onClick={handleLaunch} disabled={submitting}>
+                {submitting ? "Launching..." : "Launch Job"}
+              </button>
+            </div>
+
+            {lastLaunch ? (
+              <div className="launch-status-card">
+                <div>
+                  <div className="launch-status-card__title">Latest launch accepted</div>
+                  <div className="launch-status-card__copy">
+                    {tc(lastLaunch.type)} queued for {clientName(lastLaunch.client_id)} as job <code>{String(lastLaunch.id).slice(0, 8)}</code>.
+                  </div>
+                </div>
+                <div className="launch-status-card__actions">
+                  <button className="portal-button portal-button--secondary portal-button--sm" type="button" onClick={() => navTo("jobs")}>
+                    Open Jobs
+                  </button>
+                  <button className="portal-button portal-button--secondary portal-button--sm" type="button" onClick={() => navTo("iocs")}>
+                    IoC Center
+                  </button>
+                  <button className="portal-button portal-button--secondary portal-button--sm" type="button" onClick={() => navTo("reports")}>
+                    Reports
+                  </button>
+                </div>
+              </div>
+            ) : null}
+          </Panel>
+        </div>
+
+        <div className="launch-side">
+          <Panel title="Pipeline Preview" subtitle="Stage readiness updates as the config changes.">
+            <div className="pipeline-steps">
+              {PIPELINE_STAGES.map((stage, index) => {
+                const preview = pipeline[index];
+                return (
+                  <div key={stage.key} className={`pipeline-step${preview.ready ? " is-active" : ""}`}>
+                    <div className="pipeline-step__num">{index + 1}</div>
+                    <div style={{ flex: 1 }}>
+                      <div className="pipeline-step__label">{stage.label}</div>
+                      <div className="pipeline-step__sub">
+                        {stage.key === "collection" ? `${sourceLabel} · ${form.period_days || 7}d window` : stage.description}
+                      </div>
+                    </div>
+                    <div className="pipeline-step__badge">
+                      {!preview.enabled ? "Skip" : preview.ready ? "Ready" : "Waiting"}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </Panel>
+
+          <Panel title="Running & Recent Jobs" subtitle="Live queue and latest completed work.">
+            {recentJobs.length === 0 ? (
+              <EmptyState label="No jobs have been launched yet." />
+            ) : (
+              <div className="launch-schedule">
+                {recentJobs.map((job) => (
+                  <div key={job.id} className="launch-schedule__item">
+                    <div>
+                      <div className="launch-schedule__title">{tc(job.type)} — {clientName(job.client_id)}</div>
+                      <div className="launch-schedule__meta">{fdt(job.created_at)}</div>
+                    </div>
+                    <StatusPill tone={statusTone(job.status)}>{tc(job.status)}</StatusPill>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Panel>
+
+          <Panel title="Resource Usage" subtitle="Real operational ratios derived from live platform data.">
+            <div className="launch-resource-list">
+              {resourceBars.map((item) => (
+                <div key={item.label} className="launch-resource-row">
+                  <div className="launch-resource-row__label">
+                    <span>{item.label}</span>
+                    <span>{item.detail}</span>
+                  </div>
+                  <div className="launch-resource-row__track">
+                    <div className="launch-resource-row__fill" style={{ width: `${item.value}%`, background: item.tone }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </Panel>
+
+          <Panel title="Current Configuration" subtitle="What will be sent to the backend when you launch.">
+            <div className="launch-summary">
+              <DetailRow label="Client" value={form.client_id ? clientName(form.client_id) : "Not selected"} />
+              <DetailRow label="Source scope" value={sourceLabel} />
+              <DetailRow label="Job type" value={tc(form.type)} />
+              <DetailRow label="Theme" value={effectiveTheme || "Manual seed only"} />
+              <DetailRow label="Open alerts" value={alertList.length} />
+              <DetailRow label="Ready reports" value={readyReports.length} />
+            </div>
+          </Panel>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function HuntingJobForm({ clientList, sourceList, onSubmit, onCancel, submitting }) {
   const [form, setForm] = useState({
     type: "full_hunt", client_id: "", source_id: "", theme: "", period_days: "", seed_text: "",
@@ -665,6 +1429,11 @@ function HuntingJobForm({ clientList, sourceList, onSubmit, onCancel, submitting
         <FormField label="Client scope">
           <FormSelect value={form.client_id} onChange={set("client_id")}
             options={clientList.map((c) => ({ value: c.id, label: c.name }))} placeholder="No specific client" />
+        </FormField>
+        <FormField label="Source">
+          <FormSelect value={form.source_id} onChange={set("source_id")}
+            options={sourceList.filter((s) => s.is_active).map((s) => ({ value: s.id, label: `${s.name} (${tc(s.type)})` }))}
+            placeholder="All active sources" />
         </FormField>
         <FormField label="Theme / keyword">
           <FormInput value={form.theme} onChange={set("theme")} placeholder="e.g. ransomware, LockBit" />
@@ -687,7 +1456,7 @@ function HuntingJobForm({ clientList, sourceList, onSubmit, onCancel, submitting
   );
 }
 
-function AdminHuntingView() {
+function AdminHuntingView({ navTo }) {
   const toast = useToast();
   const [data, setData] = useState([]);
   const [clientList, setClientList] = useState([]);
@@ -753,7 +1522,7 @@ function AdminHuntingView() {
     <div className="portal-page-grid">
       <PortalPageHeader eyebrow="Admin" title="Hunting Jobs"
         subtitle={`${data.length} total jobs — automated threat hunting orchestration.`}
-        actions={<button className="portal-button portal-button--primary" onClick={() => setShowCreate(true)}>+ New hunt</button>}
+        actions={<button className="portal-button portal-button--primary" onClick={() => (navTo ? navTo("launch") : setShowCreate(true))}>Open Launch Center</button>}
       />
       <Panel
         title={`${data.length} jobs`}
@@ -761,6 +1530,7 @@ function AdminHuntingView() {
           <div className="panel-actions-row">
             <FilterSelect value={statusFilter} onChange={setStatusFilter} options={STATUS_OPTS} placeholder="All statuses" />
             <FilterSelect value={typeFilter} onChange={setTypeFilter} options={TYPE_OPTS} placeholder="All types" />
+            <button className="portal-button portal-button--secondary" onClick={() => setShowCreate(true)}>Quick launch</button>
             <button className="portal-button portal-button--secondary" onClick={load}>Refresh</button>
           </div>
         }
@@ -1165,41 +1935,75 @@ function IntegCard({ name, url, status, detail, linkHref }) {
 }
 
 function AdminPlatformView() {
-  const [ollamaModels, setOllamaModels] = useState([]);
+  const [serviceHealth, setServiceHealth] = useState([]);
+  const [healthError, setHealthError] = useState("");
+  const [observability, setObservability] = useState(null);
+  const [observabilityLoading, setObservabilityLoading] = useState(true);
+  const [observabilityError, setObservabilityError] = useState("");
   useEffect(() => {
-    fetch(`${process.env.REACT_APP_API_URL || ""}/metrics`).catch(() => {});
+    platform.health()
+      .then((response) => {
+        setServiceHealth(response.data.services || []);
+        setHealthError("");
+      })
+      .catch((error) => setHealthError(error.response?.data?.detail || "Could not load platform health."));
+
+    platform.observability()
+      .then((response) => {
+        setObservability(response.data);
+        setObservabilityError("");
+      })
+      .catch((error) => setObservabilityError(error.response?.data?.detail || "Could not load Grafana metrics."))
+      .finally(() => setObservabilityLoading(false));
   }, []);
 
   const host = window.location.hostname;
+  const healthByName = Object.fromEntries(serviceHealth.map((service) => [service.name, service]));
+  const service = (name, fallbackDetail) => healthByName[name] || { name, status: "warn", detail: fallbackDetail };
 
   return (
     <div className="portal-page-grid">
       <PortalPageHeader eyebrow="Admin" title="Platform" subtitle="Integration status and external service links." />
 
+      <GrafanaOperationsPanel
+        observability={observability}
+        loading={observabilityLoading}
+        error={observabilityError}
+      />
+
       <div className="integr-grid">
-        <IntegCard name="Backend API" status="ok" detail="FastAPI + SQLAlchemy async" />
-        <IntegCard name="Elasticsearch" status="ok" detail="Search engine for logs & IoCs" linkHref={`http://${host}:9200`} />
-        <IntegCard name="Kibana" status="ok" detail="Log visualization" linkHref={`http://${host}:5601`} />
-        <IntegCard name="Logstash" status="ok" detail="Log ingestion pipeline" />
-        <IntegCard name="MISP" status="ok" detail="Threat intelligence sharing" linkHref={`http://${host}:8081`} />
-        <IntegCard name="OpenCTI" status="ok" detail="Cyber threat intelligence platform" linkHref={`http://${host}:8080`} />
-        <IntegCard name="TheHive" status="ok" detail="Incident response platform (trial)" linkHref={`http://${host}:9000`} />
-        <IntegCard name="Cortex" status="ok" detail="Observable analysis engine" linkHref={`http://${host}:9001`} />
-        <IntegCard name="Grafana" status="ok" detail="Platform metrics dashboard" linkHref={`http://${host}:3001`} />
-        <IntegCard name="Prometheus" status="ok" detail="Metrics collection" linkHref={`http://${host}:9090`} />
-        <IntegCard name="MinIO" status="ok" detail="Object storage for reports" linkHref={`http://${host}:9101`} />
-        <IntegCard name="RabbitMQ" status="ok" detail="Message broker" linkHref={`http://${host}:15672`} />
-        <IntegCard name="Ollama" status="ok" detail="Local LLM (llama3.2 + mistral)" linkHref={`http://${host}:11434`} />
-        <IntegCard name="Vault" status="ok" detail="Secrets management" linkHref={`http://${host}:8200`} />
+        {healthError ? <div className="config-note config-note--warn">{healthError}</div> : null}
+        <IntegCard name="Backend API" status={service("Backend API", "Checking").status} detail={service("Backend API", "Checking").detail} />
+        <IntegCard name="PostgreSQL" status={service("PostgreSQL", "Checking").status} detail={service("PostgreSQL", "Checking").detail} />
+        <IntegCard name="Elasticsearch" status={service("Elasticsearch", "Checking").status} detail={service("Elasticsearch", "Checking").detail} />
+        <IntegCard name="Kibana" status={service("Kibana", "Checking").status} detail={service("Kibana", "Checking").detail} linkHref={`http://${host}:5601`} />
+        <IntegCard name="Logstash" status={service("Logstash", "Checking").status} detail={service("Logstash", "Checking").detail} />
+        <IntegCard name="MISP" status={service("MISP", "Checking").status} detail={service("MISP", "Checking").detail} linkHref={`http://${host}:8081`} />
+        <IntegCard name="OpenCTI" status={service("OpenCTI", "Checking").status} detail={service("OpenCTI", "Checking").detail} linkHref={`http://${host}:8080`} />
+        <IntegCard name="TheHive" status={service("TheHive", "Checking").status} detail={service("TheHive", "Checking").detail} linkHref={`http://${host}:9002`} />
+        <IntegCard name="Cortex" status={service("Cortex", "Checking").status} detail={service("Cortex", "Checking").detail} linkHref={`http://${host}:9001`} />
+        <IntegCard name="Grafana" status={service("Grafana", "Checking").status} detail={service("Grafana", "Checking").detail} linkHref={`http://${host}:3001`} />
+        <IntegCard name="Prometheus" status={service("Prometheus", "Checking").status} detail={service("Prometheus", "Checking").detail} linkHref={`http://${host}:9090`} />
+        <IntegCard name="Postgres Exporter" status={service("Postgres Exporter", "Checking").status} detail={service("Postgres Exporter", "Checking").detail} />
+        <IntegCard name="Redis Exporter" status={service("Redis Exporter", "Checking").status} detail={service("Redis Exporter", "Checking").detail} />
+        <IntegCard name="RabbitMQ Metrics" status={service("RabbitMQ Metrics", "Checking").status} detail={service("RabbitMQ Metrics", "Checking").detail} />
+        <IntegCard name="Elasticsearch Exporter" status={service("Elasticsearch Exporter", "Checking").status} detail={service("Elasticsearch Exporter", "Checking").detail} />
+        <IntegCard name="Container Metrics" status={service("Container Metrics", "Checking").status} detail={service("Container Metrics", "Checking").detail} />
+        <IntegCard name="Host Metrics" status={service("Host Metrics", "Checking").status} detail={service("Host Metrics", "Checking").detail} />
+        <IntegCard name="MinIO" status={service("MinIO", "Checking").status} detail={service("MinIO", "Checking").detail} linkHref={`http://${host}:9101`} />
+        <IntegCard name="RabbitMQ" status={service("RabbitMQ", "Checking").status} detail={service("RabbitMQ", "Checking").detail} linkHref={`http://${host}:15672`} />
+        <IntegCard name="Ollama" status={service("Ollama", "Checking").status} detail={service("Ollama", "Checking").detail} />
+        <IntegCard name="Vault" status={service("Vault", "Checking").status} detail={service("Vault", "Checking").detail} linkHref={`http://${host}:8200`} />
+        <IntegCard name="Shuffle SOAR" status={service("Shuffle SOAR", "Not configured").status} detail={service("Shuffle SOAR", "Not configured").detail} linkHref={`http://${host}:3003`} />
+        <IntegCard name="WireGuard VPN" status={service("WireGuard VPN", "Profile not running").status} detail={service("WireGuard VPN", "Profile not running").detail} />
+        <IntegCard name="MITRE Navigator" status={service("MITRE Navigator", "Checking").status} detail={service("MITRE Navigator", "Checking").detail} linkHref={`http://${host}:8082`} />
+        <IntegCard name="TheHive License" status={service("TheHive License", "Checking").status} detail={service("TheHive License", "Checking").detail} />
       </div>
 
       <Panel title="Configuration notes" subtitle="Items requiring manual configuration">
         <div className="config-notes">
           <div className="config-note config-note--warn">
             <strong>MISP API key</strong> — Set <code>MISP_KEY</code> in <code>.env</code> with a valid MISP automation key to enable MISP intelligence sync.
-          </div>
-          <div className="config-note config-note--warn">
-            <strong>TheHive license</strong> — TheHive 5.x is running on a 15-day platinum trial. Configure a license before it expires.
           </div>
           <div className="config-note config-note--warn">
             <strong>OpenCTI token</strong> — Set <code>OPENCTI_TOKEN</code> to a valid admin token to enable OpenCTI synchronization.
@@ -1236,10 +2040,11 @@ export default function AdminPortal() {
 
   const VIEWS = {
     dashboard: <AdminDashboardView navTo={(s) => navigate(`/admin/${s}`)} />,
+    launch: <AdminLaunchCenterView navTo={(s) => navigate(`/admin/${s}`)} />,
     clients: <AdminClientsView />,
     sources: <AdminSourcesView />,
     collections: <AdminCollectionsView />,
-    jobs: <AdminHuntingView />,
+    jobs: <AdminHuntingView navTo={(s) => navigate(`/admin/${s}`)} />,
     iocs: <AdminIoCsView />,
     alerts: <AdminAlertsView />,
     reports: <AdminReportsView />,
@@ -1248,7 +2053,7 @@ export default function AdminPortal() {
 
   return (
     <PortalShell
-      title="Admin Workspace"
+      title="SOC Admin"
       subtitle="SOC operational command interface"
       role={role}
       user={user}
@@ -1261,3 +2066,4 @@ export default function AdminPortal() {
     </PortalShell>
   );
 }
+

@@ -1,47 +1,180 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-// ─── Toast ────────────────────────────────────────────────────────────────────
+import { platform } from "../services/api";
+
 const ToastCtx = createContext(null);
+const PortalUiCtx = createContext(null);
+
+const TWEAK_STORAGE_KEY = "hunter-portal-tweaks";
+const TWEAK_DEFAULTS = {
+  accentColor: "#0dbab5",
+  sidebarWidth: 232,
+  compactMode: false,
+  showConstellation: true,
+};
+const ACCENT_SWATCHES = ["#0dbab5", "#2f7df6", "#7255d7", "#dd8b12", "#d62d51"];
+
+const GROUP_LABELS = {
+  main: "Main",
+  operations: "Operations",
+  intelligence: "Intelligence",
+  system: "System",
+  settings: "Settings",
+};
+
+const ICON_PATHS = {
+  dashboard: "M3 11.5 12 4l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z",
+  launch: "M13 2L3 14h7l-1 8 12-14h-7l1-6z",
+  clients: [
+    "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2",
+    "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8",
+    "M22 21v-2a4 4 0 0 0-3-3.86",
+    "M16 3.13a4 4 0 0 1 0 7.75",
+  ],
+  sources: "M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 0c2.6 2.3 4 5.7 4 10s-1.4 7.7-4 10c-2.6-2.3-4-5.7-4-10s1.4-7.7 4-10zM2 12h20",
+  collections: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3",
+  jobs: "M22 12h-4l-3 8-4-16-3 8H2",
+  iocs: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z",
+  alerts: [
+    "M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9",
+    "M13.73 21a2 2 0 0 1-3.46 0",
+  ],
+  reports: [
+    "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z",
+    "M14 2v6h6",
+    "M16 13H8",
+    "M16 17H8",
+    "M10 9H8",
+  ],
+  platform: ["M4 6h16", "M4 12h16", "M4 18h16", "M8 4v4", "M16 10v4", "M12 16v4"],
+  settings: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm7.4 0a1.7 1.7 0 0 0 .34 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.82-.34 1.7 1.7 0 0 0-1 1.52V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.52 1.7 1.7 0 0 0-1.82.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.51 1.7 1.7 0 0 0 1.82-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9a1.7 1.7 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z",
+  search: ["M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z", "m21 21-4.35-4.35"],
+  bell: [
+    "M15 17h5l-1.4-1.4A2 2 0 0 1 18 14.2V11a6 6 0 1 0-12 0v3.2a2 2 0 0 1-.6 1.4L4 17h5",
+    "M10 21a2 2 0 0 0 4 0",
+  ],
+  logout: ["M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4", "M16 17l5-5-5-5", "M21 12H9"],
+  sun: [
+    "M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10z",
+    "M12 1v2",
+    "M12 21v2",
+    "m4.22 4.22 1.42 1.42",
+    "m18.36 18.36 1.42 1.42",
+    "M1 12h2",
+    "M21 12h2",
+    "m4.22 19.78 1.42-1.42",
+    "m18.36 5.64 1.42-1.42",
+  ],
+  moon: "M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z",
+};
+
+function safeParse(value, fallback) {
+  try {
+    return value ? JSON.parse(value) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function hexToRgb(hex) {
+  const normalized = hex.replace("#", "");
+  if (normalized.length !== 6) {
+    return null;
+  }
+  return {
+    r: parseInt(normalized.slice(0, 2), 16),
+    g: parseInt(normalized.slice(2, 4), 16),
+    b: parseInt(normalized.slice(4, 6), 16),
+  };
+}
+
+function hexToRgba(hex, alpha) {
+  const rgb = hexToRgb(hex);
+  if (!rgb) {
+    return hex;
+  }
+  return `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${alpha})`;
+}
+
+export function Icon({ name, size = 16, color = "currentColor" }) {
+  const path = ICON_PATHS[name];
+  if (!path) {
+    return null;
+  }
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke={color}
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {Array.isArray(path) ? path.map((d) => <path key={d} d={d} />) : <path d={path} />}
+    </svg>
+  );
+}
 
 export function ToastProvider({ children }) {
   const [toasts, setToasts] = useState([]);
-  const add = useCallback((msg, type = "info") => {
+
+  const add = useCallback((message, type = "info") => {
     const id = Date.now() + Math.random();
-    setToasts((p) => [...p, { id, msg, type }]);
-    setTimeout(() => setToasts((p) => p.filter((t) => t.id !== id)), 4000);
+    setToasts((current) => [...current, { id, message, type }]);
+    setTimeout(() => {
+      setToasts((current) => current.filter((toast) => toast.id !== id));
+    }, 4000);
   }, []);
+
   return (
     <ToastCtx.Provider value={add}>
       {children}
       <div className="toast-container">
-        {toasts.map((t) => (
-          <div key={t.id} className={`toast toast--${t.type}`}>{t.msg}</div>
+        {toasts.map((toast) => (
+          <div key={toast.id} className={`toast toast--${toast.type}`}>
+            {toast.message}
+          </div>
         ))}
       </div>
     </ToastCtx.Provider>
   );
 }
 
-export function useToast() { return useContext(ToastCtx); }
+export function useToast() {
+  return useContext(ToastCtx);
+}
 
-// ─── Modal ────────────────────────────────────────────────────────────────────
+export function usePortalUi() {
+  return useContext(PortalUiCtx) || { tweaks: TWEAK_DEFAULTS, setTweaks: () => {}, theme: "dark", setTheme: () => {} };
+}
+
 export function Modal({ title, subtitle, onClose, size = "md", children }) {
   useEffect(() => {
-    const h = (e) => { if (e.key === "Escape") onClose(); };
-    document.addEventListener("keydown", h);
-    return () => document.removeEventListener("keydown", h);
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") {
+        onClose();
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
   }, [onClose]);
 
   return createPortal(
     <div className="modal-overlay" onMouseDown={onClose}>
-      <div className={`modal modal--${size}`} onMouseDown={(e) => e.stopPropagation()}>
+      <div className={`modal modal--${size}`} onMouseDown={(event) => event.stopPropagation()}>
         <div className="modal-header">
           <div>
             <h2 className="modal-title">{title}</h2>
-            {subtitle && <p className="modal-subtitle">{subtitle}</p>}
+            {subtitle ? <p className="modal-subtitle">{subtitle}</p> : null}
           </div>
-          <button className="modal-close" onClick={onClose}>✕</button>
+          <button className="modal-close" onClick={onClose} aria-label="Close dialog">
+            x
+          </button>
         </div>
         <div className="modal-body">{children}</div>
       </div>
@@ -50,20 +183,25 @@ export function Modal({ title, subtitle, onClose, size = "md", children }) {
   );
 }
 
-// ─── Drawer ───────────────────────────────────────────────────────────────────
 export function Drawer({ title, onClose, children }) {
   useEffect(() => {
-    const h = (e) => { if (e.key === "Escape") onClose(); };
-    document.addEventListener("keydown", h);
-    return () => document.removeEventListener("keydown", h);
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") {
+        onClose();
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
   }, [onClose]);
 
   return createPortal(
     <div className="drawer-overlay" onMouseDown={onClose}>
-      <div className="drawer" onMouseDown={(e) => e.stopPropagation()}>
+      <div className="drawer" onMouseDown={(event) => event.stopPropagation()}>
         <div className="drawer-header">
           <h2 className="drawer-title">{title}</h2>
-          <button className="modal-close" onClick={onClose}>✕</button>
+          <button className="modal-close" onClick={onClose} aria-label="Close drawer">
+            x
+          </button>
         </div>
         <div className="drawer-body">{children}</div>
       </div>
@@ -72,34 +210,37 @@ export function Drawer({ title, onClose, children }) {
   );
 }
 
-// ─── Confirm dialog ───────────────────────────────────────────────────────────
 export function ConfirmDialog({ title, message, onConfirm, onCancel, danger }) {
   return (
     <Modal title={title} onClose={onCancel} size="sm">
       <p className="confirm-message">{message}</p>
       <div className="modal-footer">
-        <button className="portal-button portal-button--secondary" onClick={onCancel}>Cancel</button>
+        <button className="portal-button portal-button--secondary" onClick={onCancel}>
+          Cancel
+        </button>
         <button
           className={`portal-button ${danger ? "portal-button--danger" : "portal-button--primary"}`}
           onClick={onConfirm}
-        >Confirm</button>
+        >
+          Confirm
+        </button>
       </div>
     </Modal>
   );
 }
 
-// ─── Form helpers ─────────────────────────────────────────────────────────────
 export function FormField({ label, required, error, hint, children }) {
   return (
     <div className="form-field">
-      {label && (
+      {label ? (
         <label className="form-label">
-          {label}{required && <span className="form-required"> *</span>}
+          {label}
+          {required ? <span className="form-required"> *</span> : null}
         </label>
-      )}
+      ) : null}
       {children}
-      {hint && <div className="form-hint">{hint}</div>}
-      {error && <div className="form-error">{error}</div>}
+      {hint ? <div className="form-hint">{hint}</div> : null}
+      {error ? <div className="form-error">{error}</div> : null}
     </div>
   );
 }
@@ -110,7 +251,7 @@ export function FormInput({ value, onChange, placeholder, type = "text", disable
       className="form-input"
       type={type}
       value={value ?? ""}
-      onChange={(e) => onChange(e.target.value)}
+      onChange={(event) => onChange(event.target.value)}
       placeholder={placeholder}
       disabled={disabled}
     />
@@ -119,10 +260,12 @@ export function FormInput({ value, onChange, placeholder, type = "text", disable
 
 export function FormSelect({ value, onChange, options, placeholder }) {
   return (
-    <select className="form-select" value={value ?? ""} onChange={(e) => onChange(e.target.value)}>
-      {placeholder && <option value="">{placeholder}</option>}
-      {options.map((o) => (
-        <option key={o.value} value={o.value}>{o.label}</option>
+    <select className="form-select" value={value ?? ""} onChange={(event) => onChange(event.target.value)}>
+      {placeholder ? <option value="">{placeholder}</option> : null}
+      {options.map((option) => (
+        <option key={option.value} value={option.value}>
+          {option.label}
+        </option>
       ))}
     </select>
   );
@@ -133,131 +276,160 @@ export function FormTextarea({ value, onChange, placeholder, rows = 4 }) {
     <textarea
       className="form-textarea"
       value={value ?? ""}
-      onChange={(e) => onChange(e.target.value)}
+      onChange={(event) => onChange(event.target.value)}
       placeholder={placeholder}
       rows={rows}
     />
   );
 }
 
-// ─── Pagination ───────────────────────────────────────────────────────────────
 export function Pagination({ total, page, perPage, onChange }) {
   const totalPages = Math.ceil(total / perPage);
-  if (totalPages <= 1) return null;
+  if (totalPages <= 1) {
+    return null;
+  }
 
   const pages = [];
-  for (let i = 1; i <= totalPages; i++) {
-    if (i === 1 || i === totalPages || (i >= page - 2 && i <= page + 2)) {
-      if (pages.length && pages[pages.length - 1] !== "…" && i > pages[pages.length - 1] + 1) pages.push("…");
-      pages.push(i);
+  for (let index = 1; index <= totalPages; index += 1) {
+    if (index === 1 || index === totalPages || (index >= page - 2 && index <= page + 2)) {
+      if (pages.length && pages[pages.length - 1] !== "..." && index > pages[pages.length - 1] + 1) {
+        pages.push("...");
+      }
+      pages.push(index);
     }
   }
 
   return (
     <div className="pagination">
-      <button className="pagination__btn" disabled={page <= 1} onClick={() => onChange(page - 1)}>←</button>
-      {pages.map((p, i) =>
-        p === "…" ? (
-          <span key={`ellipsis-${i}`} className="pagination__ellipsis">…</span>
-        ) : (
-          <button
-            key={p}
-            className={`pagination__btn${p === page ? " pagination__btn--active" : ""}`}
-            onClick={() => onChange(p)}
-          >{p}</button>
-        )
+      <button className="pagination__btn" disabled={page <= 1} onClick={() => onChange(page - 1)}>
+        {"<-"}
+      </button>
+      {pages.map((pageNumber, index) =>
+        pageNumber === "..."
+          ? <span key={`ellipsis-${index}`} className="pagination__ellipsis">...</span>
+          : (
+            <button
+              key={pageNumber}
+              className={`pagination__btn${pageNumber === page ? " pagination__btn--active" : ""}`}
+              onClick={() => onChange(pageNumber)}
+            >
+              {pageNumber}
+            </button>
+          )
       )}
-      <button className="pagination__btn" disabled={page >= totalPages} onClick={() => onChange(page + 1)}>→</button>
+      <button className="pagination__btn" disabled={page >= totalPages} onClick={() => onChange(page + 1)}>
+        {"->"}
+      </button>
       <span className="pagination__info">{total} total</span>
     </div>
   );
 }
 
-// ─── Search / filter bar ──────────────────────────────────────────────────────
-export function SearchBar({ value, onChange, placeholder = "Search…" }) {
+export function SearchBar({ value, onChange, placeholder = "Search..." }) {
   return (
     <div className="search-wrap">
-      <span className="search-icon">⌕</span>
+      <span className="search-icon">
+        <Icon name="search" size={14} color="currentColor" />
+      </span>
       <input
         className="search-input"
         value={value}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
       />
-      {value && (
-        <button className="search-clear" onClick={() => onChange("")}>✕</button>
-      )}
+      {value ? (
+        <button className="search-clear" onClick={() => onChange("")} aria-label="Clear search">
+          x
+        </button>
+      ) : null}
     </div>
   );
 }
 
-// ─── Action menu (row-level dropdown) ────────────────────────────────────────
 export function ActionMenu({ actions }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
 
   useEffect(() => {
-    if (!open) return;
-    const h = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
-    document.addEventListener("mousedown", h);
-    return () => document.removeEventListener("mousedown", h);
+    if (!open) {
+      return undefined;
+    }
+
+    const handleMouseDown = (event) => {
+      if (ref.current && !ref.current.contains(event.target)) {
+        setOpen(false);
+      }
+    };
+
+    document.addEventListener("mousedown", handleMouseDown);
+    return () => document.removeEventListener("mousedown", handleMouseDown);
   }, [open]);
 
   return (
     <div className="action-menu" ref={ref}>
-      <button className="action-menu__trigger" onClick={() => setOpen((p) => !p)}>⋯</button>
-      {open && (
+      <button
+        className="action-menu__trigger"
+        onClick={() => setOpen((current) => !current)}
+        aria-label="Open row actions"
+      >
+        ...
+      </button>
+      {open ? (
         <div className="action-menu__dropdown">
-          {actions.map((a, i) =>
-            a === "divider" ? (
-              <div key={i} className="action-menu__divider" />
-            ) : (
-              <button
-                key={i}
-                className={`action-menu__item${a.danger ? " action-menu__item--danger" : ""}`}
-                onClick={() => { setOpen(false); a.onClick(); }}
-                disabled={a.disabled}
-              >{a.label}</button>
-            )
+          {actions.map((action, index) =>
+            action === "divider"
+              ? <div key={`divider-${index}`} className="action-menu__divider" />
+              : (
+                <button
+                  key={`${action.label}-${index}`}
+                  className={`action-menu__item${action.danger ? " action-menu__item--danger" : ""}`}
+                  onClick={() => {
+                    setOpen(false);
+                    action.onClick();
+                  }}
+                  disabled={action.disabled}
+                >
+                  {action.label}
+                </button>
+              )
           )}
         </div>
-      )}
+      ) : null}
     </div>
   );
 }
 
-// ─── Detail row helper ────────────────────────────────────────────────────────
 export function DetailRow({ label, value, mono }) {
   return (
     <div className="detail-row">
       <span className="detail-label">{label}</span>
-      <span className={`detail-value${mono ? " detail-value--mono" : ""}`}>{value ?? "—"}</span>
+      <span className={`detail-value${mono ? " detail-value--mono" : ""}`}>{value ?? "-"}</span>
     </div>
   );
 }
 
-// ─── Filter select ────────────────────────────────────────────────────────────
 export function FilterSelect({ value, onChange, options, placeholder }) {
   return (
-    <select className="filter-select" value={value ?? ""} onChange={(e) => onChange(e.target.value || null)}>
+    <select className="filter-select" value={value ?? ""} onChange={(event) => onChange(event.target.value || null)}>
       <option value="">{placeholder}</option>
-      {options.map((o) => (
-        <option key={o.value} value={o.value}>{o.label}</option>
+      {options.map((option) => (
+        <option key={option.value} value={option.value}>
+          {option.label}
+        </option>
       ))}
     </select>
   );
 }
 
-// ─── Existing components ─────────────────────────────────────────────────────
 export function PortalPageHeader({ eyebrow, title, subtitle, actions }) {
   return (
     <div className="portal-page-header">
       <div>
-        {eyebrow && <div className="portal-eyebrow">{eyebrow}</div>}
+        {eyebrow ? <div className="portal-eyebrow">{eyebrow}</div> : null}
         <h1>{title}</h1>
-        {subtitle && <p>{subtitle}</p>}
+        {subtitle ? <p>{subtitle}</p> : null}
       </div>
-      {actions && <div className="portal-page-actions">{actions}</div>}
+      {actions ? <div className="portal-page-actions">{actions}</div> : null}
     </div>
   );
 }
@@ -267,7 +439,7 @@ export function StatCard({ label, value, tone = "teal", detail }) {
     <div className={`stat-card stat-card--${tone}`}>
       <div className="stat-card__label">{label}</div>
       <div className="stat-card__value">{value}</div>
-      {detail && <div className="stat-card__detail">{detail}</div>}
+      {detail ? <div className="stat-card__detail">{detail}</div> : null}
     </div>
   );
 }
@@ -275,15 +447,15 @@ export function StatCard({ label, value, tone = "teal", detail }) {
 export function Panel({ title, subtitle, actions, children, flush }) {
   return (
     <section className="panel">
-      {(title || subtitle || actions) && (
+      {title || subtitle || actions ? (
         <div className="panel__header">
           <div>
-            {title && <h2>{title}</h2>}
-            {subtitle && <p>{subtitle}</p>}
+            {title ? <h2>{title}</h2> : null}
+            {subtitle ? <p>{subtitle}</p> : null}
           </div>
-          {actions && <div className="panel__actions">{actions}</div>}
+          {actions ? <div className="panel__actions">{actions}</div> : null}
         </div>
-      )}
+      ) : null}
       <div className={flush ? "panel__body--flush" : "panel__body"}>{children}</div>
     </section>
   );
@@ -293,7 +465,7 @@ export function StatusPill({ children, tone = "neutral" }) {
   return <span className={`status-pill status-pill--${tone}`}>{children}</span>;
 }
 
-export function LoadingState({ label = "Loading…" }) {
+export function LoadingState({ label = "Loading..." }) {
   return (
     <div className="empty-state">
       <div className="empty-state__spinner" />
@@ -307,10 +479,12 @@ export function ErrorState({ label, detail, onRetry }) {
     <div className="empty-state empty-state--error">
       <div className="empty-state__icon">!</div>
       <div>{label}</div>
-      {detail && <div className="empty-state__detail">{detail}</div>}
-      {onRetry && (
-        <button className="portal-button portal-button--secondary" onClick={onRetry}>Retry</button>
-      )}
+      {detail ? <div className="empty-state__detail">{detail}</div> : null}
+      {onRetry ? (
+        <button className="portal-button portal-button--secondary" onClick={onRetry}>
+          Retry
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -318,9 +492,9 @@ export function ErrorState({ label, detail, onRetry }) {
 export function EmptyState({ label, detail }) {
   return (
     <div className="empty-state">
-      <div className="empty-state__icon">∅</div>
+      <div className="empty-state__icon">0</div>
       <div>{label}</div>
-      {detail && <div className="empty-state__detail">{detail}</div>}
+      {detail ? <div className="empty-state__detail">{detail}</div> : null}
     </div>
   );
 }
@@ -330,16 +504,18 @@ export function DataTable({ columns, rows, rowKey, onRowClick }) {
     <div className="data-table-wrap">
       <table className={`data-table${onRowClick ? " data-table--clickable" : ""}`}>
         <thead>
-          <tr>{columns.map((c) => <th key={c.key}>{c.label}</th>)}</tr>
+          <tr>{columns.map((column) => <th key={column.key}>{column.label}</th>)}</tr>
         </thead>
         <tbody>
-          {rows.map((row, idx) => (
+          {rows.map((row, index) => (
             <tr
-              key={typeof rowKey === "function" ? rowKey(row) : row[rowKey] ?? idx}
+              key={typeof rowKey === "function" ? rowKey(row) : row[rowKey] ?? index}
               onClick={onRowClick ? () => onRowClick(row) : undefined}
             >
-              {columns.map((c) => (
-                <td key={c.key}>{c.render ? c.render(row[c.key], row) : row[c.key] ?? "—"}</td>
+              {columns.map((column) => (
+                <td key={column.key}>
+                  {column.render ? column.render(row[column.key], row) : row[column.key] ?? "-"}
+                </td>
               ))}
             </tr>
           ))}
@@ -349,99 +525,304 @@ export function DataTable({ columns, rows, rowKey, onRowClick }) {
   );
 }
 
-// ─── Shell ────────────────────────────────────────────────────────────────────
-function getInitials(v) {
-  if (!v) return "HU";
-  const [local] = v.split("@");
+function getInitials(value) {
+  if (!value) {
+    return "HU";
+  }
+
+  const [local] = value.split("@");
   const parts = local.split(/[._-]+/).filter(Boolean);
-  return parts.length >= 2
-    ? `${parts[0][0]}${parts[1][0]}`.toUpperCase()
-    : local.slice(0, 2).toUpperCase();
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return local.slice(0, 2).toUpperCase();
 }
 
 function getDisplayName(user) {
-  if (!user?.email) return "HUNTER User";
+  if (!user?.email) {
+    return "HUNTER User";
+  }
+
   const [local] = user.email.split("@");
-  return local.split(/[._-]+/).filter(Boolean)
-    .map((t) => t.charAt(0).toUpperCase() + t.slice(1)).join(" ");
+  return local
+    .split(/[._-]+/)
+    .filter(Boolean)
+    .map((token) => token.charAt(0).toUpperCase() + token.slice(1))
+    .join(" ");
+}
+
+function groupItems(items) {
+  return items.reduce((groups, item) => {
+    const section = item.section || "main";
+    if (!groups[section]) {
+      groups[section] = [];
+    }
+    groups[section].push(item);
+    return groups;
+  }, {});
 }
 
 export default function PortalShell({ title, subtitle, role, user, items, activeKey, onNavigate, onLogout, children }) {
   const [theme, setTheme] = useState(() => window.localStorage.getItem("hunter-theme") || "dark");
+  const [tweaks, setTweaks] = useState(() => ({
+    ...TWEAK_DEFAULTS,
+    ...safeParse(window.localStorage.getItem(TWEAK_STORAGE_KEY), TWEAK_DEFAULTS),
+  }));
+  const [showTweaks, setShowTweaks] = useState(false);
+  const [tweaksCollapsed, setTweaksCollapsed] = useState(false);
+  const [serviceDots, setServiceDots] = useState([]);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
     window.localStorage.setItem("hunter-theme", theme);
   }, [theme]);
 
+  useEffect(() => {
+    window.localStorage.setItem(TWEAK_STORAGE_KEY, JSON.stringify(tweaks));
+    document.documentElement.style.setProperty("--sidebar-w", `${tweaks.sidebarWidth}px`);
+    document.documentElement.style.setProperty("--teal", tweaks.accentColor);
+    document.documentElement.style.setProperty("--teal-soft", hexToRgba(tweaks.accentColor, 0.12));
+    document.documentElement.style.setProperty("--teal-glow", hexToRgba(tweaks.accentColor, 0.25));
+    document.documentElement.setAttribute("data-compact", tweaks.compactMode ? "1" : "0");
+  }, [tweaks]);
+
+  const activeItem = useMemo(
+    () => items.find((item) => item.key === activeKey) ?? items[0],
+    [activeKey, items]
+  );
+  const groupedItems = useMemo(() => groupItems(items), [items]);
   const userName = useMemo(() => getDisplayName(user), [user]);
   const initials = useMemo(() => getInitials(user?.email), [user]);
+  const roleLabel = role === "admin_soc" ? "SOC Admin" : "Client Portal";
+  const portalUi = useMemo(() => ({
+    theme,
+    setTheme,
+    tweaks,
+    setTweaks,
+    showTweaks,
+    setShowTweaks,
+  }), [showTweaks, theme, tweaks]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadStatus = () => {
+      platform.status(role)
+        .then((response) => {
+          if (!cancelled) {
+            setServiceDots(response.data.services || []);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setServiceDots([{ label: "API", tone: "err", detail: "Status endpoint unavailable" }]);
+          }
+        });
+    };
+
+    loadStatus();
+    const timer = window.setInterval(loadStatus, 30000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [role]);
+
+  const updateTweak = (key, value) => {
+    setTweaks((current) => ({ ...current, [key]: value }));
+  };
 
   return (
     <ToastProvider>
-      <div className="portal-shell">
-        <aside className="portal-sidebar">
-          <div className="portal-brand">
-            <div className="portal-brand__mark">H</div>
-            <div>
-              <div className="portal-brand__title">HUNTER</div>
-              <div className="portal-brand__subtitle">Threat Intelligence</div>
-            </div>
-          </div>
-
-          <div className="portal-role-badge">{role === "admin_soc" ? "SOC Admin" : "Client Portal"}</div>
-
-          <nav className="portal-nav">
-            {items.map((item) => (
-              <button
-                key={item.key}
-                className={`portal-nav__item${item.key === activeKey ? " is-active" : ""}`}
-                onClick={() => onNavigate(item.key)}
-              >
-                {item.icon && <span className="portal-nav__icon">{item.icon}</span>}
-                <span className="portal-nav__label">{item.label}</span>
-                {item.badge != null && (
-                  <span className={`portal-nav__badge tone-${item.badgeTone || "neutral"}`}>{item.badge}</span>
-                )}
-              </button>
-            ))}
-          </nav>
-
-          <div className="portal-sidebar__footer">
-            <button
-              className="portal-theme-toggle"
-              onClick={() => setTheme((t) => (t === "light" ? "dark" : "light"))}
-            >
-              <span>{theme === "light" ? "Dark mode" : "Light mode"}</span>
-              <span className={`portal-theme-toggle__knob${theme === "dark" ? " is-dark" : ""}`} />
-            </button>
-
-            <div className="portal-user-card">
-              <div className="portal-user-card__avatar">{initials}</div>
-              <div className="portal-user-card__content">
-                <div className="portal-user-card__name">{userName}</div>
-                <div className="portal-user-card__meta">{user?.email}</div>
+      <PortalUiCtx.Provider value={portalUi}>
+        <div className="portal-shell">
+          <aside className="portal-sidebar">
+            <div className="portal-brand">
+              <div className="portal-brand__mark">H</div>
+              <div>
+                <div className="portal-brand__title">HUNTER</div>
+                <div className="portal-brand__subtitle">Threat Intelligence Operations</div>
               </div>
-              <button className="portal-logout" onClick={onLogout} title="Sign out">↩</button>
             </div>
-          </div>
-        </aside>
 
-        <main className="portal-main">
-          <header className="portal-topbar">
-            <div>
-              <div className="portal-eyebrow">{title}</div>
-              <div className="portal-topbar__subtitle">{subtitle}</div>
+            <div className="portal-role-badge">{roleLabel}</div>
+
+            <nav className="portal-nav">
+              {Object.entries(groupedItems).map(([section, sectionItems]) => (
+                <div key={section}>
+                  <div className="portal-nav__section">{GROUP_LABELS[section] || section}</div>
+                  {sectionItems.map((item) => (
+                    <button
+                      key={item.key}
+                      className={`portal-nav__item${item.key === activeKey ? " is-active" : ""}`}
+                      onClick={() => onNavigate(item.key)}
+                    >
+                      <span className="portal-nav__icon">
+                        <Icon
+                          name={item.icon || item.key}
+                          size={15}
+                          color={item.key === activeKey ? "var(--teal)" : "currentColor"}
+                        />
+                      </span>
+                      <span className="portal-nav__label">{item.label}</span>
+                      {item.badge != null ? (
+                        <span className={`portal-nav__badge tone-${item.badgeTone || "neutral"}`}>
+                          {item.badge}
+                        </span>
+                      ) : null}
+                    </button>
+                  ))}
+                </div>
+              ))}
+            </nav>
+
+            <div className="portal-sidebar__footer">
+              <button
+                className="portal-theme-toggle"
+                onClick={() => setTheme((current) => (current === "light" ? "dark" : "light"))}
+              >
+                <span style={{ display: "flex", alignItems: "center", gap: ".45rem" }}>
+                  <Icon name={theme === "light" ? "moon" : "sun"} size={14} color="var(--teal)" />
+                  <span>{theme === "light" ? "Dark mode" : "Light mode"}</span>
+                </span>
+                <span className={`portal-theme-toggle__knob${theme === "dark" ? " is-dark" : ""}`} />
+              </button>
+
+              <div className="portal-user-card">
+                <div className="portal-user-card__avatar">{initials}</div>
+                <div className="portal-user-card__content">
+                  <div className="portal-user-card__name">{userName}</div>
+                  <div className="portal-user-card__meta">{user?.email || subtitle}</div>
+                </div>
+                <button className="portal-logout" onClick={onLogout} title="Sign out" aria-label="Sign out">
+                  <Icon name="logout" size={14} color="currentColor" />
+                </button>
+              </div>
             </div>
-            <div className="portal-health">
-              <span className="portal-health__item"><i className="ok" /> API</span>
-              <span className="portal-health__item"><i className="ok" /> Auth</span>
-              <span className="portal-health__item"><i className="ok" /> Scheduler</span>
+          </aside>
+
+          <main className="portal-main">
+            <header className="portal-topbar">
+              <div className="topbar-breadcrumb">
+                <span>{title}</span>
+                <span className="topbar-breadcrumb__sep">/</span>
+                <span className="topbar-breadcrumb__current">{activeItem?.label || "Overview"}</span>
+              </div>
+
+              <div className="topbar-right">
+                <div className="topbar-dots">
+                  {(serviceDots.length ? serviceDots : [{ label: "Status", tone: "warn", detail: "Loading" }]).map((dot) => (
+                    <div key={dot.label} className="topbar-dot">
+                      <span className={`topbar-dot__circle topbar-dot__circle--${dot.tone}`} />
+                      <span>{dot.label}</span>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="topbar-search" aria-hidden="true">
+                  <span className="topbar-search-icon">
+                    <Icon name="search" size={12} color="currentColor" />
+                  </span>
+                  <input readOnly value="" placeholder="Search..." />
+                </div>
+
+                <button className="topbar-bell" type="button" aria-label="Notifications">
+                  <Icon name="bell" size={15} color="currentColor" />
+                  <span className="topbar-bell__dot" />
+                </button>
+              </div>
+            </header>
+            <div className="portal-content">{children}</div>
+          </main>
+        </div>
+
+        {showTweaks ? (
+          <div className="tweaks-panel">
+            <div className="tweaks-header">
+              <div style={{ display: "flex", alignItems: "center", gap: ".5rem" }}>
+                <span className="tweaks-title">Tweaks</span>
+                <span className="tweaks-live">Live</span>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: ".2rem" }}>
+                <button
+                  className="tweaks-collapse"
+                  type="button"
+                  onClick={() => setTweaksCollapsed((current) => !current)}
+                  aria-label={tweaksCollapsed ? "Expand tweaks" : "Collapse tweaks"}
+                >
+                  {tweaksCollapsed ? "v" : "^"}
+                </button>
+                <button
+                  className="tweaks-collapse"
+                  type="button"
+                  onClick={() => setShowTweaks(false)}
+                  aria-label="Hide tweaks"
+                >
+                  x
+                </button>
+              </div>
             </div>
-          </header>
-          <div className="portal-content">{children}</div>
-        </main>
-      </div>
+            {!tweaksCollapsed ? (
+              <div className="tweaks-body">
+                <div className="tweaks-row">
+                  <div className="tweaks-label">Accent Color</div>
+                  <div className="tweaks-swatches">
+                    {ACCENT_SWATCHES.map((color) => (
+                      <button
+                        key={color}
+                        type="button"
+                        className={`tweaks-swatch${tweaks.accentColor === color ? " is-active" : ""}`}
+                        style={{ background: color }}
+                        onClick={() => updateTweak("accentColor", color)}
+                        aria-label={`Use accent ${color}`}
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                <div className="tweaks-toggle-row">
+                  <span>Compact Tables</span>
+                  <button
+                    type="button"
+                    className={`tweaks-toggle${tweaks.compactMode ? " is-on" : ""}`}
+                    onClick={() => updateTweak("compactMode", !tweaks.compactMode)}
+                    aria-pressed={tweaks.compactMode}
+                  />
+                </div>
+
+                <div className="tweaks-toggle-row">
+                  <span>Show Constellation</span>
+                  <button
+                    type="button"
+                    className={`tweaks-toggle${tweaks.showConstellation ? " is-on" : ""}`}
+                    onClick={() => updateTweak("showConstellation", !tweaks.showConstellation)}
+                    aria-pressed={tweaks.showConstellation}
+                  />
+                </div>
+
+                <div className="tweaks-slider-row">
+                  <div className="tweaks-slider-label">
+                    <span>Sidebar Width</span>
+                    <span>{tweaks.sidebarWidth}px</span>
+                  </div>
+                  <input
+                    className="tweaks-slider"
+                    type="range"
+                    min="190"
+                    max="300"
+                    value={tweaks.sidebarWidth}
+                    onChange={(event) => updateTweak("sidebarWidth", Number(event.target.value))}
+                  />
+                </div>
+              </div>
+            ) : null}
+          </div>
+        ) : (
+          <button className="tweaks-open-btn" type="button" onClick={() => setShowTweaks(true)}>
+            Tweaks
+          </button>
+        )}
+      </PortalUiCtx.Provider>
     </ToastProvider>
   );
 }

@@ -9,9 +9,9 @@ import { useAuth } from "../../contexts/AuthContext";
 import { alerts, reports } from "../../services/api";
 
 const CLIENT_ITEMS = [
-  { key: "dashboard", label: "Overview",  icon: "◈" },
-  { key: "alerts",    label: "My Alerts", icon: "⚑" },
-  { key: "reports",   label: "Reports",   icon: "≡" },
+  { key: "dashboard", label: "Overview", icon: "dashboard", section: "main" },
+  { key: "alerts", label: "My Alerts", icon: "alerts", section: "main" },
+  { key: "reports", label: "Reports", icon: "reports", section: "main" },
 ];
 
 function tc(v) { return String(v || "").replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase()); }
@@ -293,3 +293,4 @@ export default function ClientPortal() {
     </PortalShell>
   );
 }
+

@@ -40,7 +40,7 @@ function RoleRedirect() {
 
 export default function App() {
   return (
-    <BrowserRouter>
+    <BrowserRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
       <AuthProvider>
         <Routes>
           <Route path="/" element={<RoleRedirect />} />

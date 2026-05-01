@@ -315,6 +315,127 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
         flag_modified(job, "result_summary")
 
 
+async def _run_nlp_job(job: HuntingJob, session, entries: list[dict[str, str]], notes: list[str]) -> None:
+    theme = str(job.params.get("theme") or "threat activity").strip() or "threat activity"
+    extracted_iocs: list[IoC] = []
+    for entry in entries:
+        description_prefix = f"{entry['source_name']} :: {entry['title']}"
+        for extracted in extract_iocs(
+            text=entry["content"],
+            source_type=entry["source_type"],
+            description_prefix=description_prefix,
+        ):
+            extracted_iocs.append(
+                IoC(
+                    type=extracted["type"],
+                    value=extracted["value"],
+                    value_normalized=extracted["value_normalized"],
+                    severity=extracted["severity"],
+                    confidence=extracted["confidence"],
+                    tlp=extracted["tlp"],
+                    source_type=extracted["source_type"],
+                    description=extracted["description"],
+                    hunting_job_id=job.id,
+                )
+            )
+
+    deduplicated_iocs = _deduplicate_iocs(extracted_iocs)
+    if deduplicated_iocs:
+        session.add_all(deduplicated_iocs)
+        await session.flush()
+
+    nlp_result = await run_nlp_for_job(
+        session,
+        job=job,
+        entries=entries,
+        iocs=deduplicated_iocs,
+        theme=theme,
+    )
+    job.result_summary = {
+        "theme": theme,
+        "items_processed": len(entries),
+        "iocs_extracted": len(deduplicated_iocs),
+        "notes": notes,
+        "nlp": nlp_result,
+    }
+    flag_modified(job, "result_summary")
+
+
+async def _run_correlation_job(job: HuntingJob, session, entries: list[dict[str, str]], notes: list[str]) -> None:
+    if job.client_id is None:
+        raise ValueError("Correlation jobs require a client_id.")
+
+    statement = select(IoC).order_by(IoC.first_seen_at.desc()).limit(250)
+    iocs = list((await session.execute(statement)).scalars().all())
+    if not iocs:
+        await _run_collection_job(job, session, entries, notes)
+        await session.flush()
+        iocs = list((await session.execute(select(IoC).where(IoC.hunting_job_id == job.id))).scalars().all())
+
+    threat = Threat(
+        name=f"Correlation Pass {str(job.id)[:8]}",
+        type=ThreatType.CAMPAIGN,
+        description="Correlation-only pass across existing indicators and client telemetry.",
+        mitre_techniques=["T1041"],
+        severity=Severity.MEDIUM,
+        hunting_job_id=job.id,
+        iocs=iocs[:50],
+    )
+    session.add(threat)
+    await session.flush()
+
+    alerts = await correlate_iocs_for_client(
+        session,
+        client_id=job.client_id,
+        hunting_job_id=job.id,
+        iocs=iocs,
+        threat=threat,
+    )
+    job.result_summary = {
+        "items_processed": len(entries),
+        "iocs_correlated": len(iocs),
+        "alerts_created": len(alerts),
+        "matched_assets": len({alert.asset_id for alert in alerts if alert.asset_id is not None}),
+        "notes": notes,
+    }
+    flag_modified(job, "result_summary")
+
+
+async def _run_report_gen_job(job: HuntingJob, session, entries: list[dict[str, str]], notes: list[str]) -> None:
+    if job.client_id is None:
+        raise ValueError("Report generation jobs require a client_id.")
+
+    theme = str(job.params.get("theme") or "threat intelligence").strip() or "threat intelligence"
+    report = Report(
+        client_id=job.client_id,
+        hunting_job_id=job.id,
+        generated_by=job.initiated_by,
+        report_type=ReportType.THREAT_HUNT,
+        title=f"{theme.title()} Threat Hunt Report",
+        period_start=date.today(),
+        period_end=date.today(),
+        status=ReportStatus.GENERATING,
+    )
+    session.add(report)
+    job.result_summary = {
+        "theme": theme,
+        "sources_processed": len({entry["source_name"] for entry in entries}),
+        "items_processed": len(entries),
+        "iocs_extracted": 0,
+        "alerts_created": 0,
+        "matched_assets": 0,
+        "notes": notes,
+    }
+    await session.flush()
+    await session.commit()
+
+    from backend.tasks.report_gen import generate_report_pdf
+
+    await generate_report_pdf(report.id, job.id)
+    job.result_summary["report_id"] = str(report.id)
+    flag_modified(job, "result_summary")
+
+
 async def run_hunting_job(job_id: UUID) -> None:
     async with AsyncSessionLocal() as session:
         statement = select(HuntingJob).where(HuntingJob.id == job_id)
@@ -329,7 +450,7 @@ async def run_hunting_job(job_id: UUID) -> None:
             await session.commit()
 
             entries, notes = await _resolve_entries(job, session)
-            if not entries:
+            if not entries and job.type in {JobType.COLLECTION, JobType.FULL_HUNT, JobType.NLP}:
                 detail = " ; ".join(notes) if notes else "no collection notes available"
                 raise ValueError(
                     "No hunt input available. Provide seed_text or configure active RSS sources. "
@@ -339,6 +460,12 @@ async def run_hunting_job(job_id: UUID) -> None:
                 await _run_collection_job(job, session, entries, notes)
             elif job.type == JobType.FULL_HUNT:
                 await _run_full_hunt_job(job, session, entries, notes)
+            elif job.type == JobType.NLP:
+                await _run_nlp_job(job, session, entries, notes)
+            elif job.type == JobType.CORRELATION:
+                await _run_correlation_job(job, session, entries, notes)
+            elif job.type == JobType.REPORT_GEN:
+                await _run_report_gen_job(job, session, entries, notes)
             else:
                 raise ValueError(f"Job type '{job.type.value}' is not implemented yet.")
 

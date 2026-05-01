@@ -6,8 +6,11 @@ The real local credentials are stored in the root `.env` file. That file is giti
 
 - Frontend: http://localhost:3002 or nginx at http://localhost
 - Backend API: http://localhost:8000
+- API docs: http://localhost:8000/docs
 - Admin login email: `BOOTSTRAP_ADMIN_EMAIL`
 - Admin login password: `BOOTSTRAP_ADMIN_PASSWORD`
+- Client preview email: `BOOTSTRAP_CLIENT_EMAIL`
+- Client preview password: `BOOTSTRAP_CLIENT_PASSWORD`
 
 ## Service Consoles
 
@@ -33,8 +36,18 @@ The real local credentials are stored in the root `.env` file. That file is giti
 - Cortex: http://localhost:9001
 - Kibana: http://localhost:5601
 - Prometheus: http://localhost:9090
+- MITRE Navigator: http://localhost:8082
 - Vault: http://localhost:8200
   - Token: `VAULT_TOKEN`
+
+## Optional Profiles
+
+- Shuffle SOAR: `docker compose --profile soar up -d`
+  - Frontend: http://localhost:3003
+  - Backend API: http://localhost:5001
+- WireGuard: `docker compose --profile vpn up -d wireguard`
+  - UDP: `localhost:51820`
+  - Configs are stored in the `wireguard_config` Docker volume.
 
 ## Internal Services
 

@@ -28,6 +28,10 @@ class Settings(BaseSettings):
         default=60,
         alias="COLLECTION_SCHEDULER_INTERVAL_SECONDS",
     )
+    allowed_origins: str = Field(
+        default="http://localhost,http://localhost:3002,https://localhost",
+        alias="ALLOWED_ORIGINS",
+    )
 
     misp_url: str = Field(alias="MISP_URL")
     misp_key: str = Field(alias="MISP_KEY")
@@ -45,8 +49,22 @@ class Settings(BaseSettings):
 
     bootstrap_admin_email: str | None = Field(default=None, alias="BOOTSTRAP_ADMIN_EMAIL")
     bootstrap_admin_password: str | None = Field(default=None, alias="BOOTSTRAP_ADMIN_PASSWORD")
+    bootstrap_client_name: str | None = Field(default=None, alias="BOOTSTRAP_CLIENT_NAME")
+    bootstrap_client_email: str | None = Field(default=None, alias="BOOTSTRAP_CLIENT_EMAIL")
+    bootstrap_client_password: str | None = Field(default=None, alias="BOOTSTRAP_CLIENT_PASSWORD")
+    bootstrap_client_vpn_ip: str | None = Field(default=None, alias="BOOTSTRAP_CLIENT_VPN_IP")
+    bootstrap_client_api_key: str | None = Field(default=None, alias="BOOTSTRAP_CLIENT_API_KEY")
+    seed_default_sources: bool = Field(default=True, alias="SEED_DEFAULT_SOURCES")
 
     ollama_url: str = Field(default="http://ollama:11434", alias="OLLAMA_URL")
+    logstash_url: str = Field(default="http://logstash:9600", alias="LOGSTASH_URL")
+    kibana_url: str = Field(default="http://kibana:5601", alias="KIBANA_URL")
+    grafana_url: str = Field(default="http://grafana:3000", alias="GRAFANA_URL")
+    prometheus_url: str = Field(default="http://prometheus:9090", alias="PROMETHEUS_URL")
+    rabbitmq_url: str = Field(default="http://rabbitmq:15672", alias="RABBITMQ_URL")
+    cortex_url: str = Field(default="http://cortex:9001", alias="CORTEX_URL")
+    shuffle_url: str | None = Field(default=None, alias="SHUFFLE_URL")
+    mitre_navigator_url: str = Field(default="http://mitre-navigator:80", alias="MITRE_NAVIGATOR_URL")
 
     virustotal_api_key: str | None = Field(default=None, alias="VIRUSTOTAL_API_KEY")
     shodan_api_key: str | None = Field(default=None, alias="SHODAN_API_KEY")
@@ -89,6 +107,10 @@ class Settings(BaseSettings):
     @property
     def resolved_celery_result_backend(self) -> str:
         return self.celery_result_backend or self.redis_url
+
+    @property
+    def allowed_origins_list(self) -> list[str]:
+        return [origin.strip() for origin in self.allowed_origins.split(",") if origin.strip()]
 
 
 settings = Settings()

@@ -12,14 +12,20 @@ from backend.api.routes.client_logs import router as client_logs_router
 from backend.api.routes.clients import router as clients_router
 from backend.api.routes.collections import router as collections_router
 from backend.api.routes.hunting import router as hunting_router
+from backend.api.routes.platform import client_router as client_platform_router
+from backend.api.routes.platform import router as platform_router
 from backend.api.routes.reports import router as reports_router
 from backend.api.routes.sources import router as sources_router
 from backend.api.routes.websockets import router as ws_router
-from backend.auth.password import get_password_hash
+from backend.auth.password import get_password_hash, verify_password
 from backend.config import settings
 from backend.db.database import AsyncSessionLocal, engine
+from backend.integrations.vault_client import write_secret
 from backend.models import Base
+from backend.models.client import Client
+from backend.models.source import Source
 from backend.models.user import User, UserRole
+from backend.services.default_sources import DEFAULT_INTELLIGENCE_SOURCES, build_source_from_default
 from backend.storage.minio_client import init_bucket
 
 
@@ -31,6 +37,21 @@ async def _ensure_bootstrap_admin() -> None:
         statement = select(User).where(User.email == settings.bootstrap_admin_email.lower())
         existing_user = (await session.execute(statement)).scalar_one_or_none()
         if existing_user is not None:
+            changed = False
+            if existing_user.role != UserRole.ADMIN_SOC:
+                existing_user.role = UserRole.ADMIN_SOC
+                changed = True
+            if existing_user.client_id is not None:
+                existing_user.client_id = None
+                changed = True
+            if not existing_user.is_active:
+                existing_user.is_active = True
+                changed = True
+            if not verify_password(settings.bootstrap_admin_password, existing_user.hashed_password):
+                existing_user.hashed_password = get_password_hash(settings.bootstrap_admin_password)
+                changed = True
+            if changed:
+                await session.commit()
             return
 
         session.add(
@@ -43,6 +64,86 @@ async def _ensure_bootstrap_admin() -> None:
         await session.commit()
 
 
+async def _ensure_bootstrap_client_user() -> None:
+    if (
+        not settings.bootstrap_client_name
+        or not settings.bootstrap_client_email
+        or not settings.bootstrap_client_password
+    ):
+        return
+
+    normalized_email = settings.bootstrap_client_email.lower()
+    client_name = settings.bootstrap_client_name.strip()
+    client_vpn_ip = settings.bootstrap_client_vpn_ip
+    bootstrap_api_key = settings.bootstrap_client_api_key or "hunter-demo-client-api-key"
+
+    async with AsyncSessionLocal() as session:
+        user_statement = select(User).where(User.email == normalized_email)
+        existing_user = (await session.execute(user_statement)).scalar_one_or_none()
+
+        client = None
+        if existing_user is not None and existing_user.client_id is not None:
+            client = await session.get(Client, existing_user.client_id)
+
+        if client is None:
+            client_statement = select(Client).where(Client.name == client_name)
+            client = (await session.execute(client_statement)).scalar_one_or_none()
+
+        if client is None:
+            client = Client(
+                name=client_name,
+                vpn_ip=client_vpn_ip,
+                api_key_vault_path="secret/clients/bootstrap-client-access",
+                is_active=True,
+            )
+            session.add(client)
+            await session.flush()
+        else:
+            client.is_active = True
+            if client_vpn_ip is not None:
+                client.vpn_ip = client_vpn_ip
+
+        write_secret(client.api_key_vault_path, {"api_key": bootstrap_api_key})
+
+        if existing_user is None:
+            session.add(
+                User(
+                    email=normalized_email,
+                    hashed_password=get_password_hash(settings.bootstrap_client_password),
+                    role=UserRole.CLIENT,
+                    client_id=client.id,
+                    is_active=True,
+                )
+            )
+        else:
+            existing_user.role = UserRole.CLIENT
+            existing_user.client_id = client.id
+            existing_user.is_active = True
+            if not verify_password(settings.bootstrap_client_password, existing_user.hashed_password):
+                existing_user.hashed_password = get_password_hash(settings.bootstrap_client_password)
+
+        await session.commit()
+
+
+async def _ensure_default_sources() -> None:
+    if not settings.seed_default_sources:
+        return
+
+    async with AsyncSessionLocal() as session:
+        statement = select(Source.name)
+        existing_names = set((await session.execute(statement)).scalars().all())
+        created = False
+
+        for definition in DEFAULT_INTELLIGENCE_SOURCES:
+            if definition.name in existing_names:
+                continue
+            session.add(build_source_from_default(definition))
+            created = True
+
+        if created:
+            await session.commit()
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     async with engine.begin() as connection:
@@ -50,6 +151,8 @@ async def lifespan(_: FastAPI):
 
     init_bucket(settings.minio_bucket)
     await _ensure_bootstrap_admin()
+    await _ensure_bootstrap_client_user()
+    await _ensure_default_sources()
     yield
 
 
@@ -57,7 +160,7 @@ app = FastAPI(title="HUNTER API", version="0.1.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=settings.allowed_origins_list,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -69,6 +172,8 @@ app.include_router(client_logs_router)
 app.include_router(sources_router)
 app.include_router(collections_router)
 app.include_router(hunting_router)
+app.include_router(platform_router)
+app.include_router(client_platform_router)
 app.include_router(alerts_router)
 app.include_router(iocs_router)
 app.include_router(reports_router)
