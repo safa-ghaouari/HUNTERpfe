@@ -224,13 +224,17 @@ async def generate_report_pdf(report_id: UUID, job_id: UUID) -> bytes:
             "items_collected":    result.get("items_processed", 0),
         }
 
-        # AI summary
+        # AI summary — stored under nlp.rag.summary
         ai_summary: str = ""
-        nlp_summary = nlp_data.get("summary", {})
-        if isinstance(nlp_summary, dict):
-            ai_summary = nlp_summary.get("summary", "")
-        elif isinstance(nlp_summary, str):
-            ai_summary = nlp_summary
+        rag = nlp_data.get("rag", {})
+        if isinstance(rag, dict):
+            ai_summary = rag.get("summary", "")
+        if not ai_summary:
+            nlp_summary = nlp_data.get("summary", {})
+            if isinstance(nlp_summary, dict):
+                ai_summary = nlp_summary.get("summary", "")
+            elif isinstance(nlp_summary, str):
+                ai_summary = nlp_summary
 
         # NLP context for template
         nlp_ctx: dict = {}
@@ -246,7 +250,8 @@ async def generate_report_pdf(report_id: UUID, job_id: UUID) -> bytes:
             nlp_ctx["ner_summary"] = ", ".join(
                 f"{count} {label}" for label, count in sorted(type_counts.items())
             )
-        clusters = nlp_data.get("clusters", [])
+        clustering = nlp_data.get("clustering", {})
+        clusters = nlp_data.get("clusters", clustering.get("kmeans", []))
         if clusters:
             nlp_ctx["cluster_count"] = len(clusters)
 

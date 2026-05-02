@@ -60,5 +60,5 @@ def test_collect_abuse_ch_entries_uses_resolved_dataset_url() -> None:
     assert "http://malware.test/payload.exe" in entries[0]["content"]
     mock_read.assert_called_once_with(
         "https://urlhaus-api.abuse.ch/v2/files/exports/test-auth-key/recent.csv",
-        {"User-Agent": "HUNTER-Collector/0.2"},
+        {"User-Agent": "HUNTER-Collector/0.2", "Auth-Key": "test-auth-key"},
     )

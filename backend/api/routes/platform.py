@@ -123,15 +123,26 @@ def _shuffle_check() -> dict[str, Any]:
         return {"name": "Shuffle SOAR", "status": "warn", "detail": "Not configured", "url": None}
 
     health_url = f"{settings.shuffle_url.rstrip('/')}/api/v1/health"
+    shuffle_api_key = getattr(settings, "shuffle_api_key", None)
+    headers = {}
+    if shuffle_api_key:
+        headers["Authorization"] = f"Bearer {shuffle_api_key}"
+
     started = perf_counter()
     try:
-        response = requests.get(health_url, timeout=5.0, verify=False)
+        response = requests.get(health_url, headers=headers, timeout=5.0, verify=False)
         elapsed_ms = round((perf_counter() - started) * 1000)
         if 200 <= response.status_code < 400:
+            try:
+                payload = response.json()
+                workflows_ok = isinstance(payload, dict) and payload.get("workflows", {}).get("run")
+                sub = "workflows running" if workflows_ok else "API reachable"
+            except ValueError:
+                sub = "API reachable"
             return {
                 "name": "Shuffle SOAR",
                 "status": "ok",
-                "detail": f"Health API ok in {elapsed_ms} ms",
+                "detail": f"{sub} in {elapsed_ms} ms",
                 "url": health_url,
             }
 

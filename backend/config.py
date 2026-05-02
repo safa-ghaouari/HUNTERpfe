@@ -71,7 +71,8 @@ class Settings(BaseSettings):
     rabbitmq_url: str = Field(default="http://rabbitmq:15672", alias="RABBITMQ_URL")
     cortex_url: str = Field(default="http://cortex:9001", alias="CORTEX_URL")
     shuffle_url: str | None = Field(default=None, alias="SHUFFLE_URL")
-    mitre_navigator_url: str = Field(default="http://mitre-navigator:80", alias="MITRE_NAVIGATOR_URL")
+    shuffle_api_key: str | None = Field(default=None, alias="SHUFFLE_API_KEY")
+    mitre_navigator_url: str = Field(default="http://mitre-navigator:4200", alias="MITRE_NAVIGATOR_URL")
 
     virustotal_api_key: str | None = Field(default=None, alias="VIRUSTOTAL_API_KEY")
     shodan_api_key: str | None = Field(default=None, alias="SHODAN_API_KEY")

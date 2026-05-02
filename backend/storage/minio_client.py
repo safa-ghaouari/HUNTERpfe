@@ -39,3 +39,13 @@ def get_presigned_url(bucket: str, name: str, expires: timedelta | int) -> str:
     client = get_minio_client()
     expiry = expires if isinstance(expires, timedelta) else timedelta(seconds=expires)
     return client.presigned_get_object(bucket, name, expires=expiry)
+
+
+def get_file_bytes(bucket: str, name: str) -> bytes:
+    client = get_minio_client()
+    response = client.get_object(bucket, name)
+    try:
+        return response.read()
+    finally:
+        response.close()
+        response.release_conn()

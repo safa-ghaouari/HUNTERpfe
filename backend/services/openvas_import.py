@@ -16,7 +16,8 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import cast, select
+from sqlalchemy.dialects.postgresql import INET
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.models.asset import Asset
@@ -67,15 +68,13 @@ async def _get_or_create_asset(
 
     stmt = select(Asset).where(
         Asset.client_id == client_id,
-        Asset.ip_address == host,
+        Asset.ip_address == cast(host, INET),
     )
     existing = (await session.execute(stmt)).scalar_one_or_none()
     if existing:
         return existing
 
     from datetime import datetime, timezone
-    from sqlalchemy import cast
-    from sqlalchemy.dialects.postgresql import INET
 
     asset = Asset(
         client_id=client_id,

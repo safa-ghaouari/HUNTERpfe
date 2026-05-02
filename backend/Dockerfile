@@ -90,6 +90,7 @@ RUN pip install --no-cache-dir \
 COPY backend ./backend
 COPY scripts ./scripts
 COPY sigma_rules ./sigma_rules
+COPY demo_data ./demo_data
 
 EXPOSE 8000
 

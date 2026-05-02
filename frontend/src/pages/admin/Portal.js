@@ -1854,7 +1854,14 @@ function AdminReportsView() {
     setDownloading(report.id);
     try {
       const r = await reports.download(report.id);
-      window.open(r.data.download_url, "_blank");
+      const url = URL.createObjectURL(new Blob([r.data], { type: "application/pdf" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `report-${report.id.slice(0, 8)}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
       toast("Download started", "success");
     } catch (e) { toast(e.response?.data?.detail || "Download failed", "error"); }
     finally { setDownloading(null); }

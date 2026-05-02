@@ -735,7 +735,7 @@ body {
 
   {% if nlp.classification %}
   <table class="detail-table mb-4">
-    <tr><td>SecBERT Classification</td><td><strong>{{ nlp.classification.label | title }}</strong> (confidence: {{ "%.0f" | format(nlp.classification.score * 100) }}%)</td></tr>
+    <tr><td>SecBERT Classification</td><td><strong>{{ nlp.classification.label | title }}</strong> (confidence: {{ "%.0f" | format(nlp.classification.get('confidence', nlp.classification.get('score', 0)) * 100) }}%)</td></tr>
     {% if nlp.ner_summary %}
     <tr><td>NER Entities Found</td><td>{{ nlp.ner_summary }}</td></tr>
     {% endif %}

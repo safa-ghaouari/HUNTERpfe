@@ -232,8 +232,10 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
         iocs=deduplicated_iocs,
     )
 
+    _suffix = f" [{str(job.id)[:8]}]"
+    _max_theme = 255 - len(_suffix)
     threat = Threat(
-        name=f"{theme.title()} Intelligence Cluster {str(job.id)[:8]}",
+        name=f"{theme.title()[:_max_theme]}{_suffix}",
         type=ThreatType.CAMPAIGN,
         description=f"Real collection cluster generated from {len(entries)} collected items.",
         mitre_techniques=["T1566.001"],

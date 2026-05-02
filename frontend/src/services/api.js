@@ -101,10 +101,10 @@ export const iocs = {
 export const reports = {
   list: (params) => api.get("/admin/reports", { params }),
   get: (id) => api.get(`/admin/reports/${id}`),
-  download: (id) => api.get(`/admin/reports/${id}/download`),
+  download: (id) => api.get(`/admin/reports/${id}/download`, { responseType: "blob" }),
   clientList: (params) => api.get("/client/reports", { params }),
   clientGet: (id) => api.get(`/client/reports/${id}`),
-  clientDownload: (id) => api.get(`/client/reports/${id}/download`),
+  clientDownload: (id) => api.get(`/client/reports/${id}/download`, { responseType: "blob" }),
 };
 
 export const platform = {
