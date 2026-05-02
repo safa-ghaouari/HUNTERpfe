@@ -132,6 +132,49 @@ class TheHiveClient:
         return {"case_id": case_id, "case": body}
 
 
+    def ensure_organisation(self, name: str, description: str = "") -> dict:
+        """Ensure a TheHive organisation exists, creating it if necessary.
+
+        Uses the configured API key (admin-level).  Org names may contain
+        letters, digits, hyphens, and underscores — callers should sanitise
+        the client name before passing it here.
+        """
+        headers = {
+            "Authorization": f"Bearer {self._resolved_api_key()}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        }
+
+        r = self.session.get(
+            f"{self.base_url}/api/organisation/{name}",
+            headers=headers,
+            timeout=10,
+        )
+        if r.status_code == 200:
+            return r.json()
+        if r.status_code not in (400, 404):
+            raise TheHiveClientError(
+                f"TheHive organisation lookup failed ({r.status_code}): {r.text[:300]}"
+            )
+
+        r = self.session.post(
+            f"{self.base_url}/api/organisation",
+            json={
+                "name": name,
+                "description": description or f"HUNTER MSSP client: {name}",
+                "taskRule": "manual",
+                "observableRule": "manual",
+            },
+            headers=headers,
+            timeout=20,
+        )
+        if r.status_code >= 400:
+            raise TheHiveClientError(
+                f"TheHive organisation creation failed ({r.status_code}): {r.text[:300]}"
+            )
+        return r.json()
+
+
 def create_case_for_alert(
     *,
     title: str,
