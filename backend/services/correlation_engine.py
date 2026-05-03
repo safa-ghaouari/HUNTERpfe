@@ -36,6 +36,7 @@ from backend.models.secureworks import (
     SecureworksAlert,
     SecureworksInvestigation,
 )
+from backend.services.cisa_kev import get_cisa_kev_set
 from backend.services.risk_scoring import (
     build_explanation,
     build_recommendation,
@@ -43,13 +44,6 @@ from backend.services.risk_scoring import (
 )
 
 logger = logging.getLogger(__name__)
-
-# CISA KEV CVEs (static subset for demo — in production: query NVD/CISA API)
-_CISA_KEV_CVES = {
-    "CVE-2024-21413", "CVE-2021-44228", "CVE-2021-45046",
-    "CVE-2017-0144", "CVE-2019-0708", "CVE-2023-27350",
-    "CVE-2021-34527", "CVE-2020-1472", "CVE-2021-26855",
-}
 
 
 def _normalize_ip(ip: str | None) -> str | None:
@@ -82,6 +76,7 @@ async def correlate_for_client(
     sw_investigations = await _load_sw_investigations(session, client_id)
     telemetry_events = await _load_telemetry(session, client_id)
     openvas_findings = await _load_openvas(session, client_id)
+    cisa_kev_set = await get_cisa_kev_set()
 
     if not iocs:
         logger.info("No IoCs to correlate for client %s", client_id)
@@ -198,7 +193,7 @@ async def correlate_for_client(
         elif ioc_type == "cve":
             cve_upper = value.upper()
             openvas_finding = openvas_cve_map.get(cve_upper)
-            is_kev = cve_upper in _CISA_KEV_CVES
+            is_kev = cve_upper in cisa_kev_set
 
             if openvas_finding:
                 await _create_finding(

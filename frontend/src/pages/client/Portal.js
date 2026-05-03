@@ -6,12 +6,15 @@ import PortalShell, {
   StatCard, StatusPill, useToast,
 } from "../../components/PortalShell";
 import { useAuth } from "../../contexts/AuthContext";
-import { alerts, reports } from "../../services/api";
+import { alerts, assets, iocs, notifications, reports } from "../../services/api";
 
 const CLIENT_ITEMS = [
-  { key: "dashboard", label: "Overview", icon: "dashboard", section: "main" },
-  { key: "alerts", label: "My Alerts", icon: "alerts", section: "main" },
-  { key: "reports", label: "Reports", icon: "reports", section: "main" },
+  { key: "dashboard",      label: "Overview",       icon: "dashboard", section: "main" },
+  { key: "alerts",         label: "My Alerts",      icon: "alerts",    section: "main" },
+  { key: "reports",        label: "Reports",        icon: "reports",   section: "main" },
+  { key: "iocs",           label: "Threat Intel",   icon: "iocs",      section: "main" },
+  { key: "assets",         label: "Assets",         icon: "platform",  section: "main" },
+  { key: "notifications",  label: "Notifications",  icon: "bell",      section: "main" },
 ];
 
 function tc(v) { return String(v || "").replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase()); }
@@ -29,6 +32,11 @@ function statusTone(v) {
   return { open: "warning", investigating: "info", resolved: "success", false_positive: "neutral",
     generating: "warning", ready: "success", failed: "critical" }[v] || "neutral";
 }
+function critTone(v) {
+  return { critical: "critical", high: "warning", medium: "info", low: "success" }[v] || "neutral";
+}
+
+// ── Overview ─────────────────────────────────────────────────────────────────
 
 function ClientDashboardView({ navTo }) {
   const [alertData, setAlertData] = useState([]);
@@ -85,6 +93,8 @@ function ClientDashboardView({ navTo }) {
     </div>
   );
 }
+
+// ── My Alerts ─────────────────────────────────────────────────────────────────
 
 function ClientAlertsView() {
   const [data, setData] = useState([]);
@@ -165,6 +175,8 @@ function ClientAlertsView() {
     </div>
   );
 }
+
+// ── Reports ───────────────────────────────────────────────────────────────────
 
 function ClientReportsView() {
   const toast = useToast();
@@ -259,19 +271,270 @@ function ClientReportsView() {
   );
 }
 
+// ── Threat Intel (IoCs) ───────────────────────────────────────────────────────
+
+function ClientIoCsView() {
+  const [data, setData] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [typeFilter, setTypeFilter] = useState(null);
+  const [severityFilter, setSeverityFilter] = useState(null);
+  const [search, setSearch] = useState("");
+  const [detail, setDetail] = useState(null);
+
+  const load = useCallback(() => {
+    setLoading(true);
+    const params = {};
+    if (typeFilter) params.type = typeFilter;
+    if (severityFilter) params.severity = severityFilter;
+    iocs.clientList(params)
+      .then((r) => { setData(r.data); setError(""); })
+      .catch((e) => setError(e.response?.data?.detail || "Failed"))
+      .finally(() => setLoading(false));
+  }, [typeFilter, severityFilter]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const TYPE_OPTS = ["ip", "domain", "hash", "url", "email", "cve"].map((v) => ({ value: v, label: v.toUpperCase() }));
+  const SEV_OPTS = ["critical","high","medium","low","info"].map((v) => ({ value: v, label: tc(v) }));
+  const filtered = data.filter((i) => !search || i.value.toLowerCase().includes(search.toLowerCase()));
+
+  return (
+    <div className="portal-page-grid">
+      <PortalPageHeader eyebrow="Client Portal" title="Threat Intelligence" subtitle="Indicators of compromise active in your environment." />
+      <Panel title={`${data.length} indicators`}
+        actions={
+          <div className="panel-actions-row">
+            <SearchBar value={search} onChange={setSearch} placeholder="Search indicators…" />
+            <FilterSelect value={typeFilter} onChange={setTypeFilter} options={TYPE_OPTS} placeholder="All types" />
+            <FilterSelect value={severityFilter} onChange={setSeverityFilter} options={SEV_OPTS} placeholder="All severities" />
+            <button className="portal-button portal-button--secondary" onClick={load}>Refresh</button>
+          </div>
+        }
+      >
+        {loading ? <LoadingState /> : error ? <ErrorState label="Could not load indicators." detail={error} onRetry={load} /> :
+          filtered.length === 0 ? (
+            <EmptyState label="No indicators match your filters." detail="Indicators appear here when correlation links them to alerts in your environment." />
+          ) : (
+            <DataTable rowKey="id" rows={filtered} onRowClick={setDetail} columns={[
+              { key: "value", label: "Indicator" },
+              { key: "type", label: "Type", render: (v) => v?.toUpperCase() },
+              { key: "severity", label: "Severity", render: (v) => <StatusPill tone={severityTone(v)}>{tc(v)}</StatusPill> },
+              { key: "confidence", label: "Confidence", render: (v) => `${v}%` },
+              { key: "tlp", label: "TLP", render: (v) => <StatusPill tone="neutral">{v?.toUpperCase()}</StatusPill> },
+              { key: "first_seen_at", label: "First Seen", render: fdt },
+            ]} />
+          )}
+      </Panel>
+
+      {detail && (
+        <Drawer title={detail.value} onClose={() => setDetail(null)}>
+          <div className="detail-section">
+            <DetailRow label="Type" value={detail.type?.toUpperCase()} />
+            <DetailRow label="Severity" value={<StatusPill tone={severityTone(detail.severity)}>{tc(detail.severity)}</StatusPill>} />
+            <DetailRow label="TLP" value={<StatusPill tone="neutral">{detail.tlp?.toUpperCase()}</StatusPill>} />
+            <DetailRow label="Confidence" value={`${detail.confidence}%`} />
+            <DetailRow label="Source" value={detail.source_type} />
+            <DetailRow label="Normalized value" value={detail.value_normalized} mono />
+            <DetailRow label="First seen" value={fdt(detail.first_seen_at)} />
+            <DetailRow label="Last seen" value={fdt(detail.last_seen_at)} />
+            {detail.description && (
+              <div className="detail-description">
+                <div className="detail-json__label">Description</div>
+                <p>{detail.description}</p>
+              </div>
+            )}
+            {detail.enrichment && (
+              <div className="detail-json">
+                <div className="detail-json__label">Enrichment</div>
+                <pre>{JSON.stringify(detail.enrichment, null, 2)}</pre>
+              </div>
+            )}
+          </div>
+        </Drawer>
+      )}
+    </div>
+  );
+}
+
+// ── Assets ────────────────────────────────────────────────────────────────────
+
+function ClientAssetsView() {
+  const [data, setData] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [typeFilter, setTypeFilter] = useState(null);
+  const [critFilter, setCritFilter] = useState(null);
+  const [detail, setDetail] = useState(null);
+
+  const load = useCallback(() => {
+    setLoading(true);
+    const params = {};
+    if (typeFilter) params.asset_type = typeFilter;
+    if (critFilter) params.criticality = critFilter;
+    assets.clientList(params)
+      .then((r) => { setData(r.data); setError(""); })
+      .catch((e) => setError(e.response?.data?.detail || "Failed"))
+      .finally(() => setLoading(false));
+  }, [typeFilter, critFilter]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const TYPE_OPTS = [
+    { value: "server", label: "Server" },
+    { value: "workstation", label: "Workstation" },
+    { value: "network_device", label: "Network Device" },
+    { value: "cloud_instance", label: "Cloud Instance" },
+    { value: "other", label: "Other" },
+  ];
+  const CRIT_OPTS = [
+    { value: "critical", label: "Critical" }, { value: "high", label: "High" },
+    { value: "medium", label: "Medium" },     { value: "low", label: "Low" },
+  ];
+
+  return (
+    <div className="portal-page-grid">
+      <PortalPageHeader eyebrow="Client Portal" title="Asset Inventory" subtitle="Hosts and devices discovered in your environment." />
+      <Panel title={`${data.length} assets`}
+        actions={
+          <div className="panel-actions-row">
+            <FilterSelect value={typeFilter} onChange={setTypeFilter} options={TYPE_OPTS} placeholder="All types" />
+            <FilterSelect value={critFilter} onChange={setCritFilter} options={CRIT_OPTS} placeholder="All criticality" />
+            <button className="portal-button portal-button--secondary" onClick={load}>Refresh</button>
+          </div>
+        }
+      >
+        {loading ? <LoadingState /> : error ? <ErrorState label="Could not load assets." detail={error} onRetry={load} /> :
+          data.length === 0 ? (
+            <EmptyState label="No assets registered." detail="Assets are discovered automatically when logs are collected or OpenVAS scans run." />
+          ) : (
+            <DataTable rowKey="id" rows={data} onRowClick={setDetail} columns={[
+              { key: "hostname",   label: "Hostname",    render: (v) => v || "—" },
+              { key: "ip_address", label: "IP Address",  render: (v) => v ? <code>{v}</code> : "—" },
+              { key: "asset_type", label: "Type",        render: (v) => tc(v) },
+              { key: "os",         label: "OS",          render: (v) => v || "—" },
+              { key: "criticality", label: "Criticality", render: (v) => <StatusPill tone={critTone(v)}>{tc(v)}</StatusPill> },
+              { key: "discovered_at", label: "Discovered", render: fdt },
+            ]} />
+          )}
+      </Panel>
+
+      {detail && (
+        <Drawer title={detail.hostname || detail.ip_address || "Asset"} onClose={() => setDetail(null)}>
+          <div className="detail-section">
+            <DetailRow label="Hostname"    value={detail.hostname}   mono />
+            <DetailRow label="IP Address"  value={detail.ip_address} mono />
+            <DetailRow label="Type"        value={tc(detail.asset_type)} />
+            <DetailRow label="OS"          value={detail.os} />
+            <DetailRow label="Criticality" value={<StatusPill tone={critTone(detail.criticality)}>{tc(detail.criticality)}</StatusPill>} />
+            <DetailRow label="Discovered"  value={fdt(detail.discovered_at)} />
+            <DetailRow label="Added"       value={fdt(detail.created_at)} />
+          </div>
+        </Drawer>
+      )}
+    </div>
+  );
+}
+
+// ── Notifications ─────────────────────────────────────────────────────────────
+
+function ClientNotificationsView({ onCountChange }) {
+  const toast = useToast();
+  const [data, setData] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const load = useCallback(() => {
+    setLoading(true);
+    notifications.list()
+      .then((r) => { setData(r.data); setError(""); })
+      .catch((e) => setError(e.response?.data?.detail || "Failed"))
+      .finally(() => setLoading(false));
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  const handleMarkRead = async (id) => {
+    try {
+      await notifications.markRead(id);
+      setData((prev) => prev.map((n) => n.id === id ? { ...n, is_read: true } : n));
+      if (onCountChange) onCountChange();
+    } catch { toast("Failed to mark notification as read", "error"); }
+  };
+
+  const handleMarkAllRead = async () => {
+    try {
+      await notifications.markAllRead();
+      setData((prev) => prev.map((n) => ({ ...n, is_read: true })));
+      if (onCountChange) onCountChange();
+      toast("All notifications marked as read", "success");
+    } catch { toast("Failed to mark all as read", "error"); }
+  };
+
+  const unreadCount = data.filter((n) => !n.is_read).length;
+
+  return (
+    <div className="portal-page-grid">
+      <PortalPageHeader eyebrow="Client Portal" title="Notifications" subtitle="Security alerts and system messages." />
+      <Panel title={`${unreadCount} unread`}
+        actions={
+          <div className="panel-actions-row">
+            {unreadCount > 0 && (
+              <button className="portal-button portal-button--secondary" onClick={handleMarkAllRead}>
+                Mark all read
+              </button>
+            )}
+            <button className="portal-button portal-button--secondary" onClick={load}>Refresh</button>
+          </div>
+        }
+      >
+        {loading ? <LoadingState /> : error ? <ErrorState label="Could not load notifications." detail={error} onRetry={load} /> :
+          data.length === 0 ? <EmptyState label="No notifications yet." /> : (
+            <DataTable rowKey="id" rows={data} columns={[
+              { key: "is_read", label: "", render: (v) => v ? null : <StatusPill tone="info">New</StatusPill> },
+              { key: "title",   label: "Title" },
+              { key: "message", label: "Message" },
+              { key: "severity", label: "Severity", render: (v) => v ? <StatusPill tone={severityTone(v)}>{tc(v)}</StatusPill> : "—" },
+              { key: "created_at", label: "Date", render: fdt },
+              { key: "_action", label: "", render: (_, row) => (
+                !row.is_read ? (
+                  <button className="portal-button portal-button--secondary portal-button--sm"
+                    onClick={(e) => { e.stopPropagation(); handleMarkRead(row.id); }}>
+                    Mark read
+                  </button>
+                ) : null
+              )},
+            ]} />
+          )}
+      </Panel>
+    </div>
+  );
+}
+
+// ── Shell ─────────────────────────────────────────────────────────────────────
+
 export default function ClientPortal() {
   const navigate = useNavigate();
   const { section = "dashboard" } = useParams();
   const { role, user, logout } = useAuth();
   const [alertCount, setAlertCount] = useState(null);
+  const [notifCount, setNotifCount] = useState(null);
 
   useEffect(() => {
     alerts.clientList({ status: "open" }).then((r) => setAlertCount(r.data.length)).catch(() => {});
   }, []);
 
-  const items = CLIENT_ITEMS.map((item) =>
-    item.key === "alerts" && alertCount ? { ...item, badge: alertCount, badgeTone: "red" } : item
-  );
+  const refreshNotifCount = useCallback(() => {
+    notifications.unreadCount().then((r) => setNotifCount(r.data.unread_count || 0)).catch(() => {});
+  }, []);
+
+  useEffect(() => { refreshNotifCount(); }, [refreshNotifCount]);
+
+  const items = CLIENT_ITEMS.map((item) => {
+    if (item.key === "alerts" && alertCount) return { ...item, badge: alertCount, badgeTone: "red" };
+    if (item.key === "notifications" && notifCount) return { ...item, badge: notifCount, badgeTone: "red" };
+    return item;
+  });
 
   const valid = items.some((i) => i.key === section);
   const active = valid ? section : "dashboard";
@@ -280,9 +543,12 @@ export default function ClientPortal() {
   if (active !== section) return <Navigate to={`/client/${active}`} replace />;
 
   const VIEWS = {
-    dashboard: <ClientDashboardView navTo={(s) => navigate(`/client/${s}`)} />,
-    alerts: <ClientAlertsView />,
-    reports: <ClientReportsView />,
+    dashboard:     <ClientDashboardView navTo={(s) => navigate(`/client/${s}`)} />,
+    alerts:        <ClientAlertsView />,
+    reports:       <ClientReportsView />,
+    iocs:          <ClientIoCsView />,
+    assets:        <ClientAssetsView />,
+    notifications: <ClientNotificationsView onCountChange={refreshNotifCount} />,
   };
 
   return (
@@ -300,4 +566,3 @@ export default function ClientPortal() {
     </PortalShell>
   );
 }
-

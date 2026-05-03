@@ -306,6 +306,26 @@ async def test_client_connection(
                 detail=f"Secureworks connection failed: {exc}",
             ) from exc
 
+    if conn_type == ConnectionType.WIREGUARD.value:
+        if not client.vpn_ip or not client.wireguard_public_key:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="WireGuard peer not provisioned. Use POST /admin/vpn/{client_id}/provision first.",
+            )
+        from backend.integrations.wireguard_client import check_peer_reachability
+        reachable = await asyncio.to_thread(check_peer_reachability, client.vpn_ip)
+        return {
+            "status": "ok" if reachable else "unreachable",
+            "connection_type": conn_type,
+            "peer_ip": client.vpn_ip,
+            "reachable": reachable,
+            "message": (
+                f"VPN peer {client.vpn_ip} is reachable."
+                if reachable
+                else f"VPN peer {client.vpn_ip} did not respond — tunnel may be down."
+            ),
+        }
+
     return {
         "status": "ok",
         "connection_type": conn_type,

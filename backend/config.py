@@ -114,6 +114,15 @@ class Settings(BaseSettings):
     cortex_enabled: bool = Field(default=False, alias="CORTEX_ENABLED")
     shuffle_enabled: bool = Field(default=False, alias="SHUFFLE_ENABLED")
 
+    # ── WireGuard VPN feature flags ──────────────────────────────────────
+    wireguard_enabled: bool = Field(default=False, alias="WIREGUARD_ENABLED")
+    wireguard_config_dir: str | None = Field(default=None, alias="WIREGUARD_CONFIG_DIR")
+    wireguard_server_url: str = Field(default="localhost", alias="WIREGUARD_SERVER_URL")
+    wireguard_server_port: int = Field(default=51820, alias="WIREGUARD_SERVER_PORT")
+    wireguard_server_public_key: str | None = Field(default=None, alias="WIREGUARD_SERVER_PUBLIC_KEY")
+    wireguard_internal_subnet: str = Field(default="10.13.13.0/24", alias="WIREGUARD_INTERNAL_SUBNET")
+    wireguard_allowed_ips: str = Field(default="0.0.0.0/0", alias="WIREGUARD_ALLOWED_IPS")
+
     # ── Defensive redirection feature flags ─────────────────────────────
     redirection_enabled: bool = Field(default=False, alias="REDIRECTION_ENABLED")
     redirection_mode: str = Field(default="recommendation_only", alias="REDIRECTION_MODE")

@@ -101,6 +101,7 @@ class ConnectionType(str, Enum):
     """Integration type used to pull data from a client's security environment."""
     OPENVAS      = "openvas"      # Greenbone OpenVAS / GVM (GMP API)
     SECUREWORKS  = "secureworks"  # Secureworks Taegis XDR REST API
+    WIREGUARD    = "wireguard"    # WireGuard VPN tunnel to on-premise environment
     ONPREMISE    = "onpremise"    # Generic on-premise log source (Syslog/SIEM)
 
 

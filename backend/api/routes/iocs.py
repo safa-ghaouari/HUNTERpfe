@@ -10,11 +10,22 @@ from sqlalchemy.orm.attributes import flag_modified
 from backend.auth.rbac import get_current_user_with_rbac
 from backend.db.database import get_db_session
 from backend.integrations.enrichment_client import enrich_ioc
+from backend.models.alert import Alert
+from backend.models.associations import alert_iocs
 from backend.models.enums import IocType, Severity, TlpLevel
 from backend.models.ioc import IoC
 from backend.models.user import User
 
 router = APIRouter(tags=["iocs"])
+
+
+def _ensure_client_scope(user: User) -> UUID:
+    if user.client_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Authenticated client user is not linked to a client scope.",
+        )
+    return user.client_id
 
 
 class IoCResponse(BaseModel):
@@ -97,3 +108,32 @@ async def enrich_ioc_endpoint(
     flag_modified(ioc, "enrichment")
     await session.commit()
     return IoCEnrichResponse(ioc_id=ioc_id, enrichment=enrichment)
+
+
+@router.get("/client/iocs", response_model=list[IoCResponse], status_code=status.HTTP_200_OK)
+async def list_client_iocs(
+    current_user: User = Depends(get_current_user_with_rbac("client")),
+    session: AsyncSession = Depends(get_db_session),
+    ioc_type: IocType | None = Query(default=None, alias="type"),
+    severity: Severity | None = None,
+    limit: int = Query(default=50, le=200),
+    offset: int = 0,
+) -> list[IoCResponse]:
+    """Return IoCs that triggered alerts in the authenticated client's environment."""
+    scoped_client_id = _ensure_client_scope(current_user)
+
+    id_subq = (
+        select(IoC.id)
+        .join(alert_iocs, alert_iocs.c.ioc_id == IoC.id)
+        .join(Alert, Alert.id == alert_iocs.c.alert_id)
+        .where(Alert.client_id == scoped_client_id)
+        .distinct()
+    )
+    stmt = select(IoC).where(IoC.id.in_(id_subq))
+    if ioc_type is not None:
+        stmt = stmt.where(IoC.type == ioc_type)
+    if severity is not None:
+        stmt = stmt.where(IoC.severity == severity)
+    stmt = stmt.order_by(IoC.created_at.desc()).limit(limit).offset(offset)
+    result = (await session.execute(stmt)).scalars().all()
+    return [IoCResponse.model_validate(ioc) for ioc in result]

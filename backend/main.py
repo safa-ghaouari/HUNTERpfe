@@ -20,6 +20,9 @@ from backend.api.routes.openvas import router as openvas_router
 from backend.api.routes.platform import client_router as client_platform_router
 from backend.api.routes.platform import router as platform_router
 from backend.api.routes.redirection import router as redirection_router
+from backend.api.routes.vpn import router as vpn_router
+from backend.api.routes.attack_navigator import router as attack_navigator_router
+from backend.api.routes.client_assets import router as client_assets_router
 from backend.api.routes.reports import router as reports_router
 from backend.api.routes.secureworks import router as secureworks_router
 from backend.api.routes.source_health import router as source_health_router
@@ -204,5 +207,8 @@ app.include_router(source_health_router)
 app.include_router(notifications_router)
 app.include_router(audit_logs_router)
 app.include_router(redirection_router)
+app.include_router(vpn_router)
+app.include_router(attack_navigator_router)
+app.include_router(client_assets_router)
 
 Instrumentator().instrument(app).expose(app, include_in_schema=False, endpoint="/metrics")

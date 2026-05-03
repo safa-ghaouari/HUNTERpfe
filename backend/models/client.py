@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, String, func, text
+from sqlalchemy import Boolean, DateTime, String, Text, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import Uuid
 
@@ -31,6 +31,12 @@ class Client(Base):
     connection_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
     openvas_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
     secureworks_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
+
+    # WireGuard VPN peer
+    wireguard_public_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    wireguard_provisioned_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     # one-to-many back-references (lazy=noload — load explicitly when needed)
     users: Mapped[list["User"]] = relationship(  # noqa: F821

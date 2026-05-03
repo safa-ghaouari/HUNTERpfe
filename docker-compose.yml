@@ -223,6 +223,46 @@ services:
     networks:
       - hunter_net
 
+  connector-misp:
+    image: opencti/connector-misp:latest
+    container_name: hunter-connector-misp
+    restart: unless-stopped
+    depends_on:
+      - opencti
+    environment:
+      OPENCTI_URL: http://opencti:8080
+      OPENCTI_TOKEN: ${OPENCTI_TOKEN}
+      CONNECTOR_ID: 2ff8e9cd-b0cd-4daf-b372-6d18adeaf9ae
+      CONNECTOR_TYPE: EXTERNAL_IMPORT
+      CONNECTOR_NAME: MISP
+      CONNECTOR_SCOPE: misp-galaxy,misp-attribute
+      CONNECTOR_LOG_LEVEL: error
+      CONNECTOR_EXPOSE_METRICS: "false"
+      MISP_URL: https://misp
+      MISP_REFERENCE_URL: ${MISP_BASE_URL}
+      MISP_KEY: ${MISP_KEY}
+      MISP_SSL: "false"
+      MISP_DATETIME_ATTRIBUTE: timestamp
+      MISP_CREATE_REPORTS: "true"
+      MISP_CREATE_INDICATORS: "true"
+      MISP_CREATE_OBSERVABLES: "true"
+      MISP_CREATE_OBJECT_OBSERVABLES: "true"
+      MISP_REPORT_CLASS: MISP Event
+      MISP_IMPORT_FROM_DATE: "2024-01-01"
+      MISP_IMPORT_TAGS: "tlp:white,tlp:green,tlp:amber"
+      MISP_IMPORT_TAGS_NOT: ""
+      MISP_IMPORT_CREATOR_ORGS: ""
+      MISP_IMPORT_OWNER_ORGS: ""
+      MISP_IMPORT_DISTRIBUTION_LEVELS: "0,1,2,3"
+      MISP_IMPORT_THREAT_LEVELS: "1,2,3,4"
+      MISP_IMPORT_ONLY_PUBLISHED: "false"
+      MISP_IMPORT_TO_IDS_NO_SCORE: 40
+      MISP_IMPORT_UNSUPPORTED_OBSERVABLES_AS_TEXT: "false"
+      MISP_IMPORT_UNSUPPORTED_OBSERVABLES_AS_TEXT_HASH: "false"
+      MISP_INTERVAL: 5
+    networks:
+      - hunter_net
+
   cassandra:
     image: cassandra:4.1
     container_name: hunter-cassandra

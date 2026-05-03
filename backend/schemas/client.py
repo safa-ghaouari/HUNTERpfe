@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from backend.models.enums import ConnectionType
 
 
+
 class ClientCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=255)
     vpn_ip: str | None = Field(default=None, max_length=64)
@@ -41,5 +42,7 @@ class ClientResponse(BaseModel):
     connection_type: ConnectionType | None = None
     openvas_url: str | None = None
     secureworks_url: str | None = None
+    wireguard_public_key: str | None = None
+    wireguard_provisioned_at: datetime | None = None
 
     model_config = ConfigDict(from_attributes=True)

@@ -17,6 +17,7 @@ celery_app = Celery(
         "backend.tasks.correlation_tasks",
         "backend.tasks.openvas_tasks",
         "backend.tasks.report_gen",
+        "backend.tasks.cisa_kev_tasks",
     ],
 )
 
@@ -48,6 +49,10 @@ celery_app.conf.update(
         "run-scheduled-hunts": {
             "task": "backend.tasks.run_scheduled_hunts",
             "schedule": crontab(minute="*/30"),  # every 30 minutes
+        },
+        "refresh-cisa-kev-cache": {
+            "task": "backend.tasks.refresh_cisa_kev_cache",
+            "schedule": crontab(hour=3, minute=0),  # daily at 03:00 UTC
         },
     },
 )
