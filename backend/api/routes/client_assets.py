@@ -4,7 +4,7 @@ from datetime import datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,6 +24,11 @@ class AssetResponse(BaseModel):
     hostname: str | None = None
     ip_address: str | None = None
     asset_type: AssetType
+
+    @field_validator("ip_address", mode="before")
+    @classmethod
+    def coerce_ip(cls, v: object) -> str | None:
+        return str(v) if v is not None else None
     os: str | None = None
     criticality: AssetCriticality
     is_active: bool

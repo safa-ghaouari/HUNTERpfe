@@ -1,0 +1,16 @@
+{
+  "name": "hunter-e2e",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Playwright E2E tests for the HUNTER platform",
+  "scripts": {
+    "test": "playwright test",
+    "test:api": "playwright test --project=api",
+    "test:ui": "playwright test --project=chromium",
+    "test:headed": "playwright test --project=chromium --headed",
+    "report": "playwright show-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.59.1"
+  }
+}
