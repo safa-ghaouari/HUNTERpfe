@@ -42,7 +42,10 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (res) => res,
   (err) => {
-    if (err.response?.status === 401 && typeof logoutHandler === "function") logoutHandler();
+    const isAuthEndpoint = err.config?.url?.includes("/auth/");
+    if (err.response?.status === 401 && !isAuthEndpoint && typeof logoutHandler === "function") {
+      logoutHandler();
+    }
     return Promise.reject(err);
   }
 );

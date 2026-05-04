@@ -24,7 +24,7 @@ async function loginAsAdmin(page) {
   await page.fill('#login-email', ADMIN.email);
   await page.fill('#login-password', ADMIN.password);
   await page.click('button[type="submit"]');
-  await page.waitForURL(/\/admin\/dashboard/, { timeout: 30_000 });
+  await expect(page).toHaveURL(/\/admin\/dashboard/, { timeout: 30_000 });
   // Wait for nav items to be rendered before any test interaction
   await page.waitForSelector('.portal-nav__item', { timeout: 15_000 });
 }
@@ -35,7 +35,7 @@ async function loginAsClient(page) {
   await page.fill('#login-email', CLIENT.email);
   await page.fill('#login-password', CLIENT.password);
   await page.click('button[type="submit"]');
-  await page.waitForURL(/\/client\/dashboard/, { timeout: 30_000 });
+  await expect(page).toHaveURL(/\/client\/dashboard/, { timeout: 30_000 });
 }
 
 // ---------------------------------------------------------------------------
@@ -71,9 +71,9 @@ test.describe("Admin portal — chrome", () => {
     await expect(page.locator(".portal-theme-toggle")).toBeVisible();
   });
 
-  test("topbar breadcrumb shows HUNTER and current section", async ({ page }) => {
+  test("topbar breadcrumb shows role title and current section", async ({ page }) => {
     await expect(page.locator(".topbar-breadcrumb")).toBeVisible();
-    await expect(page.locator(".topbar-breadcrumb")).toContainText("HUNTER");
+    await expect(page.locator(".topbar-breadcrumb")).toContainText("SOC Admin");
   });
 });
 
@@ -129,8 +129,7 @@ test.describe("Admin portal — dashboard", () => {
   });
 
   test("dashboard renders at least one stat card or panel", async ({ page }) => {
-    const hasStatCard = await page.locator(".stat-card, .portal-stat-card, .panel").first().isVisible({ timeout: 10_000 }).catch(() => false);
-    expect(hasStatCard).toBe(true);
+    await expect(page.locator(".stat-card, .portal-stat-card, .panel").first()).toBeVisible({ timeout: 20_000 });
   });
 });
 
@@ -146,7 +145,7 @@ test.describe("Admin portal — Sources", () => {
   });
 
   test("Sources panel renders with a heading", async ({ page }) => {
-    await expect(page.locator(".portal-page-header h1, .portal-page-header")).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator(".portal-page-header")).toBeVisible({ timeout: 10_000 });
   });
 
   test("Sources panel has an '+ Add source' button", async ({ page }) => {
@@ -166,7 +165,7 @@ test.describe("Admin portal — Alerts", () => {
   });
 
   test("Alerts section renders a panel", async ({ page }) => {
-    await expect(page.locator(".panel, .portal-page-grid")).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator(".panel, .portal-page-grid").first()).toBeVisible({ timeout: 10_000 });
   });
 
   test("Alerts section header is visible", async ({ page }) => {

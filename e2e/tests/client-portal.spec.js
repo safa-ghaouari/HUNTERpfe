@@ -24,7 +24,7 @@ async function loginAsClient(page) {
   await page.fill('#login-email', CLIENT.email);
   await page.fill('#login-password', CLIENT.password);
   await page.click('button[type="submit"]');
-  await page.waitForURL(/\/client\/dashboard/, { timeout: 30_000 });
+  await expect(page).toHaveURL(/\/client\/dashboard/, { timeout: 30_000 });
   // Wait for nav items to be rendered before any test interaction
   await page.waitForSelector('.portal-nav__item', { timeout: 15_000 });
 }
@@ -35,7 +35,7 @@ async function loginAsAdmin(page) {
   await page.fill('#login-email', ADMIN.email);
   await page.fill('#login-password', ADMIN.password);
   await page.click('button[type="submit"]');
-  await page.waitForURL(/\/admin\/dashboard/, { timeout: 30_000 });
+  await expect(page).toHaveURL(/\/admin\/dashboard/, { timeout: 30_000 });
 }
 
 // ---------------------------------------------------------------------------
@@ -138,7 +138,7 @@ test.describe("Client portal — Alerts", () => {
 
   test("Alerts section renders a panel or page header", async ({ page }) => {
     await expect(
-      page.locator(".panel, .portal-page-header, .portal-page-grid")
+      page.locator(".panel, .portal-page-header, .portal-page-grid").first()
     ).toBeVisible({ timeout: 10_000 });
   });
 

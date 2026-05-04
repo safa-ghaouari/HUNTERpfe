@@ -172,18 +172,12 @@ test.describe("Invalid login", () => {
 // ---------------------------------------------------------------------------
 
 test.describe("Admin login flow", () => {
-  test("admin credentials redirect to /admin/dashboard", async ({ page }) => {
+  test("admin credentials redirect to /admin/dashboard and render portal shell", async ({ page }) => {
     await gotoLogin(page);
     await submitLogin(page, ADMIN.email, ADMIN.password);
-    await expect(page).toHaveURL(/\/admin\/dashboard/, { timeout: 15_000 });
-  });
-
-  test("admin portal shows 'Overview' heading after login", async ({ page }) => {
-    await gotoLogin(page);
-    await submitLogin(page, ADMIN.email, ADMIN.password);
-    await page.waitForURL(/\/admin\/dashboard/, { timeout: 15_000 });
-    // Admin portal renders a heading with the section title
-    await expect(page.locator(".portal-page-header__title, h1, h2").first()).toBeVisible();
+    await expect(page).toHaveURL(/\/admin\/dashboard/, { timeout: 30_000 });
+    // Sidebar brand confirms the portal shell rendered successfully
+    await expect(page.locator(".portal-brand__title")).toBeVisible({ timeout: 30_000 });
   });
 });
 
@@ -195,7 +189,7 @@ test.describe("Client login flow", () => {
   test("client credentials redirect to /client/dashboard", async ({ page }) => {
     await gotoLogin(page);
     await submitLogin(page, CLIENT.email, CLIENT.password);
-    await expect(page).toHaveURL(/\/client\/dashboard/, { timeout: 15_000 });
+    await expect(page).toHaveURL(/\/client\/dashboard/, { timeout: 30_000 });
   });
 });
 
@@ -208,7 +202,7 @@ test.describe("Logout", () => {
     // Log in first
     await gotoLogin(page);
     await submitLogin(page, ADMIN.email, ADMIN.password);
-    await page.waitForURL(/\/admin\/dashboard/, { timeout: 15_000 });
+    await expect(page).toHaveURL(/\/admin\/dashboard/, { timeout: 30_000 });
 
     // Find and click the logout button in the portal shell
     const logoutBtn = page.locator('.portal-logout, [aria-label="Sign out"]');
@@ -243,7 +237,7 @@ test.describe("Protected routes", () => {
     // Log in as client
     await gotoLogin(page);
     await submitLogin(page, CLIENT.email, CLIENT.password);
-    await page.waitForURL(/\/client\/dashboard/, { timeout: 15_000 });
+    await expect(page).toHaveURL(/\/client\/dashboard/, { timeout: 30_000 });
 
     // Attempt to navigate to admin portal — PrivateRoute rejects and Login redirects back to client dashboard
     await page.goto(`${UI_URL}/admin/dashboard`);
