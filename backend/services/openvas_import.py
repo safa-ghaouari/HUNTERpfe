@@ -1,7 +1,7 @@
 """OpenVAS / Greenbone vulnerability import service.
 
 Supports:
-  - Demo mode: reads from demo_data/openvas/report.json
+  - Explicit development demo mode when the caller allows local fixtures
   - Live mode: connects to GVM API via python-gvm
   - Extracts CVEs, CVSS scores, host/service info
   - Upserts OpenVASFinding records
@@ -92,57 +92,71 @@ async def import_openvas_findings(
     session: AsyncSession,
     *,
     client_id: UUID,
-    mode: str = "demo",
-    demo_data_path: str = "./demo_data/openvas",
+    mode: str = "production",
+    demo_data_path: str = "./dev/demo/demo_data/openvas",
     raw_results: list[dict] | None = None,
+    allow_demo: bool = False,
 ) -> int:
     """Import OpenVAS findings. Returns number of findings created."""
     if raw_results is None:
         if mode == "demo":
+            if not allow_demo:
+                raise ValueError(
+                    "OpenVAS demo mode is disabled for production connector execution. "
+                    "Set CONNECTOR_MODE=demo only for explicit development fixture runs."
+                )
             raw_results = _load_demo_report(demo_data_path)
         else:
-            logger.warning("OpenVAS live mode: no raw_results provided, skipping")
-            return 0
+            raise ValueError("Connector credentials are missing or invalid")
 
     created = 0
     for result in raw_results:
         try:
             host = result.get("host") or ""
-            cve_id = (result.get("nvt") or {}).get("cve") or None
-            cvss_raw = (result.get("nvt") or {}).get("cvss_base")
+            nvt = result.get("nvt") or {}
+            raw_cves = result.get("cves")
+            cve_values = []
+            if isinstance(raw_cves, list):
+                cve_values = [str(value).strip() for value in raw_cves if str(value).strip()]
+            elif isinstance(nvt.get("cve"), str) and nvt.get("cve"):
+                cve_values = [item.strip() for item in nvt["cve"].split(",") if item.strip()]
+            else:
+                cve_values = [None]
+
+            cvss_raw = nvt.get("cvss_base") or result.get("cvss_score")
             cvss = float(cvss_raw) if cvss_raw else None
             severity_raw = result.get("severity") or ""
             severity = severity_raw.lower() if severity_raw else _cvss_to_severity(cvss)
             if severity not in ("critical", "high", "medium", "low"):
                 severity = _cvss_to_severity(cvss)
 
-            # Skip if already exists
-            stmt = select(OpenVASFinding).where(
-                OpenVASFinding.client_id == client_id,
-                OpenVASFinding.host == host,
-                OpenVASFinding.cve_id == cve_id,
-            )
-            existing = (await session.execute(stmt)).scalar_one_or_none()
-            if existing:
-                continue
-
             asset = await _get_or_create_asset(session, client_id=client_id, host=host)
 
-            finding = OpenVASFinding(
-                client_id=client_id,
-                asset_id=asset.id if asset else None,
-                host=host,
-                port=result.get("port"),
-                service=result.get("service"),
-                cve_id=cve_id,
-                cvss=cvss,
-                severity=severity,
-                description=(result.get("nvt") or {}).get("name") or result.get("description"),
-                solution=result.get("solution"),
-                raw_data=result,
-            )
-            session.add(finding)
-            created += 1
+            for cve_id in cve_values:
+                stmt = select(OpenVASFinding).where(
+                    OpenVASFinding.client_id == client_id,
+                    OpenVASFinding.host == host,
+                    OpenVASFinding.cve_id == cve_id,
+                )
+                existing = (await session.execute(stmt)).scalar_one_or_none()
+                if existing:
+                    continue
+
+                finding = OpenVASFinding(
+                    client_id=client_id,
+                    asset_id=asset.id if asset else None,
+                    host=host,
+                    port=result.get("port"),
+                    service=result.get("service") or result.get("nvt_name"),
+                    cve_id=cve_id,
+                    cvss=cvss,
+                    severity=severity,
+                    description=nvt.get("name") or result.get("nvt_name") or result.get("description"),
+                    solution=result.get("solution"),
+                    raw_data=result,
+                )
+                session.add(finding)
+                created += 1
         except Exception as exc:
             logger.warning("Failed to import OpenVAS result: %s — %s", result.get("id"), exc)
 

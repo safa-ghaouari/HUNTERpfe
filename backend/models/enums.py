@@ -127,11 +127,36 @@ class AssetCriticality(str, Enum):
 # ---------------------------------------------------------------------------
 
 class AlertStatus(str, Enum):
-    """Analyst workflow state of a correlated alert."""
-    OPEN           = "open"            # Newly created, awaiting triage
-    INVESTIGATING  = "investigating"   # Analyst assigned, TheHive case open
-    RESOLVED       = "resolved"        # Confirmed threat, remediated
-    FALSE_POSITIVE = "false_positive"  # Correlation hit dismissed by analyst
+    """Analyst workflow state of a correlated alert.
+
+    Legacy values (kept for backward compat):
+      OPEN           → equivalent to "New"
+      INVESTIGATING  → equivalent to "In Triage"
+      RESOLVED       → "Resolved"
+      FALSE_POSITIVE → "False Positive"
+
+    New values added in migration 0013:
+      SUSPICIOUS    → IoC matched, analyst review needed
+      TRUE_POSITIVE → Confirmed threat
+      ESCALATED     → Escalated to incident response / case
+      CLOSED        → Final closed state (after resolution or FP)
+    """
+    OPEN           = "open"            # New — awaiting triage
+    INVESTIGATING  = "investigating"   # In Triage — analyst assigned
+    SUSPICIOUS     = "suspicious"      # Suspicious — needs confirmation
+    TRUE_POSITIVE  = "true_positive"   # Confirmed threat
+    FALSE_POSITIVE = "false_positive"  # Dismissed by analyst
+    ESCALATED      = "escalated"       # Escalated to IR / external case
+    RESOLVED       = "resolved"        # Remediated
+    CLOSED         = "closed"          # Final closed state
+
+
+class AlertVerdict(str, Enum):
+    """Analyst's final verdict on an alert (separate from lifecycle status)."""
+    TRUE_POSITIVE  = "true_positive"
+    FALSE_POSITIVE = "false_positive"
+    SUSPICIOUS     = "suspicious"
+    UNDETERMINED   = "undetermined"
 
 
 # ---------------------------------------------------------------------------

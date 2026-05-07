@@ -1,0 +1,207 @@
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class ConnectorTemplateCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    vendor: str | None = Field(default=None, max_length=255)
+    category: str = Field(min_length=1, max_length=128)
+    description: str | None = None
+    default_base_url: str | None = None
+    supported_auth_types: list[str] = Field(default_factory=list)
+    supported_data_types: list[str] = Field(default_factory=list)
+    is_builtin: bool = False
+
+
+class ConnectorTemplateRead(ConnectorTemplateCreate):
+    id: UUID
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ClientEnvironmentCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    environment_type: str = Field(min_length=1, max_length=128)
+    technology_name: str | None = Field(default=None, max_length=255)
+    description: str | None = None
+    network_scope: str | None = None
+    timezone: str | None = Field(default=None, max_length=64)
+    is_active: bool = True
+
+
+class ClientEnvironmentUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    environment_type: str | None = Field(default=None, min_length=1, max_length=128)
+    technology_name: str | None = Field(default=None, max_length=255)
+    description: str | None = None
+    network_scope: str | None = None
+    timezone: str | None = Field(default=None, max_length=64)
+    is_active: bool | None = None
+
+
+class ClientEnvironmentRead(ClientEnvironmentCreate):
+    id: UUID
+    client_id: UUID
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ClientConnectorCreate(BaseModel):
+    connector_template_id: UUID
+    name: str = Field(min_length=1, max_length=255)
+    connection_mode: str = Field(min_length=1, max_length=64)
+    base_url: str | None = None
+    status: str = Field(default="pending", max_length=64)
+    vault_path: str | None = Field(default=None, max_length=512)
+    vpn_connection_id: UUID | None = None
+    schedule_enabled: bool = False
+    schedule_interval_minutes: int | None = Field(default=None, ge=1)
+
+
+class ClientConnectorUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    connection_mode: str | None = Field(default=None, min_length=1, max_length=64)
+    base_url: str | None = None
+    status: str | None = Field(default=None, max_length=64)
+    vault_path: str | None = Field(default=None, max_length=512)
+    vpn_connection_id: UUID | None = None
+    schedule_enabled: bool | None = None
+    schedule_interval_minutes: int | None = Field(default=None, ge=1)
+
+
+class ClientConnectorRead(BaseModel):
+    id: UUID
+    environment_id: UUID
+    connector_template_id: UUID
+    name: str
+    connection_mode: str
+    base_url: str | None
+    status: str
+    vault_path: str | None
+    vpn_connection_id: UUID | None
+    last_tested_at: datetime | None
+    last_success_at: datetime | None
+    last_error: str | None
+    schedule_enabled: bool
+    schedule_interval_minutes: int | None
+    last_run_at: datetime | None
+    next_run_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ConnectorAuthProfileCreate(BaseModel):
+    auth_type: str = Field(min_length=1, max_length=64)
+    vault_path: str | None = Field(default=None, max_length=512)
+    token_url: str | None = None
+    oauth_grant_type: str | None = Field(default=None, max_length=128)
+    headers_config: dict[str, Any] | None = None
+    secret_values: dict[str, str] | None = Field(
+        default=None,
+        description="Optional values written to Vault only; never stored or returned.",
+    )
+
+
+class ConnectorAuthProfileUpdate(BaseModel):
+    auth_type: str | None = Field(default=None, min_length=1, max_length=64)
+    vault_path: str | None = Field(default=None, max_length=512)
+    token_url: str | None = None
+    oauth_grant_type: str | None = Field(default=None, max_length=128)
+    headers_config: dict[str, Any] | None = None
+    secret_values: dict[str, str] | None = Field(
+        default=None,
+        description="Optional values written to Vault only; never stored or returned.",
+    )
+
+
+class ConnectorAuthProfileRead(BaseModel):
+    id: UUID
+    connector_id: UUID
+    auth_type: str
+    vault_path: str | None
+    token_url: str | None
+    oauth_grant_type: str | None
+    headers_config: dict[str, Any] | None
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ConnectorEndpointCreate(BaseModel):
+    data_type: str = Field(min_length=1, max_length=64)
+    method: str = Field(default="GET", min_length=1, max_length=16)
+    path: str = Field(min_length=1)
+    query_params: dict[str, Any] | None = None
+    body_template: dict[str, Any] | None = None
+    response_data_path: str | None = None
+    pagination_type: str | None = Field(default=None, max_length=64)
+    pagination_config: dict[str, Any] | None = None
+    schedule_interval: int | None = Field(default=None, ge=1)
+    enabled: bool = True
+
+
+class ConnectorEndpointRead(ConnectorEndpointCreate):
+    id: UUID
+    connector_id: UUID
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ConnectorFieldMappingCreate(BaseModel):
+    source_field: str = Field(min_length=1)
+    target_field: str = Field(min_length=1, max_length=255)
+    transform_rule: dict[str, Any] | None = None
+    required: bool = False
+
+
+class ConnectorFieldMappingRead(ConnectorFieldMappingCreate):
+    id: UUID
+    connector_id: UUID
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ConnectorHealthRead(BaseModel):
+    id: UUID
+    connector_id: UUID
+    status: str
+    last_success_at: datetime | None
+    last_failure_at: datetime | None
+    last_error: str | None
+    consecutive_failures: int
+    average_latency_ms: int | None
+    checked_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ConnectorRunRequest(BaseModel):
+    data_types: list[str] | None = Field(default=None, max_length=20)
+    start_time: datetime | None = None
+    end_time: datetime | None = None
+
+
+class ConnectorRunResponse(BaseModel):
+    status: str
+    connector_id: str
+    connector_run_id: str
+    records_collected: int
+    records_normalized: int
+    records_failed: int
+    error_message: str | None = None

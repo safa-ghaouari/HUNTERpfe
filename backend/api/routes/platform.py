@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from math import isfinite
 import socket
 from time import perf_counter
@@ -314,7 +314,7 @@ async def admin_platform_status(
     session: AsyncSession = Depends(get_db_session),
 ) -> dict[str, Any]:
     services = await _build_platform_health(session)
-    return {"generated_at": datetime.now(UTC).isoformat(), "services": _summarize_topbar_status(services)}
+    return {"generated_at": datetime.now(timezone.utc).isoformat(), "services": _summarize_topbar_status(services)}
 
 
 @client_router.get("/status", status_code=status.HTTP_200_OK)
@@ -323,7 +323,7 @@ async def client_platform_status(
     session: AsyncSession = Depends(get_db_session),
 ) -> dict[str, Any]:
     services = await _build_platform_health(session)
-    return {"generated_at": datetime.now(UTC).isoformat(), "services": _summarize_topbar_status(services)}
+    return {"generated_at": datetime.now(timezone.utc).isoformat(), "services": _summarize_topbar_status(services)}
 
 
 @router.get("/observability", status_code=status.HTTP_200_OK)
@@ -454,7 +454,7 @@ async def platform_observability(
     ]
 
     return {
-        "generated_at": datetime.now(UTC).isoformat(),
+        "generated_at": datetime.now(timezone.utc).isoformat(),
         "grafana": {
             "title": GRAFANA_DASHBOARD_TITLE,
             "uid": GRAFANA_DASHBOARD_UID,

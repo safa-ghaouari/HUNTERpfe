@@ -43,6 +43,12 @@ class Asset(Base):
     id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
+    asset_id: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True,
+        index=True,
+        comment="External asset identifier from the source connector, if one exists",
+    )
 
     # ------------------------------------------------------------------
     # Ownership
@@ -69,6 +75,7 @@ class Asset(Base):
             "Enables efficient subnet queries (e.g. ip_address << '10.0.0.0/8')"
         ),
     )
+    mac_address: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
 
     # ------------------------------------------------------------------
     # Classification
@@ -83,6 +90,7 @@ class Asset(Base):
         String(255), nullable=True,
         comment="Operating system as reported by OpenVAS or asset agent",
     )
+    owner: Mapped[str | None] = mapped_column(String(255), nullable=True)
     criticality: Mapped[AssetCriticality] = mapped_column(
         SqlEnum(AssetCriticality, name="asset_criticality_enum"),
         nullable=False,
@@ -104,6 +112,15 @@ class Asset(Base):
         DateTime(timezone=True), nullable=True,
         comment="When the asset was first seen in logs or scanned by OpenVAS",
     )
+    first_seen: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_seen: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    source_connector_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("client_connectors.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True, index=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

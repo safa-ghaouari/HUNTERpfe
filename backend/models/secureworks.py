@@ -27,8 +27,8 @@ class SecureworksConfig(Base):
         nullable=False, unique=True, index=True,
     )
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    mode: Mapped[str] = mapped_column(String(32), nullable=False, default="demo",
-        comment="demo | live")
+    mode: Mapped[str] = mapped_column(String(32), nullable=False, default="production",
+        comment="production | demo")
     region: Mapped[str] = mapped_column(String(16), nullable=False, default="US1")
     api_base_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     secureworks_client_id: Mapped[str | None] = mapped_column(Text, nullable=True)

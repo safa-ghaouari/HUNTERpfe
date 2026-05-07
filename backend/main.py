@@ -6,14 +6,20 @@ from prometheus_fastapi_instrumentator import Instrumentator
 from sqlalchemy import select
 
 from backend.api.routes.alerts import router as alerts_router
+from backend.api.routes.alert_triage import router as alert_triage_router
 from backend.api.routes.audit_logs import router as audit_logs_router
 from backend.api.routes.auth import router as auth_router
 from backend.api.routes.correlation import router as correlation_router
+from backend.api.routes.correlation import legacy_router as correlation_legacy_router
 from backend.api.routes.dashboards import router as dashboards_router
+from backend.api.routes.enrichment import router as enrichment_router
 from backend.api.routes.iocs import router as iocs_router
+from backend.api.routes.ingestion import router as ingestion_router
+from backend.api.routes.mitre import router as mitre_router
 from backend.api.routes.client_logs import router as client_logs_router
 from backend.api.routes.clients import router as clients_router
 from backend.api.routes.collections import router as collections_router
+from backend.api.routes.connectors import router as connectors_router
 from backend.api.routes.hunting import router as hunting_router
 from backend.api.routes.notifications import router as notifications_router
 from backend.api.routes.openvas import router as openvas_router
@@ -25,6 +31,7 @@ from backend.api.routes.attack_navigator import router as attack_navigator_route
 from backend.api.routes.client_assets import router as client_assets_router
 from backend.api.routes.reports import router as reports_router
 from backend.api.routes.secureworks import router as secureworks_router
+from backend.api.routes.sigma import router as sigma_router
 from backend.api.routes.source_health import router as source_health_router
 from backend.api.routes.sources import router as sources_router
 from backend.api.routes.websockets import router as ws_router
@@ -37,6 +44,9 @@ from backend.models.client import Client
 from backend.models.source import Source
 from backend.models.user import User, UserRole
 from backend.services.default_sources import DEFAULT_INTELLIGENCE_SOURCES, build_source_from_default
+from backend.services.connector_templates import ensure_builtin_connector_templates
+from backend.services.enrichment_service import ensure_default_enrichment_providers
+from backend.services.mitre_mapping import ensure_default_mitre_techniques
 from backend.storage.minio_client import init_bucket
 
 
@@ -86,7 +96,7 @@ async def _ensure_bootstrap_client_user() -> None:
     normalized_email = settings.bootstrap_client_email.lower()
     client_name = settings.bootstrap_client_name.strip()
     client_vpn_ip = settings.bootstrap_client_vpn_ip
-    bootstrap_api_key = settings.bootstrap_client_api_key or "hunter-demo-client-api-key"
+    bootstrap_api_key = settings.bootstrap_client_api_key
 
     async with AsyncSessionLocal() as session:
         user_statement = select(User).where(User.email == normalized_email)
@@ -114,10 +124,11 @@ async def _ensure_bootstrap_client_user() -> None:
             if client_vpn_ip is not None:
                 client.vpn_ip = client_vpn_ip
 
-        try:
-            write_secret(client.api_key_vault_path, {"api_key": bootstrap_api_key})
-        except Exception:
-            pass
+        if bootstrap_api_key:
+            try:
+                write_secret(client.api_key_vault_path, {"api_key": bootstrap_api_key})
+            except Exception:
+                pass
 
         if existing_user is None:
             session.add(
@@ -158,6 +169,25 @@ async def _ensure_default_sources() -> None:
             await session.commit()
 
 
+async def _ensure_builtin_connector_templates() -> None:
+    async with AsyncSessionLocal() as session:
+        await ensure_builtin_connector_templates(session)
+
+
+async def _ensure_default_mitre_techniques() -> None:
+    async with AsyncSessionLocal() as session:
+        created = await ensure_default_mitre_techniques(session)
+        if created:
+            await session.commit()
+
+
+async def _ensure_default_enrichment_providers() -> None:
+    async with AsyncSessionLocal() as session:
+        created = await ensure_default_enrichment_providers(session)
+        if created:
+            await session.commit()
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     async with engine.begin() as connection:
@@ -171,6 +201,9 @@ async def lifespan(_: FastAPI):
     await _ensure_bootstrap_admin()
     await _ensure_bootstrap_client_user()
     await _ensure_default_sources()
+    await _ensure_builtin_connector_templates()
+    await _ensure_default_mitre_techniques()
+    await _ensure_default_enrichment_providers()
     yield
 
 
@@ -190,11 +223,14 @@ app.include_router(clients_router)
 app.include_router(client_logs_router)
 app.include_router(sources_router)
 app.include_router(collections_router)
+app.include_router(connectors_router)
 app.include_router(hunting_router)
 app.include_router(platform_router)
 app.include_router(client_platform_router)
 app.include_router(alerts_router)
+app.include_router(alert_triage_router)
 app.include_router(iocs_router)
+app.include_router(ingestion_router)
 app.include_router(reports_router)
 app.include_router(ws_router)
 
@@ -202,6 +238,10 @@ app.include_router(ws_router)
 app.include_router(secureworks_router)
 app.include_router(openvas_router)
 app.include_router(correlation_router)
+app.include_router(correlation_legacy_router)
+app.include_router(mitre_router)
+app.include_router(sigma_router)
+app.include_router(enrichment_router)
 app.include_router(dashboards_router)
 app.include_router(source_health_router)
 app.include_router(notifications_router)

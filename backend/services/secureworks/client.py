@@ -5,7 +5,7 @@ Supports:
   - Regional API endpoints
   - GraphQL queries with pagination
   - Retry logic with exponential backoff
-  - Demo mode (reads from demo_data/secureworks/*.json)
+  - Explicit development demo mode only when allowed by caller
   - Source health updates
 """
 
@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -26,6 +25,7 @@ from urllib3.util.retry import Retry
 from backend.services.secureworks.exceptions import (
     SecureworksAuthError,
     SecureworksConnectionError,
+    SecureworksDemoModeError,
     SecureworksQueryError,
 )
 from backend.services.secureworks.queries import (
@@ -63,8 +63,15 @@ def _build_session(verify_ssl: bool = True, timeout: int = 30) -> requests.Sessi
     return session
 
 
+_MISSING_CREDENTIALS_MESSAGE = "Connector credentials are missing or invalid"
+
+
 class SecureworksClient:
-    """Full Secureworks Taegis XDR client with demo fallback."""
+    """Full Secureworks Taegis XDR client.
+
+    Demo data loading is intentionally opt-in. Production callers must not
+    silently use local JSON fixtures when credentials are absent.
+    """
 
     def __init__(
         self,
@@ -76,7 +83,8 @@ class SecureworksClient:
         verify_ssl: bool = True,
         timeout: int = 30,
         mode: str = "live",
-        demo_data_path: str = "./demo_data/secureworks",
+        demo_data_path: str = "./dev/demo/demo_data/secureworks",
+        allow_demo: bool = False,
     ) -> None:
         self.client_id = client_id
         self.client_secret = client_secret
@@ -86,10 +94,19 @@ class SecureworksClient:
         self.timeout = timeout
         self.mode = mode.lower()
         self.demo_data_path = Path(demo_data_path)
+        self.allow_demo = allow_demo
 
         self._access_token: str | None = None
         self._token_expires_at: float = 0.0
         self._session: requests.Session = _build_session(verify_ssl, timeout)
+
+    def _ensure_demo_allowed(self) -> None:
+        if self.allow_demo:
+            return
+        raise SecureworksDemoModeError(
+            "Secureworks demo mode is disabled for production connector execution. "
+            "Set CONNECTOR_MODE=demo only for explicit development fixture runs."
+        )
 
     # ------------------------------------------------------------------
     # Authentication
@@ -97,9 +114,13 @@ class SecureworksClient:
 
     def authenticate(self) -> None:
         if self.mode == "demo":
+            self._ensure_demo_allowed()
             self._access_token = "demo-token"
             self._token_expires_at = time.time() + 3600
             return
+
+        if not self.client_id or not self.client_secret:
+            raise SecureworksAuthError(_MISSING_CREDENTIALS_MESSAGE)
 
         token_url = f"{self.base_url}/auth/api/v2/auth/token"
         try:
@@ -138,6 +159,7 @@ class SecureworksClient:
 
     def graphql_query(self, query: str, variables: dict | None = None) -> dict[str, Any]:
         if self.mode == "demo":
+            self._ensure_demo_allowed()
             return {}
 
         self.refresh_token_if_needed()
@@ -181,6 +203,7 @@ class SecureworksClient:
 
     def test_connection(self) -> dict[str, Any]:
         if self.mode == "demo":
+            self._ensure_demo_allowed()
             return {"status": "ok", "mode": "demo", "region": self.region}
         try:
             data = self.graphql_query(TEST_CONNECTION_QUERY)
@@ -192,8 +215,10 @@ class SecureworksClient:
                 "user_id": user.get("id"),
                 "email": user.get("email"),
             }
+        except SecureworksAuthError as exc:
+            return {"status": "error", "message": str(exc)}
         except Exception as exc:
-            return {"status": "error", "error": str(exc)}
+            return {"status": "error", "message": str(exc)}
 
     def get_health(self) -> dict[str, Any]:
         return self.test_connection()
@@ -203,6 +228,7 @@ class SecureworksClient:
     # ------------------------------------------------------------------
 
     def _load_demo_file(self, filename: str) -> list[dict]:
+        self._ensure_demo_allowed()
         path = self.demo_data_path / filename
         if not path.exists():
             logger.warning("Demo file not found: %s", path)
@@ -227,6 +253,7 @@ class SecureworksClient:
         cursor: str | None = None,
     ) -> list[dict[str, Any]]:
         if self.mode == "demo":
+            self._ensure_demo_allowed()
             return self._load_demo_file("alerts.json")
 
         variables: dict[str, Any] = {"limit": min(limit, 100), "offset": 0}
@@ -258,6 +285,7 @@ class SecureworksClient:
         cursor: str | None = None,
     ) -> list[dict[str, Any]]:
         if self.mode == "demo":
+            self._ensure_demo_allowed()
             return self._load_demo_file("investigations.json")
 
         variables: dict[str, Any] = {"limit": min(limit, 100), "offset": 0}
@@ -279,6 +307,7 @@ class SecureworksClient:
 
     def get_investigation_by_id(self, investigation_id: str) -> dict[str, Any] | None:
         if self.mode == "demo":
+            self._ensure_demo_allowed()
             investigations = self._load_demo_file("investigations.json")
             return next((i for i in investigations if str(i.get("id")) == investigation_id), None)
         data = self.graphql_query(INVESTIGATION_DETAILS_QUERY, {"id": investigation_id})
@@ -296,6 +325,7 @@ class SecureworksClient:
         cursor: str | None = None,
     ) -> list[dict[str, Any]]:
         if self.mode == "demo":
+            self._ensure_demo_allowed()
             return self._load_demo_file("entities.json")
 
         variables: dict[str, Any] = {"limit": min(limit, 100), "offset": 0}
@@ -321,6 +351,7 @@ class SecureworksClient:
 
     def search_observable(self, value: str) -> dict[str, Any] | None:
         if self.mode == "demo":
+            self._ensure_demo_allowed()
             return {"value": value, "malicious": True, "confidence": 80}
         try:
             data = self.graphql_query(OBSERVABLE_SEARCH_QUERY, {"value": value})
@@ -330,16 +361,24 @@ class SecureworksClient:
             return None
 
 
-def build_client_from_config(config: Any, demo_data_path: str = "./demo_data/secureworks") -> SecureworksClient:
+def build_client_from_config(
+    config: Any,
+    demo_data_path: str = "./dev/demo/demo_data/secureworks",
+    *,
+    credentials: dict[str, str] | None = None,
+    allow_demo: bool = False,
+) -> SecureworksClient:
     """Build a SecureworksClient from a SecureworksConfig ORM object."""
     region = config.region or "US1"
+    credentials = credentials or {}
     return SecureworksClient(
-        client_id=config.secureworks_client_id or "",
-        client_secret=config.secureworks_client_secret or "",
+        client_id=credentials.get("secureworks_client_id") or config.secureworks_client_id or "",
+        client_secret=credentials.get("secureworks_client_secret") or config.secureworks_client_secret or "",
         region=region,
         base_url=config.api_base_url,
         verify_ssl=config.verify_ssl if config.verify_ssl is not None else True,
         timeout=config.timeout or 30,
-        mode=config.mode or "demo",
+        mode=config.mode or "production",
         demo_data_path=demo_data_path,
+        allow_demo=allow_demo,
     )

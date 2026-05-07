@@ -54,3 +54,9 @@ class Client(Base):
     sources: Mapped[list["Source"]] = relationship(  # noqa: F821
         "Source", back_populates="client", lazy="noload"
     )
+    environments: Mapped[list["ClientEnvironment"]] = relationship(  # noqa: F821
+        "ClientEnvironment", back_populates="client", lazy="noload"
+    )
+    vpn_connections: Mapped[list["VPNConnection"]] = relationship(  # noqa: F821
+        "VPNConnection", back_populates="client", lazy="noload"
+    )

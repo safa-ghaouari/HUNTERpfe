@@ -1,0 +1,137 @@
+"""Built-in OpenVAS / Greenbone connector adapter."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+from backend.connectors.base import BaseConnector
+from backend.connectors.errors import ConnectorAuthError, ConnectorConnectionError
+from backend.integrations.openvas_client import OpenVASClientError, _gmp_available, pull_scan_results
+from backend.integrations.vault_client import read_secret
+
+_MISSING_CREDENTIALS_MESSAGE = "Connector credentials are missing or invalid"
+
+
+class OpenVASConnector(BaseConnector):
+    connector_key = "openvas"
+    records_are_mapped = True
+
+    def default_data_types(self) -> list[str]:
+        return ["vulnerabilities"]
+
+    def test_connection(self) -> dict[str, Any]:
+        if not _gmp_available():
+            return {
+                "status": "error",
+                "message": "python-gvm is not installed. OpenVAS live connection is unavailable.",
+            }
+        try:
+            findings = self._pull_findings(min_severity=10.0)
+        except ConnectorAuthError as exc:
+            return {"status": "error", "message": str(exc)}
+        except ConnectorConnectionError as exc:
+            return {"status": "error", "message": str(exc)}
+        return {"status": "ok", "message": "Connection successful", "findings_count": len(findings)}
+
+    def collect_data(
+        self,
+        data_type: str,
+        *,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
+    ) -> list[dict[str, Any]]:
+        if data_type not in {"vulnerabilities"}:
+            return []
+        return [record for finding in self._pull_findings() for record in self._finding_to_records(finding)]
+
+    def _pull_findings(self, *, min_severity: float = 4.0) -> list[dict[str, Any]]:
+        if not _gmp_available():
+            raise ConnectorConnectionError("python-gvm is not installed. OpenVAS live connection is unavailable.")
+        credentials = self._load_credentials()
+        username = credentials.get("openvas_username") or credentials.get("username")
+        password = credentials.get("openvas_password") or credentials.get("password")
+        if not username or not password:
+            raise ConnectorAuthError(_MISSING_CREDENTIALS_MESSAGE)
+        host, port = self._host_port()
+        if not host:
+            raise ConnectorConnectionError("OpenVAS base_url is required")
+        try:
+            return pull_scan_results(
+                host=host,
+                port=port,
+                username=str(username),
+                password=str(password),
+                min_severity=min_severity,
+            )
+        except OpenVASClientError as exc:
+            raise ConnectorConnectionError(str(exc)) from exc
+
+    def _load_credentials(self) -> dict[str, Any]:
+        secret = self._read_secret(self._vault_path())
+        if secret:
+            return secret
+        client = getattr(getattr(self.connector, "environment", None), "client", None)
+        secret = self._read_secret(getattr(client, "api_key_vault_path", None))
+        if secret:
+            return secret
+        return {}
+
+    def _vault_path(self) -> str | None:
+        return (
+            getattr(self.auth_profile, "vault_path", None)
+            or getattr(self.connector, "vault_path", None)
+        )
+
+    def _read_secret(self, vault_path: str | None) -> dict[str, Any]:
+        if not vault_path:
+            return {}
+        try:
+            return read_secret(vault_path) or {}
+        except Exception as exc:
+            raise ConnectorAuthError(_MISSING_CREDENTIALS_MESSAGE) from exc
+
+    def _host_port(self) -> tuple[str, int]:
+        client = getattr(getattr(self.connector, "environment", None), "client", None)
+        openvas_url = self.connector.base_url or getattr(client, "openvas_url", None)
+        if not openvas_url:
+            return "", 9390
+        parts = str(openvas_url).rsplit(":", 1)
+        host = parts[0].replace("https://", "").replace("http://", "")
+        port = int(parts[1]) if len(parts) == 2 and parts[1].isdigit() else 9390
+        return host, port
+
+    def _finding_to_records(self, finding: dict[str, Any]) -> list[dict[str, Any]]:
+        cves = finding.get("cves")
+        if isinstance(cves, list):
+            cve_values = [str(value).strip().upper() for value in cves if str(value).strip()]
+        else:
+            cve = finding.get("cve") or finding.get("cve_id")
+            cve_values = [str(cve).strip().upper()] if cve else [None]
+        return [self._finding_to_record(finding, cve_id) for cve_id in cve_values]
+
+    def _finding_to_record(self, finding: dict[str, Any], cve_id: str | None) -> dict[str, Any]:
+        port, protocol = self._parse_port(finding.get("port"))
+        return {
+            "host": finding.get("host"),
+            "ip_address": finding.get("host"),
+            "cve_id": cve_id,
+            "cvss_score": finding.get("cvss_score"),
+            "severity": finding.get("severity"),
+            "service": finding.get("service") or finding.get("nvt_name"),
+            "port": port,
+            "protocol": protocol,
+            "description": finding.get("description") or finding.get("nvt_name"),
+            "solution": finding.get("solution"),
+            "raw_event": finding,
+        }
+
+    def _parse_port(self, value: Any) -> tuple[int | None, str | None]:
+        if value in (None, ""):
+            return None, None
+        text = str(value)
+        port_text, _, protocol = text.partition("/")
+        try:
+            return int(port_text), protocol or None
+        except ValueError:
+            return None, protocol or None

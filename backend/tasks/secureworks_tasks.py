@@ -60,8 +60,10 @@ async def _get_sw_client_and_config(client_id: str):
     from sqlalchemy import select
     from backend.config import settings
     from backend.db.database import AsyncSessionLocal
+    from backend.integrations.vault_client import read_secret
+    from backend.models.client import Client
     from backend.models.secureworks import SecureworksConfig
-    from backend.services.secureworks.client import build_client_from_config
+    from backend.services.secureworks.client import SecureworksAuthError, build_client_from_config
 
     async with AsyncSessionLocal() as session:
         stmt = select(SecureworksConfig).where(
@@ -69,23 +71,38 @@ async def _get_sw_client_and_config(client_id: str):
             SecureworksConfig.enabled == True,
         )
         config = (await session.execute(stmt)).scalar_one_or_none()
+        client = await session.get(Client, UUID(client_id))
 
     if config is None:
-        # Use global demo config if no per-client config
+        if not settings.secureworks_client_id or not settings.secureworks_client_secret:
+            raise SecureworksAuthError("Connector credentials are missing or invalid")
         from backend.services.secureworks.client import SecureworksClient
         sw_client = SecureworksClient(
-            client_id=settings.secureworks_client_id or "demo",
-            client_secret=settings.secureworks_client_secret or "demo",
+            client_id=settings.secureworks_client_id,
+            client_secret=settings.secureworks_client_secret,
             region=settings.secureworks_region,
             base_url=settings.secureworks_api_base_url,
             verify_ssl=settings.secureworks_verify_ssl,
             timeout=settings.secureworks_timeout,
             mode=settings.secureworks_mode,
             demo_data_path=settings.secureworks_demo_data_path,
+            allow_demo=settings.connector_demo_enabled,
         )
         return sw_client, None
 
-    return build_client_from_config(config, settings.secureworks_demo_data_path), config
+    credentials = {}
+    if client is not None:
+        try:
+            credentials = read_secret(client.api_key_vault_path) or {}
+        except Exception:
+            credentials = {}
+
+    return build_client_from_config(
+        config,
+        settings.secureworks_demo_data_path,
+        credentials=credentials,
+        allow_demo=settings.connector_demo_enabled,
+    ), config
 
 
 async def _update_source_health(client_id: str, status: str, error: str | None = None, records: int = 0):
@@ -123,7 +140,7 @@ async def _sync_alerts(client_id: str, start_time: str | None, end_time: str | N
     except Exception as exc:
         await _update_source_health(client_id, "error", str(exc))
         logger.error("Secureworks alert sync failed for client %s: %s", client_id, exc)
-        return {"status": "error", "error": str(exc)}
+        return {"status": "error", "message": str(exc), "error": str(exc)}
 
     created = 0
     async with AsyncSessionLocal() as session:

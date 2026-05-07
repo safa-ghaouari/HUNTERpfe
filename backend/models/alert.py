@@ -28,13 +28,14 @@ so the Navigator heatmap reflects real detections, not just IoC mappings.
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, Enum as SqlEnum, ForeignKey, String, Text, func
+from sqlalchemy import DateTime, Enum as SqlEnum, ForeignKey, Integer, String, Text, func
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import Uuid
 
 from backend.models.associations import alert_iocs
 from backend.models.base import Base
-from backend.models.enums import AlertStatus, Severity
+from backend.models.enums import AlertStatus, AlertVerdict, Severity
 
 
 class Alert(Base):
@@ -138,7 +139,7 @@ class Alert(Base):
     )
 
     # ------------------------------------------------------------------
-    # Analyst validation
+    # Analyst validation (legacy)
     # ------------------------------------------------------------------
     validated_by: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True),
@@ -148,6 +149,48 @@ class Alert(Base):
     )
     validated_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
+    )
+
+    # ------------------------------------------------------------------
+    # Triage workflow (Phase 10)
+    # ------------------------------------------------------------------
+    verdict: Mapped[str | None] = mapped_column(
+        SqlEnum(AlertVerdict, name="alert_verdict_enum"),
+        nullable=True,
+    )
+    confidence_score: Mapped[int | None] = mapped_column(
+        Integer, nullable=True,
+        comment="0-100 analyst confidence in the verdict",
+    )
+    false_positive_reason: Mapped[str | None] = mapped_column(
+        Text, nullable=True,
+    )
+    analyst_note: Mapped[str | None] = mapped_column(
+        Text, nullable=True,
+        comment="SOC-internal note — never exposed to client",
+    )
+    recommended_action: Mapped[str | None] = mapped_column(
+        Text, nullable=True,
+    )
+    assigned_to: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+        comment="SOC analyst assigned to triage this alert",
+    )
+    triage_started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    triage_closed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    escalated_to_case_id: Mapped[str | None] = mapped_column(
+        String(255), nullable=True,
+        comment="TheHive or external case ID for escalated alerts",
+    )
+    evidence_summary: Mapped[dict | None] = mapped_column(
+        JSONB, nullable=True,
+        comment="Structured evidence summary from correlation engine",
     )
 
     # ------------------------------------------------------------------
@@ -182,7 +225,19 @@ class Alert(Base):
     validated_by_user: Mapped["User"] = relationship(  # noqa: F821
         "User", foreign_keys=[validated_by], lazy="joined"
     )
+    assigned_to_user: Mapped["User"] = relationship(  # noqa: F821
+        "User", foreign_keys=[assigned_to], lazy="joined"
+    )
     # IoCs that triggered this alert — essential for analyst triage detail page
     iocs: Mapped[list["IoC"]] = relationship(  # noqa: F821
         "IoC", secondary=alert_iocs, back_populates="alerts", lazy="selectin"
+    )
+    feedback: Mapped[list["AlertFeedback"]] = relationship(  # noqa: F821
+        "AlertFeedback", back_populates="alert", lazy="selectin"
+    )
+    mitre_mappings: Mapped[list["AlertMitreMapping"]] = relationship(  # noqa: F821
+        "AlertMitreMapping", back_populates="alert", lazy="selectin"
+    )
+    enrichment_results: Mapped[list["EnrichmentResult"]] = relationship(  # noqa: F821
+        "EnrichmentResult", back_populates="alert", lazy="selectin"
     )

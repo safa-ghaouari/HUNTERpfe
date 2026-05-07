@@ -40,14 +40,28 @@ from backend.integrations.wireguard_client import (
     write_peer_config,
 )
 from backend.models.client import Client
+from backend.models.connectors import ClientConnector, ClientEnvironment
 from backend.models.user import User
+from backend.models.vpn import VPNConnection, VPNHealthCheck
 from backend.schemas.vpn import (
+    VPNConnectionCreate,
+    VPNConnectionRead,
+    VPNConnectionUpdate,
+    VPNHealthCheckRead,
+    VPNRevokeResponse,
     WireGuardProvisionResponse,
     WireGuardRevokeResponse,
     WireGuardStatusResponse,
 )
+from backend.services.vpn import (
+    VPNServiceError,
+    new_vpn_connection_id,
+    provision_wireguard_peer,
+    record_vpn_health_check,
+    revoke_vpn_connection,
+)
 
-router = APIRouter(prefix="/admin/vpn", tags=["vpn"])
+router = APIRouter(tags=["vpn"])
 logger = logging.getLogger(__name__)
 
 _VAULT_VPN_PATH = "secret/vpn/{client_id}"
@@ -66,6 +80,62 @@ async def _get_active_client(client_id: UUID, session: AsyncSession) -> Client:
     return client
 
 
+async def _get_environment_for_client(
+    session: AsyncSession,
+    *,
+    client_id: UUID,
+    environment_id: UUID,
+) -> ClientEnvironment:
+    environment = await session.get(ClientEnvironment, environment_id)
+    if environment is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Environment not found.")
+    if environment.client_id != client_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Environment does not belong to this client.",
+        )
+    return environment
+
+
+async def _get_connector_for_environment(
+    session: AsyncSession,
+    *,
+    environment_id: UUID,
+    connector_id: UUID,
+) -> ClientConnector:
+    connector = await session.get(ClientConnector, connector_id)
+    if connector is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Connector not found.")
+    if connector.environment_id != environment_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Connector does not belong to this environment.",
+        )
+    if connector.connection_mode not in {"API_VIA_VPN", "VPN"}:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Only API_VIA_VPN or VPN connectors can be attached to a VPN connection.",
+        )
+    return connector
+
+
+async def _get_vpn_connection(
+    vpn_connection_id: UUID,
+    session: AsyncSession,
+) -> VPNConnection:
+    vpn_connection = await session.get(VPNConnection, vpn_connection_id)
+    if vpn_connection is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="VPN connection not found.")
+    return vpn_connection
+
+
+def _apply_present_fields(target: object, payload: object) -> None:
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        if field == "provision_wireguard_peer":
+            continue
+        setattr(target, field, value)
+
+
 async def _collect_existing_peer_ips(session: AsyncSession) -> list[str]:
     """Return all already-allocated VPN IPs across all clients."""
     result = await session.execute(
@@ -80,8 +150,200 @@ def _vault_path(client_id: UUID) -> str:
 
 # ── Routes ────────────────────────────────────────────────────────────────────
 
+@router.get(
+    "/admin/clients/{client_id}/vpn-connections",
+    response_model=list[VPNConnectionRead],
+    status_code=status.HTTP_200_OK,
+)
+async def list_client_vpn_connections(
+    client_id: UUID,
+    _: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+) -> list[VPNConnectionRead]:
+    await _get_active_client(client_id, session)
+    statement = (
+        select(VPNConnection)
+        .where(VPNConnection.client_id == client_id)
+        .order_by(VPNConnection.created_at.desc())
+    )
+    vpn_connections = (await session.execute(statement)).scalars().all()
+    return [VPNConnectionRead.model_validate(vpn_connection) for vpn_connection in vpn_connections]
+
+
 @router.post(
-    "/{client_id}/provision",
+    "/admin/clients/{client_id}/vpn-connections",
+    response_model=VPNConnectionRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_client_vpn_connection(
+    client_id: UUID,
+    payload: VPNConnectionCreate,
+    _: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+) -> VPNConnectionRead:
+    client = await _get_active_client(client_id, session)
+    await _get_environment_for_client(session, client_id=client_id, environment_id=payload.environment_id)
+    connector: ClientConnector | None = None
+    if payload.connector_id is not None:
+        connector = await _get_connector_for_environment(
+            session,
+            environment_id=payload.environment_id,
+            connector_id=payload.connector_id,
+        )
+
+    vpn_connection = VPNConnection(
+        id=new_vpn_connection_id(),
+        client_id=client_id,
+        **payload.model_dump(exclude={"provision_wireguard_peer"}),
+    )
+    session.add(vpn_connection)
+    await session.flush()
+
+    if connector is not None:
+        connector.vpn_connection_id = vpn_connection.id
+
+    if payload.provision_wireguard_peer:
+        if payload.vpn_type.lower() != "wireguard":
+            await session.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Automatic peer provisioning is currently supported for WireGuard only.",
+            )
+        try:
+            await provision_wireguard_peer(session, client=client, vpn_connection=vpn_connection)
+        except VPNServiceError as exc:
+            await session.rollback()
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+    await session.commit()
+    await session.refresh(vpn_connection)
+    return VPNConnectionRead.model_validate(vpn_connection)
+
+
+@router.get(
+    "/admin/vpn-connections/{vpn_connection_id}",
+    response_model=VPNConnectionRead,
+    status_code=status.HTTP_200_OK,
+)
+async def get_vpn_connection(
+    vpn_connection_id: UUID,
+    _: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+) -> VPNConnectionRead:
+    vpn_connection = await _get_vpn_connection(vpn_connection_id, session)
+    return VPNConnectionRead.model_validate(vpn_connection)
+
+
+@router.patch(
+    "/admin/vpn-connections/{vpn_connection_id}",
+    response_model=VPNConnectionRead,
+    status_code=status.HTTP_200_OK,
+)
+async def update_vpn_connection(
+    vpn_connection_id: UUID,
+    payload: VPNConnectionUpdate,
+    _: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+) -> VPNConnectionRead:
+    vpn_connection = await _get_vpn_connection(vpn_connection_id, session)
+    payload_data = payload.model_dump(exclude_unset=True)
+    connector_id_was_sent = "connector_id" in payload_data
+    previous_connector_id = vpn_connection.connector_id
+
+    connector: ClientConnector | None = None
+    if connector_id_was_sent and payload.connector_id is not None:
+        connector = await _get_connector_for_environment(
+            session,
+            environment_id=vpn_connection.environment_id,
+            connector_id=payload.connector_id,
+        )
+
+    _apply_present_fields(vpn_connection, payload)
+
+    if connector_id_was_sent:
+        if previous_connector_id and previous_connector_id != vpn_connection.connector_id:
+            previous_connector = await session.get(ClientConnector, previous_connector_id)
+            if previous_connector is not None and previous_connector.vpn_connection_id == vpn_connection.id:
+                previous_connector.vpn_connection_id = None
+        if connector is not None:
+            connector.vpn_connection_id = vpn_connection.id
+
+    await session.commit()
+    await session.refresh(vpn_connection)
+    return VPNConnectionRead.model_validate(vpn_connection)
+
+
+@router.post(
+    "/admin/vpn-connections/{vpn_connection_id}/revoke",
+    response_model=VPNRevokeResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def revoke_environment_vpn_connection(
+    vpn_connection_id: UUID,
+    _: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+) -> VPNRevokeResponse:
+    vpn_connection = await _get_vpn_connection(vpn_connection_id, session)
+    await revoke_vpn_connection(session, vpn_connection)
+
+    connectors = (
+        await session.execute(
+            select(ClientConnector).where(ClientConnector.vpn_connection_id == vpn_connection.id)
+        )
+    ).scalars().all()
+    for connector in connectors:
+        if connector.connection_mode == "API_VIA_VPN":
+            connector.status = "vpn_down"
+
+    await session.commit()
+    await session.refresh(vpn_connection)
+    return VPNRevokeResponse(
+        vpn_connection_id=vpn_connection.id,
+        status=vpn_connection.status,
+        revoked_at=vpn_connection.revoked_at or datetime.now(timezone.utc),
+        message="VPN connection revoked. Records were retained for audit/history.",
+    )
+
+
+@router.post(
+    "/admin/vpn-connections/{vpn_connection_id}/health-check",
+    response_model=VPNHealthCheckRead,
+    status_code=status.HTTP_200_OK,
+)
+async def run_vpn_health_check(
+    vpn_connection_id: UUID,
+    _: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+) -> VPNHealthCheckRead:
+    vpn_connection = await _get_vpn_connection(vpn_connection_id, session)
+    health = await record_vpn_health_check(session, vpn_connection)
+    await session.commit()
+    await session.refresh(health)
+    return VPNHealthCheckRead.model_validate(health)
+
+
+@router.get(
+    "/admin/vpn-connections/{vpn_connection_id}/health",
+    response_model=list[VPNHealthCheckRead],
+    status_code=status.HTTP_200_OK,
+)
+async def list_vpn_health_checks(
+    vpn_connection_id: UUID,
+    _: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+) -> list[VPNHealthCheckRead]:
+    await _get_vpn_connection(vpn_connection_id, session)
+    statement = (
+        select(VPNHealthCheck)
+        .where(VPNHealthCheck.vpn_connection_id == vpn_connection_id)
+        .order_by(VPNHealthCheck.checked_at.desc())
+    )
+    health_checks = (await session.execute(statement)).scalars().all()
+    return [VPNHealthCheckRead.model_validate(health) for health in health_checks]
+
+
+@router.post(
+    "/admin/vpn/{client_id}/provision",
     response_model=WireGuardProvisionResponse,
     status_code=status.HTTP_201_CREATED,
 )
@@ -191,7 +453,7 @@ async def provision_vpn_peer(
 
 
 @router.delete(
-    "/{client_id}/peer",
+    "/admin/vpn/{client_id}/peer",
     response_model=WireGuardRevokeResponse,
     status_code=status.HTTP_200_OK,
 )
@@ -232,7 +494,7 @@ async def revoke_vpn_peer(
 
 
 @router.get(
-    "/{client_id}/config",
+    "/admin/vpn/{client_id}/config",
     response_class=PlainTextResponse,
     status_code=status.HTTP_200_OK,
 )
@@ -295,7 +557,7 @@ async def download_vpn_config(
 
 
 @router.get(
-    "/{client_id}/status",
+    "/admin/vpn/{client_id}/status",
     response_model=WireGuardStatusResponse,
     status_code=status.HTTP_200_OK,
 )

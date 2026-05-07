@@ -19,15 +19,20 @@ from functools import lru_cache
 from pathlib import Path
 from uuid import UUID
 
-from sigma.backends.elasticsearch import LuceneBackend
-from sigma.collection import SigmaCollection
-from sigma.rule import SigmaLevel
-
 from backend.integrations.elasticsearch_client import (
     client_logs_index_name,
     get_elasticsearch_client,
 )
 from backend.models.enums import Severity
+
+try:
+    from sigma.backends.elasticsearch import LuceneBackend
+    from sigma.collection import SigmaCollection
+    from sigma.rule import SigmaLevel
+except Exception:  # pragma: no cover - exercised only when optional deps are absent
+    LuceneBackend = None  # type: ignore[assignment]
+    SigmaCollection = None  # type: ignore[assignment]
+    SigmaLevel = None  # type: ignore[assignment]
 
 logger = logging.getLogger(__name__)
 
@@ -35,13 +40,15 @@ logger = logging.getLogger(__name__)
 # When running locally the path resolves to <repo-root>/sigma_rules.
 _SIGMA_RULES_DIR: Path = Path(__file__).parent.parent.parent / "sigma_rules"
 
-_SIGMA_LEVEL_TO_SEVERITY: dict[SigmaLevel, Severity] = {
-    SigmaLevel.INFORMATIONAL: Severity.INFO,
-    SigmaLevel.LOW: Severity.LOW,
-    SigmaLevel.MEDIUM: Severity.MEDIUM,
-    SigmaLevel.HIGH: Severity.HIGH,
-    SigmaLevel.CRITICAL: Severity.CRITICAL,
-}
+_SIGMA_LEVEL_TO_SEVERITY: dict[object, Severity] = {}
+if SigmaLevel is not None:
+    _SIGMA_LEVEL_TO_SEVERITY = {
+        SigmaLevel.INFORMATIONAL: Severity.INFO,
+        SigmaLevel.LOW: Severity.LOW,
+        SigmaLevel.MEDIUM: Severity.MEDIUM,
+        SigmaLevel.HIGH: Severity.HIGH,
+        SigmaLevel.CRITICAL: Severity.CRITICAL,
+    }
 _TECHNIQUE_RE = re.compile(r"^attack\.(t\d{4}(?:\.\d{3})?)$", re.IGNORECASE)
 
 
@@ -58,6 +65,10 @@ def _load_compiled_rules() -> list[dict]:
             query:      str,          # Lucene query string
         }
     """
+    if SigmaCollection is None or LuceneBackend is None:
+        logger.warning("pySigma / Elasticsearch Sigma backend is not installed — no Sigma detection.")
+        return []
+
     rules_dir = _SIGMA_RULES_DIR
     if not rules_dir.exists():
         logger.error("sigma_rules directory not found at %s — no Sigma detection.", rules_dir)

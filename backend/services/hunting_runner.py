@@ -486,7 +486,3 @@ async def run_hunting_job(job_id: UUID) -> None:
             failed_job.error_message = str(exc)
             failed_job.finished_at = datetime.now(timezone.utc)
             await session.commit()
-
-
-async def run_mock_hunt(job_id: UUID) -> None:
-    await run_hunting_job(job_id)

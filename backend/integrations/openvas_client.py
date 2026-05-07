@@ -17,6 +17,9 @@ class OpenVASClientError(RuntimeError):
     pass
 
 
+_MISSING_CREDENTIALS_MESSAGE = "Connector credentials are missing or invalid"
+
+
 def _gmp_available() -> bool:
     try:
         from gvm.connections import TLSConnection  # noqa: F401
@@ -100,14 +103,11 @@ def pull_scan_results(
 
 def pull_scan_results_for_client(client_vault_path: str, openvas_url: str) -> list[dict[str, Any]]:
     """High-level helper: read creds from Vault then pull results."""
-    secret = read_secret(client_vault_path)
+    secret = read_secret(client_vault_path) or {}
     username = secret.get("openvas_username", "")
     password = secret.get("openvas_password", "")
     if not username or not password:
-        raise OpenVASClientError(
-            "OpenVAS credentials not found in Vault. "
-            "Set openvas_username and openvas_password via PATCH /admin/clients/{id}."
-        )
+        raise OpenVASClientError(_MISSING_CREDENTIALS_MESSAGE)
 
     # openvas_url format: "host:port" or just "host"
     parts = openvas_url.rsplit(":", 1)

@@ -2,7 +2,7 @@
 
 Usage:
     cd /path/to/platform
-    python -m backend.seed_demo
+    python dev/demo/seed_demo.py
 
 Creates:
   - admin user (admin / admin)
@@ -38,11 +38,11 @@ logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 logger = logging.getLogger(__name__)
 
 # Project root on sys.path
-_PROJECT_ROOT = Path(__file__).resolve().parent.parent
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
-DEMO_DATA_ROOT = _PROJECT_ROOT / "demo_data"
+DEMO_DATA_ROOT = _PROJECT_ROOT / "dev" / "demo" / "demo_data"
 
 
 async def seed():

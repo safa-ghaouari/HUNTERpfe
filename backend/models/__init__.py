@@ -14,6 +14,7 @@ from backend.models.base import Base
 # Shared enumerations (Python-side; map to PostgreSQL ENUMs in the migration)
 from backend.models.enums import (
     AlertStatus,
+    AlertVerdict,
     AssetCriticality,
     AssetType,
     IocType,
@@ -46,9 +47,25 @@ from backend.models.threat import Threat
 
 # ── Group 4: Client Environment ───────────────────────────────────────────
 from backend.models.asset import Asset
+from backend.models.connectors import (
+    ClientConnector,
+    ClientEnvironment,
+    ConnectorAuthProfile,
+    ConnectorEndpoint,
+    ConnectorFieldMapping,
+    ConnectorHealth,
+    ConnectorRun,
+    ConnectorTemplate,
+)
+from backend.models.normalized import NormalizedEvent, NormalizedObservable, Vulnerability
+from backend.models.vpn import VPNConnection, VPNHealthCheck, VPNPeer
 
 # ── Group 5: Correlation & Detection ──────────────────────────────────────
 from backend.models.alert import Alert
+from backend.models.alert_feedback import AlertFeedback
+from backend.models.enrichment import EnrichmentProvider, EnrichmentResult
+from backend.models.mitre import AlertMitreMapping, CorrelationMitreMapping, MitreTechnique
+from backend.models.sigma import SigmaExecution, SigmaMatch, SigmaRule
 
 # ── Group 6: Reporting ────────────────────────────────────────────────────
 from backend.models.report import Report
@@ -81,6 +98,7 @@ __all__ = [
     "Base",
     # Enums
     "AlertStatus",
+    "AlertVerdict",
     "AssetCriticality",
     "AssetType",
     "IocType",
@@ -99,18 +117,37 @@ __all__ = [
     "threat_iocs",
     # Models
     "Alert",
+    "AlertFeedback",
+    "AlertMitreMapping",
     "Asset",
     "AuditLog",
     "Client",
+    "ClientConnector",
+    "ClientEnvironment",
+    "ConnectorAuthProfile",
+    "ConnectorEndpoint",
+    "ConnectorFieldMapping",
+    "ConnectorHealth",
+    "ConnectorRun",
+    "ConnectorTemplate",
     "CorrelationFinding",
+    "CorrelationMitreMapping",
+    "EnrichmentProvider",
+    "EnrichmentResult",
     "HuntingJob",
     "HuntSchedule",
     "InternalTelemetryEvent",
     "IoC",
+    "MitreTechnique",
+    "NormalizedEvent",
+    "NormalizedObservable",
     "Notification",
     "OpenVASFinding",
     "RedirectionRecommendation",
     "Report",
+    "SigmaExecution",
+    "SigmaMatch",
+    "SigmaRule",
     "SecureworksAlert",
     "SecureworksConfig",
     "SecureworksEntity",
@@ -119,4 +156,8 @@ __all__ = [
     "Tag",
     "Threat",
     "User",
+    "Vulnerability",
+    "VPNConnection",
+    "VPNHealthCheck",
+    "VPNPeer",
 ]

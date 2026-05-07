@@ -16,6 +16,7 @@ from backend.integrations.vault_client import read_secret
 
 _TOKEN_URL = "https://api.secureworks.com/auth/api/v2/auth/token"
 _GRAPHQL_URL = "https://api.secureworks.com/graphql"
+_MISSING_CREDENTIALS_MESSAGE = "Connector credentials are missing or invalid"
 
 _ALERTS_QUERY = """
 query OpenAlerts($page: Int!, $perPage: Int!) {
@@ -131,14 +132,11 @@ class SecureworksClient:
 
 def pull_alerts_for_client(client_vault_path: str, secureworks_url: str | None = None) -> list[dict[str, Any]]:
     """High-level helper: read creds from Vault then pull Taegis XDR alerts."""
-    secret = read_secret(client_vault_path)
+    secret = read_secret(client_vault_path) or {}
     client_id = secret.get("secureworks_client_id", "")
     client_secret = secret.get("secureworks_client_secret", "")
     if not client_id or not client_secret:
-        raise SecureworksClientError(
-            "Secureworks credentials not found in Vault. "
-            "Set secureworks_client_id and secureworks_client_secret via PATCH /admin/clients/{id}."
-        )
+        raise SecureworksClientError(_MISSING_CREDENTIALS_MESSAGE)
     client = SecureworksClient(
         client_id=client_id,
         client_secret=client_secret,

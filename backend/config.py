@@ -82,9 +82,15 @@ class Settings(BaseSettings):
     abuse_ch_auth_key: str | None = Field(default=None, alias="ABUSE_CH_AUTH_KEY")
     circl_feed_url: str | None = Field(default=None, alias="CIRCL_FEED_URL")
 
+    # ── Connector engine defaults ────────────────────────────────────────
+    connector_mode: str = Field(default="production", alias="CONNECTOR_MODE")
+    connector_timeout_seconds: int = Field(default=30, alias="CONNECTOR_TIMEOUT_SECONDS")
+    connector_max_retries: int = Field(default=3, alias="CONNECTOR_MAX_RETRIES")
+    connector_default_page_size: int = Field(default=100, alias="CONNECTOR_DEFAULT_PAGE_SIZE")
+
     # ── Secureworks feature flags ────────────────────────────────────────
     secureworks_enabled: bool = Field(default=True, alias="SECUREWORKS_ENABLED")
-    secureworks_mode: str = Field(default="demo", alias="SECUREWORKS_MODE")
+    secureworks_mode: str = Field(default="production", alias="SECUREWORKS_MODE")
     secureworks_region: str = Field(default="US1", alias="SECUREWORKS_REGION")
     secureworks_api_base_url: str | None = Field(default=None, alias="SECUREWORKS_API_BASE_URL")
     secureworks_client_id: str | None = Field(default=None, alias="SECUREWORKS_CLIENT_ID")
@@ -94,14 +100,14 @@ class Settings(BaseSettings):
     secureworks_timeout: int = Field(default=30, alias="SECUREWORKS_TIMEOUT")
     secureworks_page_size: int = Field(default=100, alias="SECUREWORKS_PAGE_SIZE")
     secureworks_demo_data_path: str = Field(
-        default="./demo_data/secureworks", alias="SECUREWORKS_DEMO_DATA_PATH"
+        default="./dev/demo/demo_data/secureworks", alias="SECUREWORKS_DEMO_DATA_PATH"
     )
 
     # ── OpenVAS feature flags ────────────────────────────────────────────
     openvas_enabled: bool = Field(default=True, alias="OPENVAS_ENABLED")
-    openvas_mode: str = Field(default="demo", alias="OPENVAS_MODE")
+    openvas_mode: str = Field(default="production", alias="OPENVAS_MODE")
     openvas_demo_data_path: str = Field(
-        default="./demo_data/openvas", alias="OPENVAS_DEMO_DATA_PATH"
+        default="./dev/demo/demo_data/openvas", alias="OPENVAS_DEMO_DATA_PATH"
     )
 
     # ── Log pipeline feature flags ───────────────────────────────────────
@@ -129,12 +135,12 @@ class Settings(BaseSettings):
     redirection_require_approval: bool = Field(default=True, alias="REDIRECTION_REQUIRE_APPROVAL")
 
     # ── Demo user credentials ────────────────────────────────────────────
-    admin_demo_username: str = Field(default="admin", alias="ADMIN_DEMO_USERNAME")
-    admin_demo_password: str = Field(default="admin", alias="ADMIN_DEMO_PASSWORD")
-    soc_demo_username: str = Field(default="soc", alias="SOC_DEMO_USERNAME")
-    soc_demo_password: str = Field(default="soc", alias="SOC_DEMO_PASSWORD")
-    client_demo_username: str = Field(default="client", alias="CLIENT_DEMO_USERNAME")
-    client_demo_password: str = Field(default="client", alias="CLIENT_DEMO_PASSWORD")
+    admin_demo_username: str | None = Field(default=None, alias="ADMIN_DEMO_USERNAME")
+    admin_demo_password: str | None = Field(default=None, alias="ADMIN_DEMO_PASSWORD")
+    soc_demo_username: str | None = Field(default=None, alias="SOC_DEMO_USERNAME")
+    soc_demo_password: str | None = Field(default=None, alias="SOC_DEMO_PASSWORD")
+    client_demo_username: str | None = Field(default=None, alias="CLIENT_DEMO_USERNAME")
+    client_demo_password: str | None = Field(default=None, alias="CLIENT_DEMO_PASSWORD")
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -177,6 +183,10 @@ class Settings(BaseSettings):
     @property
     def allowed_origins_list(self) -> list[str]:
         return [origin.strip() for origin in self.allowed_origins.split(",") if origin.strip()]
+
+    @property
+    def connector_demo_enabled(self) -> bool:
+        return self.connector_mode.strip().lower() in {"demo", "development", "dev", "test", "testing"}
 
     def resolved_secureworks_base_url(self, region: str | None = None) -> str:
         r = (region or self.secureworks_region).upper()

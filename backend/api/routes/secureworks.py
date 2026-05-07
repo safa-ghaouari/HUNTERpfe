@@ -14,6 +14,7 @@ from __future__ import annotations
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,6 +23,8 @@ from backend.auth.jwt import get_current_user
 from backend.auth.rbac import require_admin_soc
 from backend.config import settings
 from backend.db.database import get_session
+from backend.integrations.vault_client import read_secret, write_secret
+from backend.models.client import Client
 from backend.models.secureworks import (
     SecureworksAlert,
     SecureworksConfig,
@@ -29,13 +32,19 @@ from backend.models.secureworks import (
 )
 from backend.models.user import User
 from backend.services.audit.service import log_action
+from backend.services.secureworks.exceptions import SecureworksDemoModeError
 
 router = APIRouter(prefix="/admin/secureworks", tags=["secureworks"])
+
+_DEMO_MODE_DISABLED_DETAIL = (
+    "Secureworks demo mode is disabled in production. "
+    "Configure real credentials or enable demo only in dev/test mode."
+)
 
 
 class SecureworksConfigIn(BaseModel):
     enabled: bool = True
-    mode: str = "demo"
+    mode: str = "production"
     region: str = "US1"
     api_base_url: str | None = None
     secureworks_client_id: str | None = None
@@ -98,11 +107,20 @@ async def upsert_secureworks_config(
     config.timeout = body.timeout
     config.tenant_id = body.tenant_id
 
-    # Store credentials without logging them
-    if body.secureworks_client_id:
-        config.secureworks_client_id = body.secureworks_client_id
-    if body.secureworks_client_secret:
-        config.secureworks_client_secret = body.secureworks_client_secret
+    # Store new credentials in Vault via the existing client secret path.
+    if body.secureworks_client_id or body.secureworks_client_secret:
+        client = await session.get(Client, client_id)
+        if client is None:
+            raise HTTPException(status_code=404, detail="Client not found")
+        try:
+            existing_secret = read_secret(client.api_key_vault_path) or {}
+        except Exception:
+            existing_secret = {}
+        if body.secureworks_client_id:
+            existing_secret["secureworks_client_id"] = body.secureworks_client_id
+        if body.secureworks_client_secret:
+            existing_secret["secureworks_client_secret"] = body.secureworks_client_secret
+        write_secret(client.api_key_vault_path, existing_secret)
 
     await session.flush()
 
@@ -130,20 +148,50 @@ async def test_secureworks_connection(
     config = (await session.execute(stmt)).scalar_one_or_none()
 
     if not config:
-        # Use global defaults
+        if not settings.secureworks_client_id or not settings.secureworks_client_secret:
+            return JSONResponse(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                content={
+                    "status": "error",
+                    "message": "Connector credentials are missing or invalid",
+                },
+            )
         from backend.services.secureworks.client import SecureworksClient
         sw_client = SecureworksClient(
-            client_id=settings.secureworks_client_id or "demo",
-            client_secret=settings.secureworks_client_secret or "demo",
+            client_id=settings.secureworks_client_id,
+            client_secret=settings.secureworks_client_secret,
             region=settings.secureworks_region,
             mode=settings.secureworks_mode,
             demo_data_path=settings.secureworks_demo_data_path,
+            allow_demo=settings.connector_demo_enabled,
         )
     else:
         from backend.services.secureworks.client import build_client_from_config
-        sw_client = build_client_from_config(config, settings.secureworks_demo_data_path)
+        client = await session.get(Client, client_id)
+        credentials = {}
+        if client is not None:
+            try:
+                credentials = read_secret(client.api_key_vault_path) or {}
+            except Exception:
+                credentials = {}
+        sw_client = build_client_from_config(
+            config,
+            settings.secureworks_demo_data_path,
+            credentials=credentials,
+            allow_demo=settings.connector_demo_enabled,
+        )
 
-    result = sw_client.test_connection()
+    try:
+        result = sw_client.test_connection()
+    except SecureworksDemoModeError as exc:
+        if config:
+            config.status = "error"
+            config.last_error = _DEMO_MODE_DISABLED_DETAIL
+            await session.commit()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=_DEMO_MODE_DISABLED_DETAIL,
+        ) from exc
 
     # Update config status
     if config:
@@ -153,7 +201,7 @@ async def test_secureworks_connection(
             config.last_success_at = datetime.now(timezone.utc)
             config.last_error = None
         else:
-            config.last_error = result.get("error")
+            config.last_error = result.get("message") or result.get("error")
         await session.commit()
 
     return result
