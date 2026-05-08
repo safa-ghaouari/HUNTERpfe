@@ -11,11 +11,12 @@ import asyncio
 import base64
 import logging
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
 
 import requests
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.config import settings
@@ -24,6 +25,7 @@ from backend.models.alert import Alert
 from backend.models.client import Client
 from backend.models.correlation import CorrelationFinding
 from backend.models.enrichment import EnrichmentProvider, EnrichmentResult
+from backend.services.deduplication import enrichment_fingerprint, normalize_observable_value
 from backend.services.mitre_mapping import sanitize_evidence
 
 logger = logging.getLogger(__name__)
@@ -68,7 +70,7 @@ def normalize_observable_type(observable_type: str) -> str:
 
 def validate_observable(observable_type: str, observable_value: str) -> tuple[str, str]:
     normalized_type = normalize_observable_type(observable_type)
-    value = str(observable_value or "").strip()
+    value = normalize_observable_value(normalized_type, observable_value)
     if normalized_type not in SUPPORTED_OBSERVABLE_TYPES:
         raise EnrichmentServiceError(f"Unsupported observable type: {observable_type}", status_code=400)
     if not value:
@@ -126,6 +128,7 @@ async def run_enrichment(
     client_id: UUID | None = None,
     alert_id: UUID | None = None,
     correlation_finding_id: UUID | None = None,
+    force_refresh: bool = False,
 ) -> list[EnrichmentResult]:
     observable_type, observable_value = validate_observable(observable_type, observable_value)
     await ensure_default_enrichment_providers(session)
@@ -133,6 +136,11 @@ async def run_enrichment(
     results: list[EnrichmentResult] = []
 
     if not selected:
+        fingerprint = enrichment_fingerprint(provider="none", observable_type=observable_type, observable_value=observable_value)
+        if not force_refresh:
+            existing = await _fresh_enrichment_by_fingerprint(session, fingerprint, client_id=client_id)
+            if existing is not None:
+                return [existing]
         result = EnrichmentResult(
             client_id=client_id,
             alert_id=alert_id,
@@ -145,12 +153,29 @@ async def run_enrichment(
             result={"message": "No enrichment providers are configured."},
             raw_response=None,
             error_message="No enrichment providers are configured.",
+            fingerprint=fingerprint,
         )
         session.add(result)
         await session.flush()
         return [result]
 
     for provider in selected:
+        fingerprint = enrichment_fingerprint(
+            provider=provider.name,
+            observable_type=observable_type,
+            observable_value=observable_value,
+        )
+        if not force_refresh:
+            existing = await _fresh_enrichment_by_fingerprint(session, fingerprint, client_id=client_id)
+            if existing is not None:
+                if alert_id and existing.alert_id is None:
+                    existing.alert_id = alert_id
+                if correlation_finding_id and existing.correlation_finding_id is None:
+                    existing.correlation_finding_id = correlation_finding_id
+                if client_id and existing.client_id is None:
+                    existing.client_id = client_id
+                results.append(existing)
+                continue
         result_payload = await _run_provider(provider, observable_type, observable_value)
         result = EnrichmentResult(
             client_id=client_id,
@@ -168,12 +193,40 @@ async def run_enrichment(
             result=sanitize_evidence(result_payload.get("result")),
             raw_response=sanitize_evidence(result_payload.get("raw_response")),
             error_message=result_payload.get("error_message"),
+            fingerprint=fingerprint,
         )
         session.add(result)
         results.append(result)
 
     await session.flush()
     return results
+
+
+async def _fresh_enrichment_by_fingerprint(
+    session: AsyncSession,
+    fingerprint: str,
+    *,
+    client_id: UUID | None,
+) -> EnrichmentResult | None:
+    today = datetime.now(timezone.utc).date()
+    statement = (
+        select(EnrichmentResult)
+        .where(EnrichmentResult.fingerprint == fingerprint)
+        .order_by(EnrichmentResult.created_at.desc())
+    )
+    if client_id is not None:
+        statement = statement.where(or_(EnrichmentResult.client_id == client_id, EnrichmentResult.client_id.is_(None)))
+    else:
+        statement = statement.where(EnrichmentResult.client_id.is_(None))
+    result = (await session.execute(statement)).scalars().first()
+    if result is None:
+        return None
+    created_at = result.created_at
+    if created_at is not None:
+        created_date = created_at.astimezone(timezone.utc).date() if created_at.tzinfo else created_at.date()
+        if created_date == today:
+            return result
+    return None
 
 
 async def get_alert_observable(alert: Alert) -> tuple[str, str] | None:

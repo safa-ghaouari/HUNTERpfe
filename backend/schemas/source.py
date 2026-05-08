@@ -1,9 +1,10 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from backend.models.enums import SourceType
+from backend.services.secrets import sanitize_error_message
 
 
 class SourceCreateRequest(BaseModel):
@@ -42,3 +43,8 @@ class SourceResponse(BaseModel):
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+    @field_validator("last_error_message", mode="before")
+    @classmethod
+    def sanitize_last_error(cls, value: str | None) -> str | None:
+        return sanitize_error_message(value) if value else None

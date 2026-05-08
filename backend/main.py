@@ -13,6 +13,7 @@ from backend.api.routes.correlation import router as correlation_router
 from backend.api.routes.correlation import legacy_router as correlation_legacy_router
 from backend.api.routes.dashboards import router as dashboards_router
 from backend.api.routes.enrichment import router as enrichment_router
+from backend.api.routes.health import router as health_router
 from backend.api.routes.iocs import router as iocs_router
 from backend.api.routes.ingestion import router as ingestion_router
 from backend.api.routes.mitre import router as mitre_router
@@ -30,6 +31,7 @@ from backend.api.routes.vpn import router as vpn_router
 from backend.api.routes.attack_navigator import router as attack_navigator_router
 from backend.api.routes.client_assets import router as client_assets_router
 from backend.api.routes.reports import router as reports_router
+from backend.api.routes.retention import router as retention_router
 from backend.api.routes.secureworks import router as secureworks_router
 from backend.api.routes.sigma import router as sigma_router
 from backend.api.routes.source_health import router as source_health_router
@@ -219,6 +221,7 @@ app.add_middleware(
 
 # ── Existing routes ────────────────────────────────────────────────────────
 app.include_router(auth_router)
+app.include_router(health_router)
 app.include_router(clients_router)
 app.include_router(client_logs_router)
 app.include_router(sources_router)
@@ -250,5 +253,6 @@ app.include_router(redirection_router)
 app.include_router(vpn_router)
 app.include_router(attack_navigator_router)
 app.include_router(client_assets_router)
+app.include_router(retention_router)
 
 Instrumentator().instrument(app).expose(app, include_in_schema=False, endpoint="/metrics")

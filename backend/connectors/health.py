@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.models.connectors import ClientConnector, ConnectorHealth
+from backend.services.secrets import sanitize_error_message
 
 
 async def update_connector_health(
@@ -41,9 +42,10 @@ async def update_connector_health(
         health.last_error = None
         health.consecutive_failures = 0
     else:
-        connector.last_error = error
+        safe_error = sanitize_error_message(error or "") if error else None
+        connector.last_error = safe_error
         health.last_failure_at = now
-        health.last_error = error
+        health.last_error = safe_error
         health.consecutive_failures = (health.consecutive_failures or 0) + 1
     return health
 
@@ -55,7 +57,7 @@ def health_payload(health: ConnectorHealth | None) -> dict[str, Any]:
         "status": health.status,
         "last_success_at": health.last_success_at.isoformat() if health.last_success_at else None,
         "last_failure_at": health.last_failure_at.isoformat() if health.last_failure_at else None,
-        "last_error": health.last_error,
+        "last_error": sanitize_error_message(health.last_error or "") if health.last_error else None,
         "consecutive_failures": health.consecutive_failures,
         "average_latency_ms": health.average_latency_ms,
         "checked_at": health.checked_at.isoformat() if health.checked_at else None,

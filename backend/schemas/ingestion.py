@@ -46,5 +46,8 @@ class UniversalIngestResponse(BaseModel):
     status: str
     records_received: int
     records_normalized: int
+    records_created: int = 0
+    records_updated: int = 0
+    records_skipped: int = 0
     records_failed: int
     errors: list[dict[str, Any]] = Field(default_factory=list)

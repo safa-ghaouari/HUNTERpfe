@@ -12,6 +12,7 @@ import requests
 from backend.connectors.base import BaseConnector
 from backend.connectors.errors import ConnectorConnectionError, ConnectorRateLimitError
 from backend.connectors.mapping import extract_value
+from backend.services.secrets import sanitize_error_message
 
 
 class GenericRestConnector(BaseConnector):
@@ -25,7 +26,7 @@ class GenericRestConnector(BaseConnector):
             auth = self.auth.build()
             response = requests.get(target, headers=auth.headers, auth=auth.auth, timeout=self.timeout)
         except Exception as exc:
-            return {"status": "error", "message": str(exc)}
+            return {"status": "error", "message": sanitize_error_message(exc)}
         if response.status_code in {401, 403}:
             return {"status": "error", "message": "Connector credentials are missing or invalid"}
         if response.status_code == 429:
@@ -141,7 +142,8 @@ class GenericRestConnector(BaseConnector):
                 if attempt < self.max_retries:
                     time.sleep(min(2 ** attempt, 30))
                     continue
-        raise ConnectorConnectionError(str(last_error) if last_error else "Connector request failed")
+        safe_error = sanitize_error_message(last_error) if last_error else "Connector request failed"
+        raise ConnectorConnectionError(safe_error)
 
     def _extract_items(self, payload: dict[str, Any], response_data_path: str | None) -> list[dict[str, Any]]:
         extracted = extract_value(payload, response_data_path or "$", payload)

@@ -156,6 +156,8 @@ async def list_admin_correlations(
 
     stmt = stmt.order_by(CorrelationFinding.risk_score.desc()).limit(limit).offset(offset)
     findings = list((await session.execute(stmt)).scalars().all())
+    if current_user.role == UserRole.CLIENT:
+        return [_client_finding_view(f) for f in findings]
     return [_finding_to_dict(f) for f in findings]
 
 
@@ -288,7 +290,9 @@ async def get_correlation_finding_legacy(
     if not finding:
         raise HTTPException(status_code=404, detail="Finding not found")
 
-    if current_user.role == UserRole.CLIENT and finding.client_id != current_user.client_id:
-        raise HTTPException(status_code=403, detail="Access denied")
+    if current_user.role == UserRole.CLIENT:
+        if finding.client_id != current_user.client_id:
+            raise HTTPException(status_code=404, detail="Finding not found")
+        return _client_finding_view(finding)
 
     return _finding_to_dict(finding)

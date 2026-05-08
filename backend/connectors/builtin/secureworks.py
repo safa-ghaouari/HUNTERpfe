@@ -11,6 +11,7 @@ from backend.integrations.vault_client import read_secret
 from backend.services.secureworks.client import SecureworksClient
 from backend.services.secureworks.exceptions import SecureworksError
 from backend.services.secureworks.mapper import map_alert, map_entity, map_investigation
+from backend.services.secrets import sanitize_error_message
 
 _MISSING_CREDENTIALS_MESSAGE = "Connector credentials are missing or invalid"
 
@@ -45,7 +46,7 @@ class SecureworksConnector(BaseConnector):
             if data_type in {"assets", "devices", "entities"}:
                 return [self._entity_to_asset(raw) for raw in client.get_entities(start_time, end_time)]
         except SecureworksError as exc:
-            raise ConnectorConnectionError(str(exc)) from exc
+            raise ConnectorConnectionError(sanitize_error_message(exc)) from exc
         return []
 
     def search_observable(self, value: str) -> dict[str, Any] | None:

@@ -134,6 +134,20 @@ class Settings(BaseSettings):
     redirection_mode: str = Field(default="recommendation_only", alias="REDIRECTION_MODE")
     redirection_require_approval: bool = Field(default=True, alias="REDIRECTION_REQUIRE_APPROVAL")
 
+    # ── Data retention policy ───────────────────────────────────────────
+    retention_enabled: bool = Field(default=False, alias="RETENTION_ENABLED")
+    raw_log_retention_days: int = Field(default=90, alias="RAW_LOG_RETENTION_DAYS")
+    normalized_event_retention_days: int = Field(default=90, alias="NORMALIZED_EVENT_RETENTION_DAYS")
+    connector_run_retention_days: int = Field(default=90, alias="CONNECTOR_RUN_RETENTION_DAYS")
+    connector_health_retention_days: int = Field(default=90, alias="CONNECTOR_HEALTH_RETENTION_DAYS")
+    audit_log_retention_days: int = Field(default=365, alias="AUDIT_LOG_RETENTION_DAYS")
+    report_retention_days: int = Field(default=1095, alias="REPORT_RETENTION_DAYS")
+    enrichment_retention_days: int = Field(default=180, alias="ENRICHMENT_RETENTION_DAYS")
+    sigma_execution_retention_days: int = Field(default=180, alias="SIGMA_EXECUTION_RETENTION_DAYS")
+    health_check_retention_days: int = Field(default=90, alias="HEALTH_CHECK_RETENTION_DAYS")
+    vpn_health_retention_days: int = Field(default=90, alias="VPN_HEALTH_RETENTION_DAYS")
+    report_file_auto_delete_enabled: bool = Field(default=False, alias="REPORT_FILE_AUTO_DELETE_ENABLED")
+
     # ── Demo user credentials ────────────────────────────────────────────
     admin_demo_username: str | None = Field(default=None, alias="ADMIN_DEMO_USERNAME")
     admin_demo_password: str | None = Field(default=None, alias="ADMIN_DEMO_PASSWORD")

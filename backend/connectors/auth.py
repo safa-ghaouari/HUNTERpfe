@@ -10,26 +10,7 @@ import requests
 
 from backend.connectors.errors import ConnectorAuthError, ConnectorSecretError
 from backend.integrations.vault_client import read_secret
-
-_SECRET_KEYS = ("api_key", "token", "bearer_token", "access_token", "password", "client_secret")
-
-
-def mask_secret(value: str | None) -> str | None:
-    if not value:
-        return value
-    if len(value) <= 8:
-        return "********"
-    return f"{value[:4]}********{value[-4:]}"
-
-
-def mask_mapping(data: dict[str, Any]) -> dict[str, Any]:
-    masked = {}
-    for key, value in data.items():
-        if any(secret_key in key.lower() for secret_key in _SECRET_KEYS):
-            masked[key] = mask_secret(str(value)) if value is not None else None
-        else:
-            masked[key] = value
-    return masked
+from backend.services.secrets import mask_mapping, mask_secret
 
 
 @dataclass

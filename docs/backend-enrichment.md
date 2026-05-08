@@ -85,6 +85,8 @@ Provider API keys are handled as follows:
 3. If an API key is sent to provider create/update routes, it is written to
    Vault only. It is never returned by the API and never stored in PostgreSQL.
 4. Provider responses are sanitized before storage and again before API output.
+5. If Vault is unavailable during a provider key write, the route returns a
+   clean error and does not store the key in PostgreSQL.
 
 Legacy environment fallbacks currently supported:
 
@@ -158,6 +160,21 @@ or the first linked IoC. Enrichment results link back to the alert through
 existing risk scoring shape used by `services/risk_scoring.py`. VirusTotal and
 AbuseIPDB results contribute to the existing enrichment score while preserving
 deterministic scoring.
+
+## Deduplication
+
+Enrichment results use provider + observable + date-bucket fingerprints. A
+fresh same-day result is reused unless `force_refresh=true` is supplied in the
+run request. This prevents unnecessary duplicate provider calls while still
+allowing analysts to refresh stale context intentionally. See
+`docs/backend-deduplication.md`.
+
+## Report Integration
+
+Phase 14 reports include enrichment summaries for linked alerts, linked
+correlation findings, and direct client-scoped enrichment results. Client
+report responses include provider, observable, status, malicious flag, score,
+confidence, and summary only. Raw provider responses are excluded.
 
 ## Known Limitations
 

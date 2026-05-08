@@ -21,6 +21,7 @@ from backend.models.enums import (
 )
 from backend.models.ioc import IoC
 from backend.models.threat import Threat
+from backend.services.deduplication import alert_fingerprint
 
 _SEVERITY_RANK = {
     Severity.INFO: 1,
@@ -234,6 +235,24 @@ async def correlate_iocs_for_client(
         if enrichment_lines:
             description = f"{description}\nEnrichment:\n" + "\n".join(enrichment_lines)
 
+        fingerprint = alert_fingerprint(
+            client_id=client_id,
+            matched_value=primary_ioc.value_normalized,
+            severity=severity.value,
+            bucket=datetime.now(timezone.utc).date().isoformat(),
+        )
+        existing_alert = (
+            await session.execute(
+                select(Alert).where(
+                    Alert.client_id == client_id,
+                    Alert.fingerprint == fingerprint,
+                    Alert.status != AlertStatus.FALSE_POSITIVE,
+                )
+            )
+        ).scalar_one_or_none()
+        if existing_alert is not None:
+            continue
+
         alert = Alert(
             client_id=client_id,
             hunting_job_id=hunting_job_id,
@@ -245,6 +264,7 @@ async def correlate_iocs_for_client(
             description=description,
             raw_log_ref=f"{hit.get('_index')}:{hit.get('_id')}",
             mitre_technique_id=primary_technique,
+            fingerprint=fingerprint,
         )
         alert.iocs = matched_iocs
         session.add(alert)

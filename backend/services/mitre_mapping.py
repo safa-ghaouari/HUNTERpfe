@@ -18,20 +18,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.models.alert import Alert
 from backend.models.correlation import CorrelationFinding
 from backend.models.mitre import AlertMitreMapping, CorrelationMitreMapping, MitreTechnique
+from backend.services.secrets import sanitize_secret_data
 
-SENSITIVE_EVIDENCE_KEYS = {
-    "api_key",
-    "authorization",
-    "bearer",
-    "client_secret",
-    "password",
-    "preshared_key",
-    "private_key",
-    "secret",
-    "secret_values",
-    "token",
-    "vault_path",
-}
 _TECHNIQUE_ID_RE = re.compile(r"\bT\d{4}(?:\.\d{3})?\b", re.IGNORECASE)
 
 
@@ -144,25 +132,8 @@ async def ensure_default_mitre_techniques(session: AsyncSession) -> int:
 
 
 def sanitize_evidence(value: Any) -> Any:
-    """Return evidence with secret-looking keys removed.
-
-    This is intentionally key-based because evidence may contain nested raw
-    events from several integrations. Values are not logged or inspected for
-    secrets; sensitive keys are replaced with a redaction marker.
-    """
-    if isinstance(value, dict):
-        sanitized: dict[str, Any] = {}
-        for key, item in value.items():
-            key_text = str(key)
-            key_lower = key_text.lower()
-            if any(marker in key_lower for marker in SENSITIVE_EVIDENCE_KEYS):
-                sanitized[key_text] = "[redacted]"
-            else:
-                sanitized[key_text] = sanitize_evidence(item)
-        return sanitized
-    if isinstance(value, list):
-        return [sanitize_evidence(item) for item in value[:50]]
-    return value
+    """Backward-compatible alias for the platform secret sanitizer."""
+    return sanitize_secret_data(value)
 
 
 def suggest_mitre_for_alert(alert: Alert) -> list[MitreSuggestion]:

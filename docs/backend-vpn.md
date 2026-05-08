@@ -30,9 +30,16 @@ The environment-aware VPN routes are:
 - `POST /admin/vpn-connections/{vpn_connection_id}/health-check`
 - `GET /admin/vpn-connections/{vpn_connection_id}/health`
 
+All VPN routes are admin-only. Client users cannot list VPN metadata, download
+VPN configs, revoke peers, or read Vault paths through client APIs.
+
 Private keys, preshared keys, certificates, and sensitive client configuration
 must be stored in Vault. PostgreSQL stores only metadata and `vault_path`.
 Environment-aware VPN APIs do not return private keys or preshared keys.
+Vault read/write failures return explicit API errors and do not fall back to
+PostgreSQL secret storage.
+VPN connection create/update, WireGuard peer generation, revoke, and health
+check actions create sanitized audit records.
 
 Health checks do not fake success. If no endpoint or peer IP is available, the
 check is stored as `unavailable`. If a target is configured, HUNTER performs a

@@ -18,6 +18,7 @@ from backend.schemas.log_ingestion import (
 )
 from backend.services.client_log_collection import collect_client_logs
 from backend.services.log_ingestion import ingest_client_logs, list_recent_client_logs
+from backend.services.secrets import sanitize_error_message
 
 router = APIRouter(prefix="/admin/clients/{client_id}/logs", tags=["client-logs"])
 
@@ -77,7 +78,7 @@ async def collect_logs_for_client(
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(exc),
+            detail=sanitize_error_message(exc),
         ) from exc
     except Exception as exc:
         raise HTTPException(

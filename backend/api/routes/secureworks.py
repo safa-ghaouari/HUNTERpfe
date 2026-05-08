@@ -33,6 +33,7 @@ from backend.models.secureworks import (
 from backend.models.user import User
 from backend.services.audit.service import log_action
 from backend.services.secureworks.exceptions import SecureworksDemoModeError
+from backend.services.secrets import sanitize_error_message
 
 router = APIRouter(prefix="/admin/secureworks", tags=["secureworks"])
 
@@ -114,13 +115,22 @@ async def upsert_secureworks_config(
             raise HTTPException(status_code=404, detail="Client not found")
         try:
             existing_secret = read_secret(client.api_key_vault_path) or {}
-        except Exception:
-            existing_secret = {}
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Failed to load existing client credentials from Vault.",
+            ) from exc
         if body.secureworks_client_id:
             existing_secret["secureworks_client_id"] = body.secureworks_client_id
         if body.secureworks_client_secret:
             existing_secret["secureworks_client_secret"] = body.secureworks_client_secret
-        write_secret(client.api_key_vault_path, existing_secret)
+        try:
+            write_secret(client.api_key_vault_path, existing_secret)
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Failed to write Secureworks credentials to Vault.",
+            ) from exc
 
     await session.flush()
 
@@ -201,7 +211,7 @@ async def test_secureworks_connection(
             config.last_success_at = datetime.now(timezone.utc)
             config.last_error = None
         else:
-            config.last_error = result.get("message") or result.get("error")
+            config.last_error = sanitize_error_message(result.get("message") or result.get("error") or "")
         await session.commit()
 
     return result
@@ -249,7 +259,7 @@ async def get_secureworks_health(
         "region": config.region,
         "enabled": config.enabled,
         "last_success_at": config.last_success_at.isoformat() if config.last_success_at else None,
-        "last_error": config.last_error,
+        "last_error": sanitize_error_message(config.last_error or "") if config.last_error else None,
     }
 
 
@@ -302,7 +312,7 @@ def _config_to_out(config: SecureworksConfig) -> dict:
         "timeout": config.timeout,
         "status": config.status,
         "last_success_at": config.last_success_at.isoformat() if config.last_success_at else None,
-        "last_error": config.last_error,
+        "last_error": sanitize_error_message(config.last_error or "") if config.last_error else None,
     }
 
 

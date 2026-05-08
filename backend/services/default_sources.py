@@ -2,11 +2,14 @@ from __future__ import annotations
 
 import os
 import uuid
+import logging
 from dataclasses import dataclass
 
 from backend.integrations.vault_client import write_secret
 from backend.models.enums import SourceType
 from backend.models.source import Source
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -92,7 +95,16 @@ def build_source_from_default(definition: DefaultSource) -> Source:
         api_key_value = os.environ.get(definition.api_key_env, "").strip()
         if api_key_value:
             api_key_vault_path = f"secret/sources/{source_id}"
-            write_secret(api_key_vault_path, {"api_key": api_key_value})
+            try:
+                write_secret(api_key_vault_path, {"api_key": api_key_value})
+            except Exception:
+                logger.warning(
+                    "Default source %s has an API key env var but Vault write failed; "
+                    "creating it inactive without storing the key.",
+                    definition.name,
+                )
+                api_key_vault_path = None
+                is_active = False
         elif definition.requires_api_key:
             is_active = False
 

@@ -107,3 +107,5 @@ evidence unless it has gone through a review/publish workflow.
 - Sigma-driven mappings use extracted Sigma tags such as `attack.t1071.001`
   when Sigma matches become correlation evidence. Real Sigma detections still
   require an available Sigma execution backend.
+- Phase 14 reports include MITRE technique IDs, names, tactics, confidence,
+  source, and sanitized evidence summaries after SOC publication.

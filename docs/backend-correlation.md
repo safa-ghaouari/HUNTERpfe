@@ -262,6 +262,24 @@ See `docs/backend-sigma.md`.
 
 ---
 
+## Report Integration
+
+Phase 14 reports include correlation findings as structured client-scoped
+sections with matched values, risk scores, severity, frequency, evidence
+summaries, and recommendations. Reports are only visible to clients after SOC
+review and publication.
+
+## Deduplication
+
+Correlation findings use deterministic fingerprints and legacy compatibility
+lookups. Re-running correlation updates an existing finding's frequency,
+timestamps, evidence, risk score, severity, and recommendation instead of
+creating duplicate findings. Alerts created from findings now also receive an
+application-level fingerprint and existing triage state is preserved. See
+`docs/backend-deduplication.md`.
+
+---
+
 ## Known Limitations
 
 1. **No Elasticsearch path in new engine.** The old `services/correlation.py` used Elasticsearch

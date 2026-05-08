@@ -187,6 +187,29 @@ do not expose raw provider responses or SOC-internal enrichment evidence.
 
 ---
 
+## Report Integration
+
+Phase 14 report sections include alert status, verdict, confidence, and
+recommended action. SOC-internal analyst notes remain admin-only and are not
+included in client report responses.
+
+---
+
+## Client Visibility
+
+Client alert responses exclude `analyst_note`, `false_positive_reason`, and
+internal feedback records. Client evidence summaries are sanitized for
+secret-looking keys before serialization.
+
+Triage updates, notes, escalations, closures, and feedback submissions create
+sanitized audit records.
+
+Correlation-created alerts now use application-level fingerprints for
+deduplication. Re-running correlation does not reset analyst triage fields on
+existing alerts. See `docs/backend-deduplication.md`.
+
+---
+
 ## Migration
 
 Migration `20260507_0013_alert_triage` handles:

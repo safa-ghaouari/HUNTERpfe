@@ -4,7 +4,9 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from backend.services.secrets import sanitize_secret_data
 
 
 class EnrichmentProviderCreate(BaseModel):
@@ -55,12 +57,14 @@ class EnrichmentRunRequest(BaseModel):
     observable_value: str = Field(min_length=1)
     providers: list[str] | None = None
     client_id: UUID | None = None
+    force_refresh: bool = False
 
 
 class LinkedEnrichmentRunRequest(BaseModel):
     observable_type: str | None = Field(default=None, max_length=32)
     observable_value: str | None = None
     providers: list[str] | None = None
+    force_refresh: bool = False
 
     @model_validator(mode="after")
     def both_observable_fields_or_neither(self) -> "LinkedEnrichmentRunRequest":
@@ -86,9 +90,15 @@ class EnrichmentResultRead(BaseModel):
     result: dict[str, Any] | None
     raw_response: dict[str, Any] | None
     error_message: str | None
+    fingerprint: str | None = None
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+    @field_validator("result", "raw_response", mode="before")
+    @classmethod
+    def sanitize_provider_payloads(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        return sanitize_secret_data(value)
 
 
 class EnrichmentRunResult(BaseModel):

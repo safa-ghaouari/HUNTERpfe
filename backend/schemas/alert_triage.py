@@ -5,9 +5,10 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from backend.models.enums import AlertStatus, AlertVerdict, Severity
+from backend.services.secrets import sanitize_secret_data
 
 
 # ---------------------------------------------------------------------------
@@ -35,6 +36,11 @@ class AlertClientRead(BaseModel):
     updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+    @field_validator("evidence_summary", mode="before")
+    @classmethod
+    def sanitize_client_evidence(cls, value: dict | None) -> dict | None:
+        return sanitize_secret_data(value)
 
 
 class AlertAdminRead(BaseModel):
@@ -70,6 +76,11 @@ class AlertAdminRead(BaseModel):
     updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+    @field_validator("evidence_summary", mode="before")
+    @classmethod
+    def sanitize_admin_evidence(cls, value: dict | None) -> dict | None:
+        return sanitize_secret_data(value)
 
 
 # ---------------------------------------------------------------------------

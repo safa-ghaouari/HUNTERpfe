@@ -45,6 +45,7 @@ from backend.models.secureworks import (
     SecureworksInvestigation,
 )
 from backend.services.cisa_kev import get_cisa_kev_set
+from backend.services.deduplication import alert_fingerprint
 
 from .dedup import (
     compute_fingerprint,
@@ -436,6 +437,19 @@ async def _create_alerts_for_high_findings(
 
 async def _alert_exists_for_finding(session: AsyncSession, finding: CorrelationFinding) -> bool:
     """Return True if a non-false-positive alert already exists for this finding."""
+    fingerprint = alert_fingerprint(
+        client_id=finding.client_id,
+        correlation_finding_id=finding.id,
+        matched_value=finding.matched_value,
+        severity=finding.severity,
+    )
+    fingerprint_stmt = select(Alert).where(
+        Alert.client_id == finding.client_id,
+        Alert.fingerprint == fingerprint,
+        Alert.status != AlertStatus.FALSE_POSITIVE,
+    )
+    if (await session.execute(fingerprint_stmt)).scalar_one_or_none() is not None:
+        return True
     if not finding.ioc_id:
         return False
 
@@ -479,6 +493,12 @@ async def _create_minimal_alert(
         mitre_technique_id=None,
         recommended_action=finding.recommendation,
         evidence_summary=finding.evidence,
+        fingerprint=alert_fingerprint(
+            client_id=finding.client_id,
+            correlation_finding_id=finding.id,
+            matched_value=finding.matched_value,
+            severity=finding.severity,
+        ),
     )
     if ioc:
         alert.iocs = [ioc]

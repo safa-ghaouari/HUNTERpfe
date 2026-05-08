@@ -21,6 +21,7 @@ from backend.models.connectors import (
     ConnectorRun,
 )
 from backend.services.normalized_ingestion import store_connector_records
+from backend.services.secrets import sanitize_error_message
 
 
 class ConnectorRunner:
@@ -44,9 +45,10 @@ class ConnectorRunner:
             await self.session.commit()
             return result
         except ConnectorError as exc:
-            await update_connector_health(self.session, connector, status="failed", error=str(exc))
+            safe_error = sanitize_error_message(exc)
+            await update_connector_health(self.session, connector, status="failed", error=safe_error)
             await self.session.commit()
-            return {"status": "error", "message": str(exc)}
+            return {"status": "error", "message": safe_error}
 
     async def run(
         self,
@@ -68,6 +70,9 @@ class ConnectorRunner:
             selected_data_types = implementation.default_data_types()
         records_collected = 0
         records_normalized = 0
+        records_created = 0
+        records_updated = 0
+        records_skipped = 0
         records_failed = 0
         try:
             for data_type in selected_data_types:
@@ -82,15 +87,19 @@ class ConnectorRunner:
                     mappings=effective_mappings,
                 )
                 records_normalized += result["records_normalized"]
+                records_created += result.get("records_created", 0)
+                records_updated += result.get("records_updated", 0)
+                records_skipped += result.get("records_skipped", 0)
                 records_failed += result["records_failed"]
 
             run.status = "success"
             await update_connector_health(self.session, connector, status="connected")
         except Exception as exc:
+            safe_error = sanitize_error_message(exc)
             run.status = "failed"
-            run.error_message = str(exc)
+            run.error_message = safe_error
             records_failed += 1
-            await update_connector_health(self.session, connector, status="failed", error=str(exc))
+            await update_connector_health(self.session, connector, status="failed", error=safe_error)
         finally:
             run.finished_at = datetime.now(timezone.utc)
             run.records_collected = records_collected
@@ -105,6 +114,9 @@ class ConnectorRunner:
             "connector_run_id": str(run.id),
             "records_collected": records_collected,
             "records_normalized": records_normalized,
+            "records_created": records_created,
+            "records_updated": records_updated,
+            "records_skipped": records_skipped,
             "records_failed": records_failed,
             "error_message": run.error_message,
         }

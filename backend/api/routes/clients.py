@@ -2,7 +2,7 @@ import asyncio
 import re
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,6 +16,8 @@ from backend.models.enums import ConnectionType
 from backend.models.user import User, UserRole
 from backend.schemas.client import ClientCreateRequest, ClientResponse, ClientUpdateRequest
 from backend.schemas.user import ClientUserCreateRequest, ClientUserResponse
+from backend.services.audit.service import audit_admin_action
+from backend.services.secrets import sanitize_error_message
 
 router = APIRouter(prefix="/admin/clients", tags=["clients"])
 
@@ -92,8 +94,9 @@ async def list_clients(
 @router.post("", response_model=ClientResponse, status_code=status.HTTP_201_CREATED)
 async def create_client(
     payload: ClientCreateRequest,
+    request: Request,
     background_tasks: BackgroundTasks,
-    _: User = Depends(get_current_user_with_rbac("admin_soc")),
+    current_user: User = Depends(get_current_user_with_rbac("admin_soc")),
     session: AsyncSession = Depends(get_db_session),
 ) -> ClientResponse:
     client_id = uuid4()
@@ -112,6 +115,21 @@ async def create_client(
     try:
         await session.flush()
         write_secret(vault_path, _build_vault_secret(payload))
+        await audit_admin_action(
+            session,
+            action="client_created",
+            actor=current_user,
+            client_id=client.id,
+            resource_type="client",
+            resource_id=client.id,
+            request=request,
+            details={
+                "name": client.name,
+                "connection_type": client.connection_type,
+                "vault_path": vault_path,
+                "secret_write_requested": bool(payload.api_key),
+            },
+        )
         await session.commit()
         await session.refresh(client)
     except Exception as exc:
@@ -145,7 +163,8 @@ async def get_client(
 async def update_client(
     client_id: UUID,
     payload: ClientUpdateRequest,
-    _: User = Depends(get_current_user_with_rbac("admin_soc")),
+    request: Request,
+    current_user: User = Depends(get_current_user_with_rbac("admin_soc")),
     session: AsyncSession = Depends(get_db_session),
 ) -> ClientResponse:
     client = await _get_active_client_or_404(client_id, session)
@@ -168,10 +187,32 @@ async def update_client(
     if has_new_creds:
         try:
             existing_secret = read_secret(client.api_key_vault_path) or {}
-        except Exception:
-            existing_secret = {}
-        write_secret(client.api_key_vault_path, _build_vault_secret(payload, existing_secret))
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Failed to load existing client credentials from Vault.",
+            ) from exc
+        try:
+            write_secret(client.api_key_vault_path, _build_vault_secret(payload, existing_secret))
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Failed to update client credentials in Vault.",
+            ) from exc
 
+    await audit_admin_action(
+        session,
+        action="client_updated",
+        actor=current_user,
+        client_id=client.id,
+        resource_type="client",
+        resource_id=client.id,
+        request=request,
+        details={
+            "fields": sorted(payload.model_dump(exclude_unset=True, exclude_none=True).keys()),
+            "secret_write_requested": has_new_creds,
+        },
+    )
     await session.commit()
     await session.refresh(client)
     return ClientResponse.model_validate(client)
@@ -283,7 +324,7 @@ async def test_client_connection(
         except Exception as exc:
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
-                detail=f"OpenVAS connection failed: {exc}",
+                detail=f"OpenVAS connection failed: {sanitize_error_message(exc)}",
             ) from exc
 
     if conn_type == ConnectionType.SECUREWORKS.value:
@@ -303,7 +344,7 @@ async def test_client_connection(
         except Exception as exc:
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
-                detail=f"Secureworks connection failed: {exc}",
+                detail=f"Secureworks connection failed: {sanitize_error_message(exc)}",
             ) from exc
 
     if conn_type == ConnectionType.WIREGUARD.value:

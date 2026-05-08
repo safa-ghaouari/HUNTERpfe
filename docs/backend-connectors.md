@@ -45,6 +45,28 @@ Connector configuration is managed through admin-only routes:
 
 Auth profile routes never return secret values. Optional `secret_values` payload
 fields are written to Vault only and are not stored in PostgreSQL.
+Raw `headers_config` secrets are rejected unless the value is a Vault reference
+such as `secret:bearer_token`; read responses mask any legacy raw values.
+
+Connector create/update, auth profile changes, endpoint/mapping creation,
+connection tests, and manual runs create sanitized audit records.
+
+Connector schedules are managed through admin-only routes:
+
+- `PATCH /admin/connectors/{connector_id}/schedule`
+- `POST /admin/connectors/{connector_id}/schedule/enable`
+- `POST /admin/connectors/{connector_id}/schedule/disable`
+- `GET /admin/connectors/scheduled`
+- `GET /admin/connectors/due`
+
+Scheduled execution is handled by the Celery task
+`backend.tasks.dispatch_due_connector_runs` when a worker/beat is running.
+Manual runs still use `POST /admin/connectors/{connector_id}/run`. See
+`docs/backend-connector-scheduling.md`.
+
+Connector normalization now reports dedup counters: created, updated, skipped,
+and failed records. `ConnectorRun` rows are still created even when a run only
+sees duplicate records. See `docs/backend-deduplication.md`.
 
 For private/internal APIs, set `connection_mode` to `API_VIA_VPN` and attach a
 `vpn_connection_id` from the same client environment. VPN private material is

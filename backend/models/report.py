@@ -27,8 +27,10 @@ Report types:
 
 import uuid
 from datetime import date, datetime
+from typing import Any
 
-from sqlalchemy import BigInteger, Date, DateTime, Enum as SqlEnum, ForeignKey, String, func
+from sqlalchemy import BigInteger, Boolean, Date, DateTime, Enum as SqlEnum, ForeignKey, Integer, String, Text, func, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import Uuid
 
@@ -118,6 +120,55 @@ class Report(Base):
     )
 
     # ------------------------------------------------------------------
+    # SOC review and client publishing lifecycle
+    # ------------------------------------------------------------------
+    review_status: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="draft",
+        server_default=text("'draft'"),
+        index=True,
+        comment="SOC/client lifecycle: draft, generated, reviewed_by_soc, published_to_client, archived",
+    )
+    reviewed_by: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    review_notes: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+        comment="SOC-internal review notes. Never returned by client report routes.",
+    )
+    published_to_client: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("false"),
+        index=True,
+    )
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    published_by: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    report_version: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=1,
+        server_default=text("1"),
+    )
+    executive_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    technical_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    recommendations: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB, nullable=True)
+    risk_summary: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    report_sections: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB, nullable=True)
+
+    # ------------------------------------------------------------------
     # Audit
     # ------------------------------------------------------------------
     created_at: Mapped[datetime] = mapped_column(
@@ -135,4 +186,10 @@ class Report(Base):
     )
     generated_by_user: Mapped["User"] = relationship(  # noqa: F821
         "User", foreign_keys=[generated_by], lazy="joined"
+    )
+    reviewed_by_user: Mapped["User | None"] = relationship(  # noqa: F821
+        "User", foreign_keys=[reviewed_by], lazy="joined"
+    )
+    published_by_user: Mapped["User | None"] = relationship(  # noqa: F821
+        "User", foreign_keys=[published_by], lazy="joined"
     )

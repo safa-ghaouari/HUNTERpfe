@@ -9,6 +9,7 @@ from backend.connectors.base import BaseConnector
 from backend.connectors.errors import ConnectorAuthError, ConnectorConnectionError
 from backend.integrations.openvas_client import OpenVASClientError, _gmp_available, pull_scan_results
 from backend.integrations.vault_client import read_secret
+from backend.services.secrets import sanitize_error_message
 
 _MISSING_CREDENTIALS_MESSAGE = "Connector credentials are missing or invalid"
 
@@ -29,9 +30,9 @@ class OpenVASConnector(BaseConnector):
         try:
             findings = self._pull_findings(min_severity=10.0)
         except ConnectorAuthError as exc:
-            return {"status": "error", "message": str(exc)}
+            return {"status": "error", "message": sanitize_error_message(exc)}
         except ConnectorConnectionError as exc:
-            return {"status": "error", "message": str(exc)}
+            return {"status": "error", "message": sanitize_error_message(exc)}
         return {"status": "ok", "message": "Connection successful", "findings_count": len(findings)}
 
     def collect_data(
@@ -65,7 +66,7 @@ class OpenVASConnector(BaseConnector):
                 min_severity=min_severity,
             )
         except OpenVASClientError as exc:
-            raise ConnectorConnectionError(str(exc)) from exc
+            raise ConnectorConnectionError(sanitize_error_message(exc)) from exc
 
     def _load_credentials(self) -> dict[str, Any]:
         secret = self._read_secret(self._vault_path())

@@ -31,7 +31,7 @@ from backend.schemas.alert_triage import (
     AlertVerdictSuggestion,
 )
 from backend.services import alert_triage as svc
-from backend.services.audit.service import log_action
+from backend.services.audit.service import audit_admin_action
 
 router = APIRouter(tags=["alert-triage"])
 
@@ -62,14 +62,20 @@ async def triage_alert(
         assigned_to=payload.assigned_to,
         analyst_id=current_user.id,
     )
-    await log_action(
+    await audit_admin_action(
         session,
-        action="alert_triage_updated",
-        user_id=current_user.id,
+        action="alert_triaged",
+        actor=current_user,
         client_id=alert.client_id,
-        object_type="alert",
-        object_id=str(alert_id),
-        ip_address=request.client.host if request.client else None,
+        resource_type="alert",
+        resource_id=alert_id,
+        request=request,
+        details={
+            "status": payload.status.value if payload.status else None,
+            "verdict": payload.verdict.value if payload.verdict else None,
+            "confidence_score": payload.confidence_score,
+            "assigned_to": str(payload.assigned_to) if payload.assigned_to else None,
+        },
     )
     await session.commit()
     await session.refresh(alert)
@@ -91,14 +97,15 @@ async def add_note(
 ) -> AlertAdminRead:
     alert = await svc.get_alert_or_404(session, alert_id)
     alert = await svc.add_note(session, alert, payload.note, current_user.id)
-    await log_action(
+    await audit_admin_action(
         session,
         action="alert_note_added",
-        user_id=current_user.id,
+        actor=current_user,
         client_id=alert.client_id,
-        object_type="alert",
-        object_id=str(alert_id),
-        ip_address=request.client.host if request.client else None,
+        resource_type="alert",
+        resource_id=alert_id,
+        request=request,
+        details={"note_length": len(payload.note)},
     )
     await session.commit()
     await session.refresh(alert)
@@ -122,14 +129,15 @@ async def escalate_alert(
     if payload.note:
         alert.analyst_note = payload.note
     alert = await svc.escalate_alert(session, alert, payload.case_id, current_user.id)
-    await log_action(
+    await audit_admin_action(
         session,
         action="alert_escalated",
-        user_id=current_user.id,
+        actor=current_user,
         client_id=alert.client_id,
-        object_type="alert",
-        object_id=str(alert_id),
-        ip_address=request.client.host if request.client else None,
+        resource_type="alert",
+        resource_id=alert_id,
+        request=request,
+        details={"case_id": payload.case_id, "note_length": len(payload.note or "")},
     )
     await session.commit()
     await session.refresh(alert)
@@ -153,14 +161,15 @@ async def close_alert(
     if payload.reason:
         alert.analyst_note = (alert.analyst_note or "") + f"\nClosed: {payload.reason}"
     alert = await svc.close_alert(session, alert, current_user.id)
-    await log_action(
+    await audit_admin_action(
         session,
         action="alert_closed",
-        user_id=current_user.id,
+        actor=current_user,
         client_id=alert.client_id,
-        object_type="alert",
-        object_id=str(alert_id),
-        ip_address=request.client.host if request.client else None,
+        resource_type="alert",
+        resource_id=alert_id,
+        request=request,
+        details={"reason_length": len(payload.reason or "")},
     )
     await session.commit()
     await session.refresh(alert)
@@ -206,14 +215,19 @@ async def submit_feedback(
         notes=payload.notes,
         analyst_id=current_user.id,
     )
-    await log_action(
+    await audit_admin_action(
         session,
-        action="alert_feedback_submitted",
-        user_id=current_user.id,
+        action="alert_feedback_added",
+        actor=current_user,
         client_id=alert.client_id,
-        object_type="alert",
-        object_id=str(alert_id),
-        ip_address=request.client.host if request.client else None,
+        resource_type="alert",
+        resource_id=alert_id,
+        request=request,
+        details={
+            "verdict": payload.verdict.value,
+            "confidence": payload.confidence,
+            "notes_length": len(payload.notes or ""),
+        },
     )
     await session.commit()
     await session.refresh(fb)

@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.auth.jwt import get_current_user
+from backend.auth.rbac import require_admin_soc
 from backend.db.database import get_session
 from backend.models.alert import Alert
 from backend.models.correlation import CorrelationFinding
@@ -25,7 +26,7 @@ router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 @router.get("/soc")
 async def soc_dashboard(
     session: AsyncSession = Depends(get_session),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_admin_soc),
 ):
     # Total alerts by severity
     severity_counts = {}
@@ -125,7 +126,11 @@ async def client_dashboard(
     )).scalar_one()
 
     total_reports = (await session.execute(
-        select(func.count()).select_from(Report).where(Report.client_id == client_id)
+        select(func.count()).select_from(Report).where(
+            Report.client_id == client_id,
+            Report.published_to_client.is_(True),
+            Report.review_status != "archived",
+        )
     )).scalar_one()
 
     # Risk score from top correlation finding

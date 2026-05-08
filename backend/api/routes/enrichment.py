@@ -90,6 +90,7 @@ def _result_to_read(result: EnrichmentResult) -> EnrichmentResultRead:
         result=sanitize_evidence(result.result),
         raw_response=sanitize_evidence(result.raw_response),
         error_message=result.error_message,
+        fingerprint=result.fingerprint,
         created_at=result.created_at,
     )
 
@@ -198,6 +199,7 @@ async def run_generic_enrichment(
             observable_value=payload.observable_value,
             providers=payload.providers,
             client_id=payload.client_id,
+            force_refresh=payload.force_refresh,
         )
     except EnrichmentServiceError as exc:
         raise _service_error_to_http(exc) from exc
@@ -308,6 +310,7 @@ async def run_alert_enrichment(
         providers=payload.providers,
         client_id=alert.client_id,
         alert_id=alert.id,
+        force_refresh=payload.force_refresh,
     )
     await session.commit()
     for result in results:
@@ -361,6 +364,7 @@ async def run_correlation_enrichment(
             providers=payload.providers,
             client_id=finding.client_id,
             correlation_finding_id=finding.id,
+            force_refresh=payload.force_refresh,
         )
     except EnrichmentServiceError as exc:
         raise _service_error_to_http(exc) from exc

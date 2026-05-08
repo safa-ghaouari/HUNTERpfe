@@ -1,8 +1,7 @@
 from uuid import UUID
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.exc import SQLAlchemyError
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,6 +13,7 @@ from backend.models.enums import SourceType
 from backend.models.source import Source
 from backend.models.user import User
 from backend.schemas.source import SourceCreateRequest, SourceResponse, SourceUpdateRequest
+from backend.services.audit.service import audit_admin_action
 from backend.services.source_collection import DEFAULT_ABUSE_CH_DATASET_URL
 
 router = APIRouter(prefix="/admin/sources", tags=["sources"])
@@ -59,7 +59,8 @@ async def list_sources(
 @router.post("", response_model=SourceResponse, status_code=status.HTTP_201_CREATED)
 async def create_source(
     payload: SourceCreateRequest,
-    _: User = Depends(get_current_user_with_rbac("admin_soc")),
+    request: Request,
+    current_user: User = Depends(get_current_user_with_rbac("admin_soc")),
     session: AsyncSession = Depends(get_db_session),
 ) -> SourceResponse:
     if payload.type == SourceType.ABUSE_CH and not payload.api_key:
@@ -91,22 +92,35 @@ async def create_source(
         api_key_vault_path=api_key_vault_path,
     )
     session.add(source)
-    await session.commit()
 
     if payload.api_key and source.api_key_vault_path:
         try:
+            await session.flush()
             write_secret(source.api_key_vault_path, {"api_key": payload.api_key})
         except Exception as exc:
-            try:
-                await session.delete(source)
-                await session.commit()
-            except SQLAlchemyError:
-                await session.rollback()
+            await session.rollback()
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail="Failed to persist the source API key to Vault.",
             ) from exc
 
+    await audit_admin_action(
+        session,
+        action="source_created",
+        actor=current_user,
+        client_id=source.client_id,
+        resource_type="source",
+        resource_id=source.id,
+        request=request,
+        details={
+            "name": source.name,
+            "type": source.type.value,
+            "client_id": str(source.client_id) if source.client_id else None,
+            "api_key_vault_path": source.api_key_vault_path,
+            "secret_write_requested": bool(payload.api_key),
+        },
+    )
+    await session.commit()
     await session.refresh(source)
     return SourceResponse.model_validate(source)
 
@@ -125,7 +139,8 @@ async def get_source(
 async def update_source(
     source_id: UUID,
     payload: SourceUpdateRequest,
-    _: User = Depends(get_current_user_with_rbac("admin_soc")),
+    request: Request,
+    current_user: User = Depends(get_current_user_with_rbac("admin_soc")),
     session: AsyncSession = Depends(get_db_session),
 ) -> SourceResponse:
     source = await _get_source_or_404(source_id, session)
@@ -147,19 +162,32 @@ async def update_source(
     if source.type == SourceType.ABUSE_CH and source.url is None:
         source.url = DEFAULT_ABUSE_CH_DATASET_URL
 
-    await session.commit()
-
     if api_key:
-        if not source.api_key_vault_path:
-            source.api_key_vault_path = f"secret/sources/{source.id}"
-            await session.commit()
+        vault_path = source.api_key_vault_path or f"secret/sources/{source.id}"
         try:
-            write_secret(source.api_key_vault_path, {"api_key": api_key})
+            write_secret(vault_path, {"api_key": api_key})
         except Exception as exc:
+            await session.rollback()
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail="Failed to update the source API key in Vault.",
             ) from exc
+        source.api_key_vault_path = vault_path
 
+    await audit_admin_action(
+        session,
+        action="source_updated",
+        actor=current_user,
+        client_id=source.client_id,
+        resource_type="source",
+        resource_id=source.id,
+        request=request,
+        details={
+            "fields": sorted(payload.model_dump(exclude_unset=True).keys()),
+            "api_key_vault_path": source.api_key_vault_path,
+            "secret_write_requested": bool(api_key),
+        },
+    )
+    await session.commit()
     await session.refresh(source)
     return SourceResponse.model_validate(source)

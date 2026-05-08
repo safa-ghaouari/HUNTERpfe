@@ -10,6 +10,11 @@ from typing import Any
 from uuid import UUID
 
 from backend.models.enums import AssetCriticality, AssetType
+from backend.services.deduplication import (
+    asset_fingerprint,
+    normalized_event_fingerprint,
+    vulnerability_fingerprint,
+)
 from backend.services.ioc_extraction import extract_iocs
 
 
@@ -87,22 +92,18 @@ def normalize_event(
     url = pick(mapped, "url", "uri", "request_url")
     file_hash = pick(mapped, "file_hash", "hash", "sha256", "sha1", "md5")
     severity = normalize_severity(pick(mapped, "severity", "priority", "risk"))
-    if external_event_id and connector_id:
-        fingerprint = fingerprint_for(client_id, connector_id, external_event_id, source_type)
-    else:
-        fingerprint = fingerprint_for(
-            client_id,
-            connector_id,
-            external_event_id,
-            event_time.isoformat() if event_time else None,
-            hostname,
-            source_ip,
-            destination_ip,
-            domain,
-            url,
-            file_hash,
-            source_type,
-        )
+    fingerprint = normalized_event_fingerprint(
+        client_id=client_id,
+        connector_id=connector_id,
+        external_event_id=external_event_id,
+        event_time=event_time,
+        hostname=hostname,
+        source_ip=source_ip,
+        destination_ip=destination_ip,
+        domain=domain,
+        url=url,
+        file_hash=file_hash,
+    )
     return {
         "event_id": event_id,
         "client_id": client_id,
@@ -147,7 +148,7 @@ def normalize_asset(
     hostname = pick(mapped, "hostname", "host", "name", "asset_name")
     ip_address = normalize_ip(pick(mapped, "ip_address", "ip", "address"))
     asset_id = pick(mapped, "asset_id", "external_asset_id", "id")
-    fingerprint = fingerprint_for(client_id, asset_id, hostname, ip_address)
+    fingerprint = asset_fingerprint(client_id=client_id, hostname=hostname, ip_address=ip_address, asset_type=_asset_type(pick(mapped, "asset_type", "type")).value)
     first_seen = parse_datetime(pick(mapped, "first_seen", "discovered_at", "created_at"))
     last_seen = parse_datetime(pick(mapped, "last_seen", "updated_at", "seen_at"))
     return {
@@ -194,10 +195,14 @@ def normalize_vulnerability(
         "medium" if cvss_score and cvss_score >= 4 else
         "low"
     )
-    if cve_id and asset_id and connector_id:
-        fingerprint = fingerprint_for(client_id, connector_id, asset_id, cve_id)
-    else:
-        fingerprint = fingerprint_for(client_id, connector_id, asset_id, cve_id, vulnerability_id, port)
+    fingerprint = vulnerability_fingerprint(
+        client_id=client_id,
+        asset_id=asset_id,
+        cve_id=cve_id or vulnerability_id,
+        port=port,
+        service=pick(mapped, "service", "service_name"),
+        connector_id=connector_id,
+    )
     return {
         "vulnerability_id": str(vulnerability_id) if vulnerability_id is not None else None,
         "client_id": client_id,

@@ -10,6 +10,7 @@ celery_app = Celery(
     include=[
         "backend.tasks.collection",
         "backend.tasks.scheduler",
+        "backend.tasks.connector_scheduler_tasks",
         "backend.tasks.nlp_pipeline",
         "backend.tasks.backup",
         "backend.tasks.sigma_scan",
@@ -18,6 +19,7 @@ celery_app = Celery(
         "backend.tasks.openvas_tasks",
         "backend.tasks.report_gen",
         "backend.tasks.cisa_kev_tasks",
+        "backend.tasks.retention_tasks",
     ],
 )
 
@@ -32,6 +34,10 @@ celery_app.conf.update(
     beat_schedule={
         "dispatch-due-collection-jobs": {
             "task": "backend.tasks.dispatch_due_collection_jobs",
+            "schedule": settings.collection_scheduler_interval_seconds,
+        },
+        "dispatch-due-connector-runs": {
+            "task": "backend.tasks.dispatch_due_connector_runs",
             "schedule": settings.collection_scheduler_interval_seconds,
         },
         "daily-postgres-backup": {

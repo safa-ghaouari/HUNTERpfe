@@ -69,6 +69,7 @@ class EnrichmentResult(Base):
     result: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     raw_response: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
     provider_record: Mapped[EnrichmentProvider | None] = relationship(

@@ -19,6 +19,11 @@ class AuditLog(Base):
         Uuid(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True, index=True,
     )
+    actor_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True, index=True,
+    )
+    actor_role: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     client_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("clients.id", ondelete="SET NULL"),
         nullable=True, index=True,
@@ -27,6 +32,8 @@ class AuditLog(Base):
         comment="login | logout | client_created | hunt_launched | alert_status_changed | report_generated | ...")
     object_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
     object_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    resource_type: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    resource_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
     ip_address: Mapped[str | None] = mapped_column(String(64), nullable=True)
     user_agent: Mapped[str | None] = mapped_column(Text, nullable=True)
     details: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
@@ -34,4 +41,5 @@ class AuditLog(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now(), index=True,
     )
 
-    user: Mapped["User | None"] = relationship("User", lazy="joined")  # noqa: F821
+    user: Mapped["User | None"] = relationship("User", foreign_keys=[user_id], lazy="joined")  # noqa: F821
+    actor_user: Mapped["User | None"] = relationship("User", foreign_keys=[actor_user_id], lazy="joined")  # noqa: F821

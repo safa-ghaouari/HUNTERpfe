@@ -107,6 +107,7 @@ class SigmaMatch(Base):
     severity: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     evidence: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     raw_match: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
     execution: Mapped[SigmaExecution] = relationship("SigmaExecution", back_populates="matches", lazy="joined")

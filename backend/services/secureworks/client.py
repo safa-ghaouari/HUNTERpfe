@@ -36,6 +36,7 @@ from backend.services.secureworks.queries import (
     OBSERVABLE_SEARCH_QUERY,
     TEST_CONNECTION_QUERY,
 )
+from backend.services.secrets import sanitize_error_message
 
 logger = logging.getLogger(__name__)
 
@@ -216,9 +217,9 @@ class SecureworksClient:
                 "email": user.get("email"),
             }
         except SecureworksAuthError as exc:
-            return {"status": "error", "message": str(exc)}
+            return {"status": "error", "message": sanitize_error_message(exc)}
         except Exception as exc:
-            return {"status": "error", "message": str(exc)}
+            return {"status": "error", "message": sanitize_error_message(exc)}
 
     def get_health(self) -> dict[str, Any]:
         return self.test_connection()

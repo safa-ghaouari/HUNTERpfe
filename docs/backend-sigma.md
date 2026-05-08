@@ -114,6 +114,12 @@ Admin-only routes:
 file-based runner fallback. Any missing backend or dependency is handled as an
 empty result, never as a fake match.
 
+## Deduplication
+
+Sigma matches use deterministic fingerprints based on client, rule, backend
+event ID, asset, and date bucket. Duplicate matches are skipped when the same
+backend hit is already stored. See `docs/backend-deduplication.md`.
+
 ## Known Limitations
 
 - Full Sigma rule pack management is not implemented.

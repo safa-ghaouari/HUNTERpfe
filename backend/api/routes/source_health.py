@@ -13,6 +13,7 @@ from backend.db.database import get_session
 from backend.models.secureworks import SecureworksConfig
 from backend.models.source import Source
 from backend.models.user import User
+from backend.services.secrets import sanitize_error_message
 
 router = APIRouter(prefix="/source-health", tags=["source-health"])
 
@@ -39,7 +40,7 @@ async def get_source_health(
             "client_id": str(source.client_id) if source.client_id else None,
             "status": "error" if has_errors else ("ok" if source.last_polled_at else "unknown"),
             "last_success_at": source.last_polled_at.isoformat() if source.last_polled_at else None,
-            "last_error": source.last_error_message,
+            "last_error": sanitize_error_message(source.last_error_message or "") if source.last_error_message else None,
             "consecutive_failures": source.consecutive_failures,
         })
 
@@ -51,7 +52,7 @@ async def get_source_health(
             "client_id": str(sw.client_id),
             "status": sw.status,
             "last_success_at": sw.last_success_at.isoformat() if sw.last_success_at else None,
-            "last_error": sw.last_error,
+            "last_error": sanitize_error_message(sw.last_error or "") if sw.last_error else None,
             "mode": sw.mode,
         })
 

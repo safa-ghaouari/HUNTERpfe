@@ -15,7 +15,6 @@ NormalizedEvent path where source_internal is a stable canonical key.
 
 from __future__ import annotations
 
-import hashlib
 import logging
 from datetime import date, datetime
 from uuid import UUID
@@ -24,6 +23,7 @@ from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.models.correlation import CorrelationFinding
+from backend.services.deduplication import correlation_fingerprint
 
 logger = logging.getLogger(__name__)
 
@@ -39,8 +39,13 @@ def compute_fingerprint(
     """Return a 64-char hex fingerprint (first 64 chars of sha256)."""
     if date_bucket is None:
         date_bucket = date.today().isoformat()
-    raw = f"{client_id}:{matched_value}:{asset_id or 'none'}:{match_type}:{date_bucket}"
-    return hashlib.sha256(raw.encode()).hexdigest()[:64]
+    return correlation_fingerprint(
+        client_id=client_id,
+        matched_value=matched_value,
+        asset_id=asset_id,
+        match_type=match_type,
+        bucket=date_bucket,
+    )[:64]
 
 
 async def find_existing_by_unique_constraint(

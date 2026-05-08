@@ -21,6 +21,7 @@ from backend.models.client import Client
 from backend.models.connectors import ClientConnector, ClientEnvironment
 from backend.models.hunting_job import HuntingJob
 from backend.models.sigma import SigmaExecution, SigmaMatch, SigmaRule
+from backend.services.deduplication import sigma_match_fingerprint
 from backend.models.user import User
 from backend.services.mitre_mapping import ensure_default_mitre_techniques, normalize_technique_id, sanitize_evidence
 
@@ -210,6 +211,18 @@ async def execute_sigma_rule(
 
     matches: list[SigmaMatch] = []
     for hit in hits:
+        fingerprint = sigma_match_fingerprint(
+            client_id=client_id,
+            rule_id=sigma_rule.id,
+            event_id=hit.get("_id"),
+            asset_id=None,
+            matched_at=_parse_es_timestamp(hit),
+        )
+        existing = (
+            await session.execute(select(SigmaMatch).where(SigmaMatch.fingerprint == fingerprint))
+        ).scalar_one_or_none()
+        if existing is not None:
+            continue
         sigma_match = SigmaMatch(
             execution_id=execution.id,
             rule_id=sigma_rule.id,
@@ -227,6 +240,7 @@ async def execute_sigma_rule(
                 "es_doc_id": hit.get("_id"),
             },
             raw_match=sanitize_evidence(hit),
+            fingerprint=fingerprint,
         )
         session.add(sigma_match)
         matches.append(sigma_match)

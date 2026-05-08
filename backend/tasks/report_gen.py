@@ -28,6 +28,7 @@ from backend.models.hunting_job import HuntingJob
 from backend.models.ioc import IoC
 from backend.models.report import Report
 from backend.models.threat import Threat
+from backend.services.report_builder import populate_report_content
 from backend.storage.minio_client import upload_file
 from backend.config import settings
 from backend.tasks.celery_app import celery_app
@@ -293,6 +294,8 @@ async def generate_report_pdf(report_id: UUID, job_id: UUID) -> bytes:
         report.status = ReportStatus.READY
         report.minio_object_key = object_key
         report.file_size_bytes = len(pdf_bytes)
+        await populate_report_content(session, report)
+        report.review_status = "generated"
         await session.commit()
 
     return pdf_bytes

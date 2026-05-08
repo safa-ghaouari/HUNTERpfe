@@ -85,6 +85,7 @@ class SigmaMatchRead(BaseModel):
     severity: str | None
     evidence: dict[str, Any] | None
     raw_match: dict[str, Any] | None
+    fingerprint: str | None = None
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)

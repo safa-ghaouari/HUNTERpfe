@@ -19,7 +19,7 @@ import logging
 from datetime import datetime, timezone
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import PlainTextResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -53,6 +53,7 @@ from backend.schemas.vpn import (
     WireGuardRevokeResponse,
     WireGuardStatusResponse,
 )
+from backend.services.audit.service import audit_admin_action
 from backend.services.vpn import (
     VPNServiceError,
     new_vpn_connection_id,
@@ -178,7 +179,8 @@ async def list_client_vpn_connections(
 async def create_client_vpn_connection(
     client_id: UUID,
     payload: VPNConnectionCreate,
-    _: User = Depends(get_current_user_with_rbac("admin_soc")),
+    request: Request,
+    current_user: User = Depends(get_current_user_with_rbac("admin_soc")),
     session: AsyncSession = Depends(get_db_session),
 ) -> VPNConnectionRead:
     client = await _get_active_client(client_id, session)
@@ -215,6 +217,33 @@ async def create_client_vpn_connection(
             await session.rollback()
             raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
+    await audit_admin_action(
+        session,
+        action="vpn_connection_created",
+        actor=current_user,
+        client_id=client_id,
+        resource_type="vpn_connection",
+        resource_id=vpn_connection.id,
+        request=request,
+        details={
+            "environment_id": str(vpn_connection.environment_id),
+            "connector_id": str(vpn_connection.connector_id) if vpn_connection.connector_id else None,
+            "vpn_type": vpn_connection.vpn_type,
+            "provision_wireguard_peer": payload.provision_wireguard_peer,
+            "vault_path": vpn_connection.vault_path,
+        },
+    )
+    if payload.provision_wireguard_peer:
+        await audit_admin_action(
+            session,
+            action="vpn_peer_generated",
+            actor=current_user,
+            client_id=client_id,
+            resource_type="vpn_connection",
+            resource_id=vpn_connection.id,
+            request=request,
+            details={"vpn_type": vpn_connection.vpn_type, "vault_path": vpn_connection.vault_path},
+        )
     await session.commit()
     await session.refresh(vpn_connection)
     return VPNConnectionRead.model_validate(vpn_connection)
@@ -242,7 +271,8 @@ async def get_vpn_connection(
 async def update_vpn_connection(
     vpn_connection_id: UUID,
     payload: VPNConnectionUpdate,
-    _: User = Depends(get_current_user_with_rbac("admin_soc")),
+    request: Request,
+    current_user: User = Depends(get_current_user_with_rbac("admin_soc")),
     session: AsyncSession = Depends(get_db_session),
 ) -> VPNConnectionRead:
     vpn_connection = await _get_vpn_connection(vpn_connection_id, session)
@@ -268,6 +298,16 @@ async def update_vpn_connection(
         if connector is not None:
             connector.vpn_connection_id = vpn_connection.id
 
+    await audit_admin_action(
+        session,
+        action="vpn_connection_updated",
+        actor=current_user,
+        client_id=vpn_connection.client_id,
+        resource_type="vpn_connection",
+        resource_id=vpn_connection.id,
+        request=request,
+        details={"fields": sorted(payload_data.keys()), "vault_path": vpn_connection.vault_path},
+    )
     await session.commit()
     await session.refresh(vpn_connection)
     return VPNConnectionRead.model_validate(vpn_connection)
@@ -280,7 +320,8 @@ async def update_vpn_connection(
 )
 async def revoke_environment_vpn_connection(
     vpn_connection_id: UUID,
-    _: User = Depends(get_current_user_with_rbac("admin_soc")),
+    request: Request,
+    current_user: User = Depends(get_current_user_with_rbac("admin_soc")),
     session: AsyncSession = Depends(get_db_session),
 ) -> VPNRevokeResponse:
     vpn_connection = await _get_vpn_connection(vpn_connection_id, session)
@@ -295,6 +336,16 @@ async def revoke_environment_vpn_connection(
         if connector.connection_mode == "API_VIA_VPN":
             connector.status = "vpn_down"
 
+    await audit_admin_action(
+        session,
+        action="vpn_connection_revoked",
+        actor=current_user,
+        client_id=vpn_connection.client_id,
+        resource_type="vpn_connection",
+        resource_id=vpn_connection.id,
+        request=request,
+        details={"affected_connectors": len(connectors), "vault_path": vpn_connection.vault_path},
+    )
     await session.commit()
     await session.refresh(vpn_connection)
     return VPNRevokeResponse(
@@ -312,11 +363,22 @@ async def revoke_environment_vpn_connection(
 )
 async def run_vpn_health_check(
     vpn_connection_id: UUID,
-    _: User = Depends(get_current_user_with_rbac("admin_soc")),
+    request: Request,
+    current_user: User = Depends(get_current_user_with_rbac("admin_soc")),
     session: AsyncSession = Depends(get_db_session),
 ) -> VPNHealthCheckRead:
     vpn_connection = await _get_vpn_connection(vpn_connection_id, session)
     health = await record_vpn_health_check(session, vpn_connection)
+    await audit_admin_action(
+        session,
+        action="vpn_health_checked",
+        actor=current_user,
+        client_id=vpn_connection.client_id,
+        resource_type="vpn_connection",
+        resource_id=vpn_connection.id,
+        request=request,
+        details={"status": health.status, "latency_ms": health.latency_ms},
+    )
     await session.commit()
     await session.refresh(health)
     return VPNHealthCheckRead.model_validate(health)
@@ -528,7 +590,7 @@ async def download_vpn_config(
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Failed to retrieve VPN secrets from Vault: {exc}",
+            detail="Failed to retrieve VPN secrets from Vault.",
         ) from exc
 
     private_key = secrets.get("private_key")

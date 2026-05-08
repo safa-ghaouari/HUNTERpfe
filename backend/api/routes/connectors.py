@@ -5,12 +5,11 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.auth.rbac import get_current_user_with_rbac
-from backend.connectors.auth import mask_secret
 from backend.connectors.errors import ConnectorError
 from backend.connectors.runner import ConnectorRunner
 from backend.db.database import get_db_session
@@ -44,8 +43,26 @@ from backend.schemas.connectors import (
     ConnectorHealthRead,
     ConnectorRunRequest,
     ConnectorRunResponse,
+    ConnectorScheduleEnableRequest,
+    ConnectorScheduleRead,
+    ConnectorScheduleUpdate,
     ConnectorTemplateCreate,
     ConnectorTemplateRead,
+)
+from backend.services.audit.service import audit_admin_action
+from backend.services.connector_scheduler import (
+    ConnectorScheduleError,
+    disable_schedule,
+    enable_schedule,
+    get_due_connectors,
+    get_scheduled_connectors,
+    update_schedule,
+)
+from backend.services.secrets import (
+    is_safe_secret_reference,
+    is_sensitive_key,
+    sanitize_error_message,
+    sanitize_headers_config,
 )
 
 router = APIRouter(tags=["connectors"])
@@ -112,33 +129,20 @@ def _apply_present_fields(target: object, payload: object) -> None:
 
 
 def _mask_headers_config(headers_config: dict[str, Any] | None) -> dict[str, Any] | None:
-    if headers_config is None:
-        return None
-    masked: dict[str, Any] = {}
-    secret_markers = ("auth", "key", "token", "secret", "password")
-    for key, value in headers_config.items():
-        key_lower = str(key).lower()
-        if isinstance(value, str) and value.startswith("secret:"):
-            masked[key] = value
-        elif any(marker in key_lower for marker in secret_markers):
-            masked[key] = mask_secret(str(value)) if value is not None else None
-        else:
-            masked[key] = value
-    return masked
+    return sanitize_headers_config(headers_config)
 
 
 def _reject_raw_header_secrets(headers_config: dict[str, Any] | None) -> None:
     if not headers_config:
         return
     safe_config_keys = {"header_name", "api_key_header", "secret_key", "prefix"}
-    secret_markers = ("authorization", "api-key", "api_key", "token", "secret", "password")
     for key, value in headers_config.items():
         key_lower = str(key).lower()
         if key_lower in safe_config_keys:
             continue
-        if not any(marker in key_lower for marker in secret_markers):
+        if not is_sensitive_key(key_lower):
             continue
-        if isinstance(value, str) and value.startswith("secret:"):
+        if is_safe_secret_reference(value):
             continue
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -160,6 +164,16 @@ def _auth_profile_to_read(profile: ConnectorAuthProfile) -> ConnectorAuthProfile
         headers_config=_mask_headers_config(profile.headers_config),
         created_at=profile.created_at,
         updated_at=profile.updated_at,
+    )
+
+
+def _schedule_to_read(connector: ClientConnector) -> ConnectorScheduleRead:
+    return ConnectorScheduleRead(
+        connector_id=connector.id,
+        schedule_enabled=connector.schedule_enabled,
+        schedule_interval_minutes=connector.schedule_interval_minutes,
+        last_run_at=connector.last_run_at,
+        next_run_at=connector.next_run_at,
     )
 
 
@@ -205,7 +219,8 @@ async def list_connector_templates(
 )
 async def create_connector_template(
     payload: ConnectorTemplateCreate,
-    _: User = Depends(get_current_user_with_rbac("admin_soc")),
+    request: Request,
+    current_user: User = Depends(get_current_user_with_rbac("admin_soc")),
     session: AsyncSession = Depends(get_db_session),
 ) -> ConnectorTemplateRead:
     existing = (
@@ -215,6 +230,16 @@ async def create_connector_template(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Connector template already exists")
     template = ConnectorTemplate(**payload.model_dump())
     session.add(template)
+    await session.flush()
+    await audit_admin_action(
+        session,
+        action="connector_template_created",
+        actor=current_user,
+        resource_type="connector_template",
+        resource_id=template.id,
+        request=request,
+        details={"name": template.name, "vendor": template.vendor, "category": template.category},
+    )
     await session.commit()
     await session.refresh(template)
     return ConnectorTemplateRead.model_validate(template)
@@ -244,12 +269,24 @@ async def list_client_environments(
 async def create_client_environment(
     client_id: UUID,
     payload: ClientEnvironmentCreate,
-    _: User = Depends(get_current_user_with_rbac("admin_soc")),
+    request: Request,
+    current_user: User = Depends(get_current_user_with_rbac("admin_soc")),
     session: AsyncSession = Depends(get_db_session),
 ) -> ClientEnvironmentRead:
     await _get_active_client_or_404(session, client_id)
     environment = ClientEnvironment(client_id=client_id, **payload.model_dump())
     session.add(environment)
+    await session.flush()
+    await audit_admin_action(
+        session,
+        action="environment_created",
+        actor=current_user,
+        client_id=client_id,
+        resource_type="client_environment",
+        resource_id=environment.id,
+        request=request,
+        details={"name": environment.name, "environment_type": environment.environment_type},
+    )
     await session.commit()
     await session.refresh(environment)
     return ClientEnvironmentRead.model_validate(environment)
@@ -277,11 +314,22 @@ async def get_environment(
 async def update_environment(
     environment_id: UUID,
     payload: ClientEnvironmentUpdate,
-    _: User = Depends(get_current_user_with_rbac("admin_soc")),
+    request: Request,
+    current_user: User = Depends(get_current_user_with_rbac("admin_soc")),
     session: AsyncSession = Depends(get_db_session),
 ) -> ClientEnvironmentRead:
     environment = await _get_environment_or_404(session, environment_id)
     _apply_present_fields(environment, payload)
+    await audit_admin_action(
+        session,
+        action="environment_updated",
+        actor=current_user,
+        client_id=environment.client_id,
+        resource_type="client_environment",
+        resource_id=environment.id,
+        request=request,
+        details={"fields": sorted(payload.model_dump(exclude_unset=True).keys())},
+    )
     await session.commit()
     await session.refresh(environment)
     return ClientEnvironmentRead.model_validate(environment)
@@ -311,10 +359,11 @@ async def list_environment_connectors(
 async def create_environment_connector(
     environment_id: UUID,
     payload: ClientConnectorCreate,
-    _: User = Depends(get_current_user_with_rbac("admin_soc")),
+    request: Request,
+    current_user: User = Depends(get_current_user_with_rbac("admin_soc")),
     session: AsyncSession = Depends(get_db_session),
 ) -> ClientConnectorRead:
-    await _get_environment_or_404(session, environment_id)
+    environment = await _get_environment_or_404(session, environment_id)
     await _get_template_or_404(session, payload.connector_template_id)
     if payload.vpn_connection_id is not None and payload.connection_mode not in _VPN_CONNECTOR_MODES:
         raise HTTPException(
@@ -331,9 +380,166 @@ async def create_environment_connector(
     await session.flush()
     if vpn_connection is not None:
         vpn_connection.connector_id = connector.id
+    await audit_admin_action(
+        session,
+        action="connector_created",
+        actor=current_user,
+        client_id=environment.client_id,
+        resource_type="client_connector",
+        resource_id=connector.id,
+        request=request,
+        details={
+            "environment_id": str(environment_id),
+            "connection_mode": connector.connection_mode,
+            "template_id": str(connector.connector_template_id),
+            "vault_path": connector.vault_path,
+            "vpn_connection_id": str(connector.vpn_connection_id) if connector.vpn_connection_id else None,
+        },
+    )
     await session.commit()
     await session.refresh(connector)
     return ClientConnectorRead.model_validate(connector)
+
+
+def _schedule_error_to_http(exc: ConnectorScheduleError) -> HTTPException:
+    return HTTPException(status_code=exc.status_code, detail=str(exc))
+
+
+@router.get(
+    "/admin/connectors/scheduled",
+    response_model=list[ConnectorScheduleRead],
+    status_code=status.HTTP_200_OK,
+)
+async def list_scheduled_connectors(
+    _: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+) -> list[ConnectorScheduleRead]:
+    connectors = await get_scheduled_connectors(session)
+    return [_schedule_to_read(connector) for connector in connectors]
+
+
+@router.get(
+    "/admin/connectors/due",
+    response_model=list[ConnectorScheduleRead],
+    status_code=status.HTTP_200_OK,
+)
+async def list_due_connectors(
+    _: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+) -> list[ConnectorScheduleRead]:
+    connectors = await get_due_connectors(session)
+    return [_schedule_to_read(connector) for connector in connectors]
+
+
+@router.patch(
+    "/admin/connectors/{connector_id}/schedule",
+    response_model=ConnectorScheduleRead,
+    status_code=status.HTTP_200_OK,
+)
+async def patch_connector_schedule(
+    connector_id: UUID,
+    payload: ConnectorScheduleUpdate,
+    request: Request,
+    current_user: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+) -> ConnectorScheduleRead:
+    try:
+        connector = await update_schedule(
+            session,
+            connector_id,
+            schedule_enabled=payload.schedule_enabled,
+            schedule_interval_minutes=payload.schedule_interval_minutes,
+        )
+    except ConnectorScheduleError as exc:
+        raise _schedule_error_to_http(exc) from exc
+    action = (
+        "connector_schedule_enabled"
+        if connector.schedule_enabled
+        else "connector_schedule_disabled"
+    )
+    if payload.schedule_enabled is None:
+        action = "connector_schedule_updated"
+    await audit_admin_action(
+        session,
+        action=action,
+        actor=current_user,
+        client_id=connector.environment.client_id,
+        resource_type="client_connector",
+        resource_id=connector.id,
+        request=request,
+        details={
+            "schedule_enabled": connector.schedule_enabled,
+            "schedule_interval_minutes": connector.schedule_interval_minutes,
+            "next_run_at": connector.next_run_at.isoformat() if connector.next_run_at else None,
+        },
+    )
+    await session.commit()
+    await session.refresh(connector)
+    return _schedule_to_read(connector)
+
+
+@router.post(
+    "/admin/connectors/{connector_id}/schedule/enable",
+    response_model=ConnectorScheduleRead,
+    status_code=status.HTTP_200_OK,
+)
+async def enable_connector_schedule(
+    connector_id: UUID,
+    payload: ConnectorScheduleEnableRequest,
+    request: Request,
+    current_user: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+) -> ConnectorScheduleRead:
+    try:
+        connector = await enable_schedule(session, connector_id, payload.schedule_interval_minutes)
+    except ConnectorScheduleError as exc:
+        raise _schedule_error_to_http(exc) from exc
+    await audit_admin_action(
+        session,
+        action="connector_schedule_enabled",
+        actor=current_user,
+        client_id=connector.environment.client_id,
+        resource_type="client_connector",
+        resource_id=connector.id,
+        request=request,
+        details={
+            "schedule_interval_minutes": connector.schedule_interval_minutes,
+            "next_run_at": connector.next_run_at.isoformat() if connector.next_run_at else None,
+        },
+    )
+    await session.commit()
+    await session.refresh(connector)
+    return _schedule_to_read(connector)
+
+
+@router.post(
+    "/admin/connectors/{connector_id}/schedule/disable",
+    response_model=ConnectorScheduleRead,
+    status_code=status.HTTP_200_OK,
+)
+async def disable_connector_schedule(
+    connector_id: UUID,
+    request: Request,
+    current_user: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+) -> ConnectorScheduleRead:
+    try:
+        connector = await disable_schedule(session, connector_id)
+    except ConnectorScheduleError as exc:
+        raise _schedule_error_to_http(exc) from exc
+    await audit_admin_action(
+        session,
+        action="connector_schedule_disabled",
+        actor=current_user,
+        client_id=connector.environment.client_id,
+        resource_type="client_connector",
+        resource_id=connector.id,
+        request=request,
+        details={"schedule_enabled": connector.schedule_enabled},
+    )
+    await session.commit()
+    await session.refresh(connector)
+    return _schedule_to_read(connector)
 
 
 @router.get(
@@ -358,7 +564,8 @@ async def get_connector(
 async def update_connector(
     connector_id: UUID,
     payload: ClientConnectorUpdate,
-    _: User = Depends(get_current_user_with_rbac("admin_soc")),
+    request: Request,
+    current_user: User = Depends(get_current_user_with_rbac("admin_soc")),
     session: AsyncSession = Depends(get_db_session),
 ) -> ClientConnectorRead:
     connector = await _get_connector_or_404(session, connector_id)
@@ -387,6 +594,16 @@ async def update_connector(
             vpn_connection = await session.get(VPNConnection, connector.vpn_connection_id)
             if vpn_connection is not None:
                 vpn_connection.connector_id = connector.id
+    await audit_admin_action(
+        session,
+        action="connector_updated",
+        actor=current_user,
+        client_id=connector.environment.client_id,
+        resource_type="client_connector",
+        resource_id=connector.id,
+        request=request,
+        details={"fields": sorted(payload_data.keys()), "vault_path": connector.vault_path},
+    )
     await session.commit()
     await session.refresh(connector)
     return ClientConnectorRead.model_validate(connector)
@@ -416,12 +633,24 @@ async def list_connector_endpoints(
 async def create_connector_endpoint(
     connector_id: UUID,
     payload: ConnectorEndpointCreate,
-    _: User = Depends(get_current_user_with_rbac("admin_soc")),
+    request: Request,
+    current_user: User = Depends(get_current_user_with_rbac("admin_soc")),
     session: AsyncSession = Depends(get_db_session),
 ) -> ConnectorEndpointRead:
-    await _get_connector_or_404(session, connector_id)
+    connector = await _get_connector_or_404(session, connector_id)
     endpoint = ConnectorEndpoint(connector_id=connector_id, **payload.model_dump())
     session.add(endpoint)
+    await session.flush()
+    await audit_admin_action(
+        session,
+        action="connector_endpoint_created",
+        actor=current_user,
+        client_id=connector.environment.client_id,
+        resource_type="connector_endpoint",
+        resource_id=endpoint.id,
+        request=request,
+        details={"connector_id": str(connector_id), "data_type": endpoint.data_type, "method": endpoint.method},
+    )
     await session.commit()
     await session.refresh(endpoint)
     return ConnectorEndpointRead.model_validate(endpoint)
@@ -451,12 +680,24 @@ async def list_connector_mappings(
 async def create_connector_mapping(
     connector_id: UUID,
     payload: ConnectorFieldMappingCreate,
-    _: User = Depends(get_current_user_with_rbac("admin_soc")),
+    request: Request,
+    current_user: User = Depends(get_current_user_with_rbac("admin_soc")),
     session: AsyncSession = Depends(get_db_session),
 ) -> ConnectorFieldMappingRead:
-    await _get_connector_or_404(session, connector_id)
+    connector = await _get_connector_or_404(session, connector_id)
     mapping = ConnectorFieldMapping(connector_id=connector_id, **payload.model_dump())
     session.add(mapping)
+    await session.flush()
+    await audit_admin_action(
+        session,
+        action="connector_mapping_created",
+        actor=current_user,
+        client_id=connector.environment.client_id,
+        resource_type="connector_field_mapping",
+        resource_id=mapping.id,
+        request=request,
+        details={"connector_id": str(connector_id), "source_field": mapping.source_field, "target_field": mapping.target_field},
+    )
     await session.commit()
     await session.refresh(mapping)
     return ConnectorFieldMappingRead.model_validate(mapping)
@@ -470,10 +711,11 @@ async def create_connector_mapping(
 async def create_connector_auth_profile(
     connector_id: UUID,
     payload: ConnectorAuthProfileCreate,
-    _: User = Depends(get_current_user_with_rbac("admin_soc")),
+    request: Request,
+    current_user: User = Depends(get_current_user_with_rbac("admin_soc")),
     session: AsyncSession = Depends(get_db_session),
 ) -> ConnectorAuthProfileRead:
-    await _get_connector_or_404(session, connector_id)
+    connector = await _get_connector_or_404(session, connector_id)
     _reject_raw_header_secrets(payload.headers_config)
     existing = (
         await session.execute(select(ConnectorAuthProfile).where(ConnectorAuthProfile.connector_id == connector_id))
@@ -486,6 +728,22 @@ async def create_connector_auth_profile(
     session.add(profile)
     await session.flush()
     await _write_auth_secrets_if_present(profile, payload)
+    await audit_admin_action(
+        session,
+        action="connector_auth_profile_updated",
+        actor=current_user,
+        client_id=connector.environment.client_id,
+        resource_type="connector_auth_profile",
+        resource_id=profile.id,
+        request=request,
+        details={
+            "connector_id": str(connector_id),
+            "auth_type": profile.auth_type,
+            "vault_path": profile.vault_path,
+            "secret_write_requested": bool(payload.secret_values),
+            "headers_config": payload.headers_config,
+        },
+    )
     await session.commit()
     await session.refresh(profile)
     return _auth_profile_to_read(profile)
@@ -499,10 +757,11 @@ async def create_connector_auth_profile(
 async def update_connector_auth_profile(
     connector_id: UUID,
     payload: ConnectorAuthProfileUpdate,
-    _: User = Depends(get_current_user_with_rbac("admin_soc")),
+    request: Request,
+    current_user: User = Depends(get_current_user_with_rbac("admin_soc")),
     session: AsyncSession = Depends(get_db_session),
 ) -> ConnectorAuthProfileRead:
-    await _get_connector_or_404(session, connector_id)
+    connector = await _get_connector_or_404(session, connector_id)
     _reject_raw_header_secrets(payload.headers_config)
     profile = (
         await session.execute(select(ConnectorAuthProfile).where(ConnectorAuthProfile.connector_id == connector_id))
@@ -513,6 +772,22 @@ async def update_connector_auth_profile(
     _apply_present_fields(profile, payload)
     await session.flush()
     await _write_auth_secrets_if_present(profile, payload)
+    await audit_admin_action(
+        session,
+        action="connector_auth_profile_updated",
+        actor=current_user,
+        client_id=connector.environment.client_id,
+        resource_type="connector_auth_profile",
+        resource_id=profile.id,
+        request=request,
+        details={
+            "connector_id": str(connector_id),
+            "fields": sorted(payload.model_dump(exclude_unset=True, exclude={"secret_values"}).keys()),
+            "vault_path": profile.vault_path,
+            "secret_write_requested": bool(payload.secret_values),
+            "headers_config": payload.headers_config,
+        },
+    )
     await session.commit()
     await session.refresh(profile)
     return _auth_profile_to_read(profile)
@@ -521,13 +796,26 @@ async def update_connector_auth_profile(
 @router.post("/admin/connectors/{connector_id}/test", status_code=status.HTTP_200_OK)
 async def test_connector(
     connector_id: UUID,
-    _: User = Depends(get_current_user_with_rbac("admin_soc")),
+    request: Request,
+    current_user: User = Depends(get_current_user_with_rbac("admin_soc")),
     session: AsyncSession = Depends(get_db_session),
 ) -> dict:
+    connector = await _get_connector_or_404(session, connector_id)
     try:
         result = await ConnectorRunner(session).test_connection(connector_id)
     except ConnectorError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=sanitize_error_message(exc)) from exc
+    await audit_admin_action(
+        session,
+        action="connector_tested",
+        actor=current_user,
+        client_id=connector.environment.client_id,
+        resource_type="client_connector",
+        resource_id=connector.id,
+        request=request,
+        details={"status": result.get("status"), "message": result.get("message")},
+    )
+    await session.commit()
     if result.get("status") == "error":
         return {"status": "error", "message": result.get("message") or "Connector test failed"}
     return result
@@ -540,21 +828,43 @@ async def test_connector(
 )
 async def run_connector(
     connector_id: UUID,
+    http_request: Request,
     payload: ConnectorRunRequest | None = None,
     current_user: User = Depends(get_current_user_with_rbac("admin_soc")),
     session: AsyncSession = Depends(get_db_session),
 ) -> ConnectorRunResponse:
-    request = payload or ConnectorRunRequest()
+    connector = await _get_connector_or_404(session, connector_id)
+    run_request = payload or ConnectorRunRequest()
     try:
         result = await ConnectorRunner(session).run(
             connector_id,
-            data_types=request.data_types,
-            start_time=request.start_time,
-            end_time=request.end_time,
+            data_types=run_request.data_types,
+            start_time=run_request.start_time,
+            end_time=run_request.end_time,
             created_by=current_user.id,
         )
     except ConnectorError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=sanitize_error_message(exc)) from exc
+    await audit_admin_action(
+        session,
+        action="connector_run_completed",
+        actor=current_user,
+        client_id=connector.environment.client_id,
+        resource_type="client_connector",
+        resource_id=connector.id,
+        request=http_request,
+        details={
+            "status": result.get("status"),
+            "connector_run_id": result.get("connector_run_id"),
+            "records_collected": result.get("records_collected"),
+            "records_normalized": result.get("records_normalized"),
+            "records_created": result.get("records_created"),
+            "records_updated": result.get("records_updated"),
+            "records_skipped": result.get("records_skipped"),
+            "records_failed": result.get("records_failed"),
+        },
+    )
+    await session.commit()
     return ConnectorRunResponse.model_validate(result)
 
 

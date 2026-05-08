@@ -192,6 +192,12 @@ class Alert(Base):
         JSONB, nullable=True,
         comment="Structured evidence summary from correlation engine",
     )
+    fingerprint: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
+        index=True,
+        comment="Application-level dedup fingerprint for correlation-created alerts.",
+    )
 
     # ------------------------------------------------------------------
     # Audit

@@ -4,7 +4,9 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from backend.services.secrets import sanitize_error_message, sanitize_headers_config
 
 
 class ConnectorTemplateCreate(BaseModel):
@@ -100,6 +102,28 @@ class ClientConnectorRead(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
+    @field_validator("last_error", mode="before")
+    @classmethod
+    def sanitize_last_error(cls, value: str | None) -> str | None:
+        return sanitize_error_message(value) if value else None
+
+
+class ConnectorScheduleUpdate(BaseModel):
+    schedule_enabled: bool | None = None
+    schedule_interval_minutes: int | None = Field(default=None, ge=1)
+
+
+class ConnectorScheduleEnableRequest(BaseModel):
+    schedule_interval_minutes: int = Field(ge=1)
+
+
+class ConnectorScheduleRead(BaseModel):
+    connector_id: UUID
+    schedule_enabled: bool
+    schedule_interval_minutes: int | None
+    last_run_at: datetime | None
+    next_run_at: datetime | None
+
 
 class ConnectorAuthProfileCreate(BaseModel):
     auth_type: str = Field(min_length=1, max_length=64)
@@ -137,6 +161,11 @@ class ConnectorAuthProfileRead(BaseModel):
     updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+    @field_validator("headers_config", mode="before")
+    @classmethod
+    def sanitize_headers(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        return sanitize_headers_config(value)
 
 
 class ConnectorEndpointCreate(BaseModel):
@@ -190,6 +219,11 @@ class ConnectorHealthRead(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
+    @field_validator("last_error", mode="before")
+    @classmethod
+    def sanitize_health_error(cls, value: str | None) -> str | None:
+        return sanitize_error_message(value) if value else None
+
 
 class ConnectorRunRequest(BaseModel):
     data_types: list[str] | None = Field(default=None, max_length=20)
@@ -203,5 +237,13 @@ class ConnectorRunResponse(BaseModel):
     connector_run_id: str
     records_collected: int
     records_normalized: int
+    records_created: int = 0
+    records_updated: int = 0
+    records_skipped: int = 0
     records_failed: int
     error_message: str | None = None
+
+    @field_validator("error_message", mode="before")
+    @classmethod
+    def sanitize_run_error(cls, value: str | None) -> str | None:
+        return sanitize_error_message(value) if value else None
