@@ -72,6 +72,11 @@ Connector inventory includes scheduled connectors, due connectors, failed
 scheduled connectors, and the next scheduled connector run time. Health does
 not require Celery worker liveness.
 
+Hunt runtime preflight reuses these health components to decide whether a hunt
+can run normally, can run in degraded mode, or is blocked by required runtime
+configuration. See `docs/backend-hunt-runtime.md` for the profile mapping and
+degraded-mode policy.
+
 Retention health reports whether cleanup is enabled, confirms dry-run support,
 and lists the configured retention windows. Health checks never execute
 retention cleanup.
@@ -110,3 +115,6 @@ backend structure. Optional integrations are warnings.
   is added.
 - Migration status is best-effort. It does not run migrations.
 - NLP health deliberately avoids loading large models.
+
+See `docs/backend-runbook.md` for the controlled validation sequence and
+`docs/backend-hunt-runtime.md` for hunt-specific preflight behavior.

@@ -1,3 +1,24 @@
+# HUNTER Docker Compose profile guide
+#
+# Default lightweight dev stack:
+#   docker compose up
+#
+# Backend API only with core dependencies:
+#   docker compose up postgres redis minio vault backend
+#
+# Optional profiles:
+#   Worker tasks:        docker compose --profile worker up
+#   Search/log demo:     docker compose --profile search up
+#   CTI demo:            docker compose --profile cti up
+#   SOC demo:            docker compose --profile soc up
+#   AI/NLP demo:         docker compose --profile ai up
+#   Monitoring demo:     docker compose --profile monitoring up
+#   VPN demo:            docker compose --profile vpn up
+#   Reverse proxy demo:  docker compose --profile proxy up
+#
+# The default profile intentionally starts only:
+# postgres, redis, minio, vault, backend, frontend.
+
 services:
   postgres:
     image: postgres:15
@@ -45,6 +66,10 @@ services:
   elasticsearch:
     image: elasticsearch:8.13.0
     container_name: hunter-elasticsearch
+    profiles:
+      - search
+      - cti
+      - soc
     restart: unless-stopped
     environment:
       discovery.type: single-node
@@ -68,6 +93,8 @@ services:
   kibana:
     image: kibana:8.13.0
     container_name: hunter-kibana
+    profiles:
+      - search
     restart: unless-stopped
     environment:
       ELASTICSEARCH_HOSTS: http://elasticsearch:9200
@@ -75,13 +102,15 @@ services:
       elasticsearch:
         condition: service_healthy
     ports:
-      - "0.0.0.0:5601:5601"
+      - "127.0.0.1:5601:5601"
     networks:
       - hunter_net
 
   logstash:
     image: logstash:8.13.0
     container_name: hunter-logstash
+    profiles:
+      - search
     restart: unless-stopped
     depends_on:
       elasticsearch:
@@ -113,6 +142,8 @@ services:
   rabbitmq:
     image: rabbitmq:3.13-management
     container_name: hunter-rabbitmq
+    profiles:
+      - cti
     restart: unless-stopped
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER}
@@ -120,7 +151,7 @@ services:
     command: sh -c "rabbitmq-plugins enable --offline rabbitmq_prometheus && rabbitmq-server"
     ports:
       - "127.0.0.1:5672:5672"
-      - "0.0.0.0:15672:15672"
+      - "127.0.0.1:15672:15672"
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
     healthcheck:
@@ -135,6 +166,8 @@ services:
   misp_db:
     image: mariadb:11
     container_name: hunter-misp-db
+    profiles:
+      - cti
     restart: unless-stopped
     environment:
       MYSQL_ROOT_PASSWORD: ${MISP_DB_ROOT_PASSWORD}
@@ -149,6 +182,8 @@ services:
   misp:
     image: ghcr.io/misp/misp-docker/misp-core:latest
     container_name: hunter-misp
+    profiles:
+      - cti
     restart: unless-stopped
     depends_on:
       postgres:
@@ -173,8 +208,8 @@ services:
       MISP_ADMIN_PASSPHRASE: ${MISP_ADMIN_PASSPHRASE}
       DISABLE_SSL_REDIRECT: "true"
     ports:
-      - "0.0.0.0:8081:80"
-      - "0.0.0.0:8443:443"
+      - "127.0.0.1:8081:80"
+      - "127.0.0.1:8443:443"
     volumes:
       - misp_config:/var/www/MISP/app/Config
       - misp_files:/var/www/MISP/app/files
@@ -186,6 +221,8 @@ services:
   opencti:
     image: opencti/platform:latest
     container_name: hunter-opencti
+    profiles:
+      - cti
     restart: unless-stopped
     depends_on:
       elasticsearch:
@@ -219,13 +256,15 @@ services:
       RABBITMQ__USERNAME: ${RABBITMQ_DEFAULT_USER}
       RABBITMQ__PASSWORD: ${RABBITMQ_DEFAULT_PASSWORD}
     ports:
-      - "0.0.0.0:8080:8080"
+      - "127.0.0.1:8080:8080"
     networks:
       - hunter_net
 
   connector-misp:
     image: opencti/connector-misp:latest
     container_name: hunter-connector-misp
+    profiles:
+      - cti
     restart: unless-stopped
     depends_on:
       - opencti
@@ -266,6 +305,8 @@ services:
   cassandra:
     image: cassandra:4.1
     container_name: hunter-cassandra
+    profiles:
+      - soc
     restart: unless-stopped
     environment:
       CASSANDRA_CLUSTER_NAME: hunter
@@ -281,6 +322,8 @@ services:
   thehive:
     image: strangebee/thehive:5.4.11-1
     container_name: hunter-thehive
+    profiles:
+      - soc
     restart: unless-stopped
     depends_on:
       elasticsearch:
@@ -301,7 +344,7 @@ services:
         "/data/files",
       ]
     ports:
-      - "0.0.0.0:9002:9000"
+      - "127.0.0.1:9002:9000"
     volumes:
       - thehive_data:/data
     networks:
@@ -310,6 +353,8 @@ services:
   cortex:
     image: thehiveproject/cortex:4.0.1-1
     container_name: hunter-cortex
+    profiles:
+      - soc
     restart: unless-stopped
     depends_on:
       elasticsearch:
@@ -326,7 +371,7 @@ services:
         "/tmp/cortex-jobs",
       ]
     ports:
-      - "0.0.0.0:9001:9001"
+      - "127.0.0.1:9001:9001"
     volumes:
       - cortex_jobs:/tmp/cortex-jobs
       - /var/run/docker.sock:/var/run/docker.sock
@@ -337,9 +382,11 @@ services:
   mitre-navigator:
     image: ghcr.io/mitre-attack/attack-navigator:v5.2.0
     container_name: hunter-mitre-navigator
+    profiles:
+      - soc
     restart: unless-stopped
     ports:
-      - "0.0.0.0:8082:4200"
+      - "127.0.0.1:8082:4200"
     networks:
       - hunter_net
 
@@ -347,6 +394,7 @@ services:
     image: opensearchproject/opensearch:3.2.0
     container_name: hunter-shuffle-opensearch
     profiles:
+      - soc
       - soar
     restart: unless-stopped
     environment:
@@ -378,6 +426,7 @@ services:
     container_name: hunter-shuffle-backend
     hostname: shuffle-backend
     profiles:
+      - soc
       - soar
     restart: unless-stopped
     depends_on:
@@ -404,6 +453,7 @@ services:
     image: ghcr.io/shuffle/shuffle-orborus:latest
     container_name: hunter-shuffle-orborus
     profiles:
+      - soc
       - soar
     restart: unless-stopped
     depends_on:
@@ -428,6 +478,7 @@ services:
     image: ghcr.io/shuffle/shuffle-frontend:latest
     container_name: hunter-shuffle-frontend
     profiles:
+      - soc
       - soar
     restart: unless-stopped
     depends_on:
@@ -435,7 +486,7 @@ services:
     environment:
       BACKEND_HOSTNAME: shuffle-backend
     ports:
-      - "0.0.0.0:3003:80"
+      - "127.0.0.1:3003:80"
     networks:
       - hunter_net
 
@@ -523,6 +574,8 @@ services:
   ollama:
     image: ollama/ollama:latest
     container_name: hunter-ollama
+    profiles:
+      - ai
     restart: unless-stopped
     entrypoint: ["/bin/sh", "-c", "ollama serve & sleep 10 && ollama pull llama3.2 && wait"]
     volumes:
@@ -539,6 +592,8 @@ services:
   postgres-exporter:
     image: prometheuscommunity/postgres-exporter:latest
     container_name: hunter-postgres-exporter
+    profiles:
+      - monitoring
     restart: unless-stopped
     environment:
       DATA_SOURCE_NAME: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable
@@ -551,6 +606,8 @@ services:
   redis-exporter:
     image: oliver006/redis_exporter:latest
     container_name: hunter-redis-exporter
+    profiles:
+      - monitoring
     restart: unless-stopped
     environment:
       REDIS_ADDR: redis://redis:6379
@@ -564,18 +621,19 @@ services:
   elasticsearch-exporter:
     image: prometheuscommunity/elasticsearch-exporter:latest
     container_name: hunter-elasticsearch-exporter
+    profiles:
+      - monitoring
     restart: unless-stopped
     command:
       - --es.uri=http://elasticsearch:9200
-    depends_on:
-      elasticsearch:
-        condition: service_healthy
     networks:
       - hunter_net
 
   cadvisor:
     image: gcr.io/cadvisor/cadvisor:latest
     container_name: hunter-cadvisor
+    profiles:
+      - monitoring
     restart: unless-stopped
     privileged: true
     devices:
@@ -592,6 +650,8 @@ services:
   node-exporter:
     image: prom/node-exporter:latest
     container_name: hunter-node-exporter
+    profiles:
+      - monitoring
     restart: unless-stopped
     command:
       - --path.rootfs=/host
@@ -604,6 +664,8 @@ services:
   prometheus:
     image: prom/prometheus:latest
     container_name: hunter-prometheus
+    profiles:
+      - monitoring
     restart: unless-stopped
     depends_on:
       backend:
@@ -612,8 +674,6 @@ services:
         condition: service_started
       redis-exporter:
         condition: service_started
-      rabbitmq:
-        condition: service_healthy
       elasticsearch-exporter:
         condition: service_started
       cadvisor:
@@ -633,6 +693,8 @@ services:
   grafana:
     image: grafana/grafana:latest
     container_name: hunter-grafana
+    profiles:
+      - monitoring
     restart: unless-stopped
     depends_on:
       prometheus:
@@ -646,7 +708,7 @@ services:
       GF_SERVER_ROOT_URL: "%(protocol)s://%(domain)s/grafana/"
       GF_SERVER_SERVE_FROM_SUB_PATH: "true"
     ports:
-      - "0.0.0.0:3001:3000"
+      - "127.0.0.1:3001:3000"
     volumes:
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
@@ -681,6 +743,8 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     container_name: hunter-celery-worker
+    profiles:
+      - worker
     restart: unless-stopped
     env_file:
       - .env
@@ -702,6 +766,8 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     container_name: hunter-celery-beat
+    profiles:
+      - worker
     restart: unless-stopped
     env_file:
       - .env
@@ -736,6 +802,8 @@ services:
       context: ./nginx
       dockerfile: Dockerfile
     container_name: hunter-nginx
+    profiles:
+      - proxy
     restart: unless-stopped
     environment:
       HUNTER_TLS_CERT_CN: ${HUNTER_TLS_CERT_CN:-localhost}
@@ -745,9 +813,9 @@ services:
       frontend:
         condition: service_started
     ports:
-      - "0.0.0.0:80:80"
-      - "0.0.0.0:443:443"
-      - "0.0.0.0:8090:8090"
+      - "127.0.0.1:80:80"
+      - "127.0.0.1:443:443"
+      - "127.0.0.1:8090:8090"
     networks:
       - hunter_net
 

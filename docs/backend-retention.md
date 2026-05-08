@@ -97,3 +97,7 @@ Health checks expose only the retention policy state and never execute cleanup.
 - Report and MinIO object deletion require a future explicit storage lifecycle
   design.
 - The Celery task exists but is not scheduled by default.
+
+See `docs/backend-runbook.md` before running retention in a controlled
+environment. Real cleanup should follow a reviewed dry-run summary and should
+use disposable test data first.

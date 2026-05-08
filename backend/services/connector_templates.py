@@ -71,7 +71,12 @@ BUILTIN_CONNECTOR_TEMPLATES: tuple[BuiltinConnectorTemplate, ...] = (
         name="Generic JSON Upload",
         vendor="Generic",
         category="File Upload",
-        description="Metadata template for JSON uploads through the universal ingestion API.",
+        description=(
+            "PUSH-BASED: data arrives via the universal ingestion API "
+            "(POST /admin/clients/{client_id}/ingest/logs etc.). "
+            "POST /admin/connectors/{id}/run is not supported for this type — "
+            "use the ingestion API endpoints instead."
+        ),
         default_base_url=None,
         supported_auth_types=["NO_AUTH"],
         supported_data_types=["alerts", "logs", "assets", "vulnerabilities"],
@@ -80,7 +85,11 @@ BUILTIN_CONNECTOR_TEMPLATES: tuple[BuiltinConnectorTemplate, ...] = (
         name="Generic Webhook",
         vendor="Generic",
         category="Webhook",
-        description="Metadata template for push-based webhook ingestion.",
+        description=(
+            "PUSH-BASED: external systems push events to the ingestion API. "
+            "POST /admin/connectors/{id}/run is not supported for this type — "
+            "configure the external system to POST to the ingestion API instead."
+        ),
         default_base_url=None,
         supported_auth_types=["API_KEY_HEADER", "BEARER_TOKEN", "CUSTOM_HEADERS", "NO_AUTH"],
         supported_data_types=["alerts", "logs", "assets", "vulnerabilities"],
@@ -89,7 +98,12 @@ BUILTIN_CONNECTOR_TEMPLATES: tuple[BuiltinConnectorTemplate, ...] = (
         name="Generic Syslog",
         vendor="Generic",
         category="Syslog",
-        description="Metadata template for syslog ingestion.",
+        description=(
+            "PUSH-BASED: syslog events arrive via a dedicated listener. "
+            "POST /admin/connectors/{id}/run is not supported for this type — "
+            "a syslog listener must be configured separately to forward events "
+            "to the ingestion API."
+        ),
         default_base_url=None,
         supported_auth_types=["NO_AUTH"],
         supported_data_types=["logs", "dns_events", "proxy_events", "firewall_events"],

@@ -138,3 +138,6 @@ section can be done later without changing the review/publish workflow.
    the PDF. PDF regeneration remains optional because it depends on WeasyPrint
    and MinIO availability.
 3. Client-facing report editing is intentionally not implemented.
+
+See `docs/backend-api-index.md` for frontend route wiring and
+`docs/backend-manual-review.md` for PDF/template follow-up items.

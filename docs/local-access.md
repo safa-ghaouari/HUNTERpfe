@@ -42,7 +42,7 @@ The real local credentials are stored in the root `.env` file. That file is giti
 
 ## Optional Profiles
 
-- Shuffle SOAR: `docker compose --profile soar up -d`
+- Shuffle SOAR: `docker compose --profile soc up -d`
   - Frontend: http://localhost:3003
   - Backend API: http://localhost:5001
 - WireGuard: `docker compose --profile vpn up -d wireguard`

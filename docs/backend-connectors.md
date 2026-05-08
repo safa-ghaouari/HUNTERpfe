@@ -38,15 +38,25 @@ Connector configuration is managed through admin-only routes:
 - `PATCH /admin/connectors/{connector_id}`
 - `GET /admin/connectors/{connector_id}/endpoints`
 - `POST /admin/connectors/{connector_id}/endpoints`
+- `PATCH /admin/connectors/{connector_id}/endpoints/{endpoint_id}`
+- `DELETE /admin/connectors/{connector_id}/endpoints/{endpoint_id}`
 - `GET /admin/connectors/{connector_id}/mappings`
 - `POST /admin/connectors/{connector_id}/mappings`
+- `PATCH /admin/connectors/{connector_id}/mappings/{mapping_id}`
+- `DELETE /admin/connectors/{connector_id}/mappings/{mapping_id}`
+- `GET /admin/connectors/{connector_id}/auth-profile`
 - `POST /admin/connectors/{connector_id}/auth-profile`
 - `PATCH /admin/connectors/{connector_id}/auth-profile`
+- `GET /admin/connectors/{connector_id}/runs`
 
 Auth profile routes never return secret values. Optional `secret_values` payload
 fields are written to Vault only and are not stored in PostgreSQL.
 Raw `headers_config` secrets are rejected unless the value is a Vault reference
 such as `secret:bearer_token`; read responses mask any legacy raw values.
+
+Endpoint delete is a soft disable (`enabled=false`) so existing connector
+history remains intact. Mapping delete removes the mapping row after connector
+ownership validation because mappings do not currently have an `enabled` flag.
 
 Connector create/update, auth profile changes, endpoint/mapping creation,
 connection tests, and manual runs create sanitized audit records.
@@ -68,7 +78,43 @@ Connector normalization now reports dedup counters: created, updated, skipped,
 and failed records. `ConnectorRun` rows are still created even when a run only
 sees duplicate records. See `docs/backend-deduplication.md`.
 
+---
+
+## Pull vs Push Connector Types
+
+Connector templates fall into two categories. The frontend **must not** show the
+"Run connector" action for push-based types.
+
+### Pull-based (support `POST /admin/connectors/{id}/run`)
+
+| Template | Category | How data arrives |
+|----------|----------|-----------------|
+| Secureworks Taegis XDR | XDR | Runner calls Secureworks REST API |
+| OpenVAS / Greenbone | Vulnerability Scanner | Runner calls GMP API |
+| Generic REST API | API | Runner calls configured endpoints |
+
+### Push-based (do NOT use `POST /admin/connectors/{id}/run`)
+
+| Template | Category | How data arrives |
+|----------|----------|-----------------|
+| Generic JSON Upload | File Upload | SOC analyst posts to `POST /admin/clients/{client_id}/ingest/logs` (or assets/vulnerabilities) |
+| Generic Webhook | Webhook | External system posts events to the ingestion API |
+| Generic Syslog | Syslog | Syslog listener forwards events to the ingestion API |
+
+Calling `POST /run` on a push-based connector raises `ConnectorConfigurationError`
+because these classes intentionally do not implement `collect_data()`.
+
+**Frontend guidance:** use `ConnectorTemplate.category` to distinguish types.
+Categories `"File Upload"`, `"Webhook"`, and `"Syslog"` are push-based.
+The template `description` field also starts with `"PUSH-BASED:"` for these types.
+Display a message directing the user to the ingestion API instead of a run button.
+
 For private/internal APIs, set `connection_mode` to `API_VIA_VPN` and attach a
 `vpn_connection_id` from the same client environment. VPN private material is
 stored in Vault; connector responses expose only the VPN connection metadata
 identifier. See `docs/backend-vpn.md` for the WireGuard/VPN model and routes.
+
+Runtime resource planning is handled by the hunt execution-plan/preflight APIs.
+External connectors such as Secureworks and generic REST APIs usually require
+no local Docker profile; Sigma/search, CTI, SOC, AI, worker, and VPN behavior is
+described in `docs/backend-hunt-runtime.md`.

@@ -31,6 +31,7 @@ from backend.integrations.wireguard_client import (
 )
 from backend.models.client import Client
 from backend.models.vpn import VPNConnection, VPNHealthCheck, VPNPeer
+from backend.services.secrets import sanitize_error_message
 
 logger = logging.getLogger(__name__)
 
@@ -158,13 +159,13 @@ async def revoke_vpn_connection(session: AsyncSession, vpn_connection: VPNConnec
                 delete_secret(peer.vault_path)
                 deleted_paths.add(peer.vault_path)
             except Exception as exc:
-                logger.warning("Could not delete VPN peer secret %s: %s", peer.vault_path, exc)
+                logger.warning("Could not delete VPN peer secret from Vault: %s", sanitize_error_message(exc))
 
     if vpn_connection.vault_path and vpn_connection.vault_path not in deleted_paths:
         try:
             delete_secret(vpn_connection.vault_path)
         except Exception as exc:
-            logger.warning("Could not delete VPN connection secret %s: %s", vpn_connection.vault_path, exc)
+            logger.warning("Could not delete VPN connection secret from Vault: %s", sanitize_error_message(exc))
 
     if vpn_connection.vpn_type.lower() == "wireguard":
         await asyncio.to_thread(remove_peer_config, str(vpn_connection.id))

@@ -38,10 +38,13 @@ from backend.schemas.connectors import (
     ConnectorAuthProfileUpdate,
     ConnectorEndpointCreate,
     ConnectorEndpointRead,
+    ConnectorEndpointUpdate,
     ConnectorFieldMappingCreate,
     ConnectorFieldMappingRead,
+    ConnectorFieldMappingUpdate,
     ConnectorHealthRead,
     ConnectorRunRequest,
+    ConnectorRunRead,
     ConnectorRunResponse,
     ConnectorScheduleEnableRequest,
     ConnectorScheduleRead,
@@ -88,6 +91,28 @@ async def _get_connector_or_404(session: AsyncSession, connector_id: UUID) -> Cl
     if connector is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Connector not found")
     return connector
+
+
+async def _get_connector_endpoint_or_404(
+    session: AsyncSession,
+    connector_id: UUID,
+    endpoint_id: UUID,
+) -> ConnectorEndpoint:
+    endpoint = await session.get(ConnectorEndpoint, endpoint_id)
+    if endpoint is None or endpoint.connector_id != connector_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Connector endpoint not found")
+    return endpoint
+
+
+async def _get_connector_mapping_or_404(
+    session: AsyncSession,
+    connector_id: UUID,
+    mapping_id: UUID,
+) -> ConnectorFieldMapping:
+    mapping = await session.get(ConnectorFieldMapping, mapping_id)
+    if mapping is None or mapping.connector_id != connector_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Connector mapping not found")
+    return mapping
 
 
 async def _get_template_or_404(session: AsyncSession, template_id: UUID) -> ConnectorTemplate:
@@ -656,6 +681,68 @@ async def create_connector_endpoint(
     return ConnectorEndpointRead.model_validate(endpoint)
 
 
+@router.patch(
+    "/admin/connectors/{connector_id}/endpoints/{endpoint_id}",
+    response_model=ConnectorEndpointRead,
+    status_code=status.HTTP_200_OK,
+)
+async def update_connector_endpoint(
+    connector_id: UUID,
+    endpoint_id: UUID,
+    payload: ConnectorEndpointUpdate,
+    request: Request,
+    current_user: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+) -> ConnectorEndpointRead:
+    connector = await _get_connector_or_404(session, connector_id)
+    endpoint = await _get_connector_endpoint_or_404(session, connector_id, endpoint_id)
+    payload_data = payload.model_dump(exclude_unset=True)
+    _apply_present_fields(endpoint, payload)
+    await audit_admin_action(
+        session,
+        action="connector_endpoint_updated",
+        actor=current_user,
+        client_id=connector.environment.client_id,
+        resource_type="connector_endpoint",
+        resource_id=endpoint.id,
+        request=request,
+        details={"connector_id": str(connector_id), "fields": sorted(payload_data.keys())},
+    )
+    await session.commit()
+    await session.refresh(endpoint)
+    return ConnectorEndpointRead.model_validate(endpoint)
+
+
+@router.delete(
+    "/admin/connectors/{connector_id}/endpoints/{endpoint_id}",
+    response_model=ConnectorEndpointRead,
+    status_code=status.HTTP_200_OK,
+)
+async def disable_connector_endpoint(
+    connector_id: UUID,
+    endpoint_id: UUID,
+    request: Request,
+    current_user: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+) -> ConnectorEndpointRead:
+    connector = await _get_connector_or_404(session, connector_id)
+    endpoint = await _get_connector_endpoint_or_404(session, connector_id, endpoint_id)
+    endpoint.enabled = False
+    await audit_admin_action(
+        session,
+        action="connector_endpoint_disabled",
+        actor=current_user,
+        client_id=connector.environment.client_id,
+        resource_type="connector_endpoint",
+        resource_id=endpoint.id,
+        request=request,
+        details={"connector_id": str(connector_id)},
+    )
+    await session.commit()
+    await session.refresh(endpoint)
+    return ConnectorEndpointRead.model_validate(endpoint)
+
+
 @router.get(
     "/admin/connectors/{connector_id}/mappings",
     response_model=list[ConnectorFieldMappingRead],
@@ -701,6 +788,85 @@ async def create_connector_mapping(
     await session.commit()
     await session.refresh(mapping)
     return ConnectorFieldMappingRead.model_validate(mapping)
+
+
+@router.patch(
+    "/admin/connectors/{connector_id}/mappings/{mapping_id}",
+    response_model=ConnectorFieldMappingRead,
+    status_code=status.HTTP_200_OK,
+)
+async def update_connector_mapping(
+    connector_id: UUID,
+    mapping_id: UUID,
+    payload: ConnectorFieldMappingUpdate,
+    request: Request,
+    current_user: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+) -> ConnectorFieldMappingRead:
+    connector = await _get_connector_or_404(session, connector_id)
+    mapping = await _get_connector_mapping_or_404(session, connector_id, mapping_id)
+    payload_data = payload.model_dump(exclude_unset=True)
+    _apply_present_fields(mapping, payload)
+    await audit_admin_action(
+        session,
+        action="connector_mapping_updated",
+        actor=current_user,
+        client_id=connector.environment.client_id,
+        resource_type="connector_field_mapping",
+        resource_id=mapping.id,
+        request=request,
+        details={"connector_id": str(connector_id), "fields": sorted(payload_data.keys())},
+    )
+    await session.commit()
+    await session.refresh(mapping)
+    return ConnectorFieldMappingRead.model_validate(mapping)
+
+
+@router.delete(
+    "/admin/connectors/{connector_id}/mappings/{mapping_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def delete_connector_mapping(
+    connector_id: UUID,
+    mapping_id: UUID,
+    request: Request,
+    current_user: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+) -> None:
+    connector = await _get_connector_or_404(session, connector_id)
+    mapping = await _get_connector_mapping_or_404(session, connector_id, mapping_id)
+    await audit_admin_action(
+        session,
+        action="connector_mapping_deleted",
+        actor=current_user,
+        client_id=connector.environment.client_id,
+        resource_type="connector_field_mapping",
+        resource_id=mapping.id,
+        request=request,
+        details={"connector_id": str(connector_id)},
+    )
+    await session.delete(mapping)
+    await session.commit()
+    return None
+
+
+@router.get(
+    "/admin/connectors/{connector_id}/auth-profile",
+    response_model=ConnectorAuthProfileRead,
+    status_code=status.HTTP_200_OK,
+)
+async def get_connector_auth_profile(
+    connector_id: UUID,
+    _: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+) -> ConnectorAuthProfileRead:
+    await _get_connector_or_404(session, connector_id)
+    profile = (
+        await session.execute(select(ConnectorAuthProfile).where(ConnectorAuthProfile.connector_id == connector_id))
+    ).scalar_one_or_none()
+    if profile is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Connector auth profile not found")
+    return _auth_profile_to_read(profile)
 
 
 @router.post(
@@ -866,6 +1032,32 @@ async def run_connector(
     )
     await session.commit()
     return ConnectorRunResponse.model_validate(result)
+
+
+@router.get(
+    "/admin/connectors/{connector_id}/runs",
+    response_model=list[ConnectorRunRead],
+    status_code=status.HTTP_200_OK,
+)
+async def list_connector_runs(
+    connector_id: UUID,
+    _: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+    limit: int = 50,
+    offset: int = 0,
+) -> list[ConnectorRunRead]:
+    await _get_connector_or_404(session, connector_id)
+    safe_limit = max(1, min(limit, 200))
+    safe_offset = max(0, offset)
+    statement = (
+        select(ConnectorRun)
+        .where(ConnectorRun.connector_id == connector_id)
+        .order_by(ConnectorRun.started_at.desc())
+        .limit(safe_limit)
+        .offset(safe_offset)
+    )
+    runs = (await session.execute(statement)).scalars().all()
+    return [ConnectorRunRead.model_validate(run) for run in runs]
 
 
 @router.get(

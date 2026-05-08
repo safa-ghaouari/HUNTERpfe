@@ -199,3 +199,10 @@ VPN connection.
 3. The legacy WireGuard config download route intentionally reconstructs a
    client config for admins from Vault. This is preserved for compatibility and
    should be reviewed before allowing broader operator roles.
+
+## Final Documentation References
+
+- `docs/backend-api-index.md` lists frontend-facing routes and role boundaries.
+- `docs/backend-secrets.md` documents Vault-first secret handling.
+- `docs/backend-audit.md` documents sanitized audit logging.
+- `docs/backend-manual-review.md` tracks remaining production-readiness items.

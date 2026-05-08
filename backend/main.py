@@ -21,7 +21,7 @@ from backend.api.routes.client_logs import router as client_logs_router
 from backend.api.routes.clients import router as clients_router
 from backend.api.routes.collections import router as collections_router
 from backend.api.routes.connectors import router as connectors_router
-from backend.api.routes.hunting import router as hunting_router
+from backend.api.routes.hunting import hunts_router, router as hunting_router
 from backend.api.routes.notifications import router as notifications_router
 from backend.api.routes.openvas import router as openvas_router
 from backend.api.routes.platform import client_router as client_platform_router
@@ -228,6 +228,7 @@ app.include_router(sources_router)
 app.include_router(collections_router)
 app.include_router(connectors_router)
 app.include_router(hunting_router)
+app.include_router(hunts_router)
 app.include_router(platform_router)
 app.include_router(client_platform_router)
 app.include_router(alerts_router)

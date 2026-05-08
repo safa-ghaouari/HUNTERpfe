@@ -302,3 +302,6 @@ application-level fingerprint and existing triage state is preserved. See
 5. **`services/correlation.py` is not removed.** It handles the Elasticsearch alert creation path
    used by the original hunt runner. It can be unified with Phase 8 in a follow-up once the
    Elasticsearch dependency is reviewed.
+
+For frontend route wiring, use the correlation entries in
+`docs/backend-api-index.md`.

@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from backend.services.secrets import sanitize_error_message, sanitize_headers_config
+from backend.services.secrets import sanitize_error_message, sanitize_headers_config, sanitize_secret_data
 
 
 class ConnectorTemplateCreate(BaseModel):
@@ -181,6 +181,19 @@ class ConnectorEndpointCreate(BaseModel):
     enabled: bool = True
 
 
+class ConnectorEndpointUpdate(BaseModel):
+    data_type: str | None = Field(default=None, min_length=1, max_length=64)
+    method: str | None = Field(default=None, min_length=1, max_length=16)
+    path: str | None = Field(default=None, min_length=1)
+    query_params: dict[str, Any] | None = None
+    body_template: dict[str, Any] | None = None
+    response_data_path: str | None = None
+    pagination_type: str | None = Field(default=None, max_length=64)
+    pagination_config: dict[str, Any] | None = None
+    schedule_interval: int | None = Field(default=None, ge=1)
+    enabled: bool | None = None
+
+
 class ConnectorEndpointRead(ConnectorEndpointCreate):
     id: UUID
     connector_id: UUID
@@ -189,12 +202,24 @@ class ConnectorEndpointRead(ConnectorEndpointCreate):
 
     model_config = ConfigDict(from_attributes=True)
 
+    @field_validator("query_params", "body_template", "pagination_config", mode="before")
+    @classmethod
+    def sanitize_endpoint_config(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        return sanitize_secret_data(value) if value is not None else None
+
 
 class ConnectorFieldMappingCreate(BaseModel):
     source_field: str = Field(min_length=1)
     target_field: str = Field(min_length=1, max_length=255)
     transform_rule: dict[str, Any] | None = None
     required: bool = False
+
+
+class ConnectorFieldMappingUpdate(BaseModel):
+    source_field: str | None = Field(default=None, min_length=1)
+    target_field: str | None = Field(default=None, min_length=1, max_length=255)
+    transform_rule: dict[str, Any] | None = None
+    required: bool | None = None
 
 
 class ConnectorFieldMappingRead(ConnectorFieldMappingCreate):
@@ -246,4 +271,24 @@ class ConnectorRunResponse(BaseModel):
     @field_validator("error_message", mode="before")
     @classmethod
     def sanitize_run_error(cls, value: str | None) -> str | None:
+        return sanitize_error_message(value) if value else None
+
+
+class ConnectorRunRead(BaseModel):
+    id: UUID
+    connector_id: UUID
+    started_at: datetime
+    finished_at: datetime | None
+    status: str
+    records_collected: int
+    records_normalized: int
+    records_failed: int
+    error_message: str | None
+    created_by: UUID | None
+
+    model_config = ConfigDict(from_attributes=True)
+
+    @field_validator("error_message", mode="before")
+    @classmethod
+    def sanitize_error(cls, value: str | None) -> str | None:
         return sanitize_error_message(value) if value else None

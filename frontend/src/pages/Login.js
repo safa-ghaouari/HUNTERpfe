@@ -163,22 +163,24 @@ export default function Login() {
             Protected by RBAC | TLS | audit logging
           </div>
 
-          <div className="login-preview" aria-label="Preview credentials">
-            <div className="login-preview__header">Preview credentials</div>
-            <div className="login-preview__row">
-              {PREVIEW_CREDENTIALS.map((account) => (
-                <button
-                  key={account.email}
-                  className="login-preview__btn"
-                  type="button"
-                  onClick={() => usePreviewCredential(account)}
-                >
-                  <span className="login-preview__role">{account.role}</span>
-                  <span className="login-preview__email">{account.email}</span>
-                </button>
-              ))}
+          {process.env.NODE_ENV !== "production" && (
+            <div className="login-preview" aria-label="Preview credentials">
+              <div className="login-preview__header">Preview credentials</div>
+              <div className="login-preview__row">
+                {PREVIEW_CREDENTIALS.map((account) => (
+                  <button
+                    key={account.email}
+                    className="login-preview__btn"
+                    type="button"
+                    onClick={() => usePreviewCredential(account)}
+                  >
+                    <span className="login-preview__role">{account.role}</span>
+                    <span className="login-preview__email">{account.email}</span>
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
 
         </div>
       </section>
