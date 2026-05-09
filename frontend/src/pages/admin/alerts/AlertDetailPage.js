@@ -12,6 +12,8 @@ import AlertEvidencePanel from "../../../components/alerts/AlertEvidencePanel";
 import AlertTriagePanel from "../../../components/alerts/AlertTriagePanel";
 import AlertFeedbackPanel from "../../../components/alerts/AlertFeedbackPanel";
 import VerdictSuggestionCard from "../../../components/alerts/VerdictSuggestionCard";
+import MitreMappingsPanel from "../../../components/mitre/MitreMappingsPanel";
+import EnrichmentRunPanel from "../../../components/enrichment/EnrichmentRunPanel";
 import { alerts } from "../../../services/alertsApi";
 
 function fdt(v) { return v ? new Date(v).toLocaleString() : "—"; }
@@ -19,7 +21,7 @@ function tc(v) {
   return String(v || "").replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-const TABS = ["overview", "evidence", "triage", "suggestion", "feedback"];
+const TABS = ["overview", "evidence", "triage", "suggestion", "feedback", "mitre", "enrichment"];
 
 function OverviewTab({ alert, navigate }) {
   return (
@@ -247,7 +249,9 @@ export default function AlertDetailPage() {
             onApply={(s) => { setSuggestion(s); selectTab("triage"); }}
           />
         )}
-        {activeTab === "feedback"   && <AlertFeedbackPanel alertId={alertId} />}
+        {activeTab === "feedback"    && <AlertFeedbackPanel alertId={alertId} />}
+        {activeTab === "mitre"       && <MitreMappingsPanel entityType="alert" entityId={alertId} />}
+        {activeTab === "enrichment"  && <EnrichmentRunPanel entityType="alert" entityId={alertId} />}
       </div>
     </AdminLayout>
   );

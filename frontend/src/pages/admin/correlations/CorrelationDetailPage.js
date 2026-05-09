@@ -8,6 +8,8 @@ import {
 import CorrelationSeverityBadge from "../../../components/correlations/CorrelationSeverityBadge";
 import RiskScoreBadge from "../../../components/correlations/RiskScoreBadge";
 import EvidencePanel from "../../../components/correlations/EvidencePanel";
+import MitreMappingsPanel from "../../../components/mitre/MitreMappingsPanel";
+import EnrichmentRunPanel from "../../../components/enrichment/EnrichmentRunPanel";
 import { correlations } from "../../../services/correlationApi";
 
 function fdt(v) { return v ? new Date(v).toLocaleString() : "—"; }
@@ -15,7 +17,7 @@ function tc(v) {
   return String(v || "").replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-const TABS = ["overview", "evidence", "recommendation"];
+const TABS = ["overview", "evidence", "recommendation", "mitre", "enrichment"];
 
 function OverviewTab({ finding, navigate }) {
   return (
@@ -193,9 +195,11 @@ export default function CorrelationDetailPage() {
           ))}
         </div>
 
-        {activeTab === "overview"       && <OverviewTab finding={finding} navigate={navigate} />}
-        {activeTab === "evidence"       && <EvidenceTab finding={finding} />}
-        {activeTab === "recommendation" && <RecommendationTab finding={finding} />}
+        {activeTab === "overview"        && <OverviewTab finding={finding} navigate={navigate} />}
+        {activeTab === "evidence"        && <EvidenceTab finding={finding} />}
+        {activeTab === "recommendation"  && <RecommendationTab finding={finding} />}
+        {activeTab === "mitre"           && <MitreMappingsPanel entityType="correlation" entityId={correlationId} />}
+        {activeTab === "enrichment"      && <EnrichmentRunPanel entityType="correlation" entityId={correlationId} />}
       </div>
     </AdminLayout>
   );

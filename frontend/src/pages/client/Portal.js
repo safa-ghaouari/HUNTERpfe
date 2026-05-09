@@ -163,12 +163,6 @@ function ClientAlertsView() {
                 <p>{detail.description}</p>
               </div>
             )}
-            {detail.raw_log_ref && (
-              <div className="detail-json">
-                <div className="detail-json__label">Log reference</div>
-                <pre>{detail.raw_log_ref}</pre>
-              </div>
-            )}
           </div>
         </Drawer>
       )}

@@ -879,7 +879,9 @@ function AdminSourcesView() {
           <div className="detail-section">
             <DetailRow label="Type" value={tc(detail.type)} />
             <DetailRow label="URL" value={detail.url} mono />
-            <DetailRow label="Vault path" value={detail.api_key_vault_path} mono />
+            {detail.api_key_vault_path && (
+              <DetailRow label="API key" value={<StatusPill tone="success">Stored in Vault</StatusPill>} />
+            )}
             <DetailRow label="Poll interval" value={`${detail.polling_interval_minutes} min`} />
             <DetailRow label="Status" value={detail.is_active ? "Active" : "Disabled"} />
             <DetailRow label="Consecutive failures" value={detail.consecutive_failures} />

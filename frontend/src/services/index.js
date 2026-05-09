@@ -15,7 +15,7 @@ export { reports } from "./reportsApi";
 export { platform } from "./platformApi";
 export { secureworks } from "./secureworksApi";
 export { openvas } from "./openvasApi";
-export { correlation, correlations } from "./correlationApi";
+export { correlation, correlations, clientCorrelations } from "./correlationApi";
 export { dashboards } from "./dashboardsApi";
 export { sourceHealth } from "./sourceHealthApi";
 export { notifications } from "./notificationsApi";

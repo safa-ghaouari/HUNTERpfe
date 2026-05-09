@@ -7,7 +7,7 @@ import {
 } from "../../../components/PortalShell";
 import SecretInput from "../../../components/connectors/SecretInput";
 import { ConnectorStatusBadge } from "../../../components/connectors/ConnectorTypeBadge";
-import { AUTH_TYPES } from "../../../utils/connectorUtils";
+import { AUTH_TYPES, isPushConnector } from "../../../utils/connectorUtils";
 import { connectors } from "../../../services/connectorsApi";
 
 function tc(v) {
@@ -20,27 +20,43 @@ const AUTH_TYPE_OPTS = Object.entries(AUTH_TYPES).map(([value, label]) => ({ val
 
 // ── Overview Tab ──────────────────────────────────────────────────────────────
 
+const PUSH_INSTRUCTIONS = {
+  SYSLOG:      "This connector listens for incoming syslog messages. Configure your device to send syslog to the HUNTER collector endpoint on the designated port.",
+  WEBHOOK:     "This connector receives data via HTTP POST. Configure your source system to POST events to the HUNTER webhook endpoint URL shown in the Endpoints tab.",
+  FILE_UPLOAD: "This connector ingests data from uploaded files. Use the client ingest API or drag-and-drop a JSON/CSV file from the client portal.",
+};
+
+const PUSH_MODES = new Set(["SYSLOG", "WEBHOOK", "FILE_UPLOAD", "MANUAL_IMPORT"]);
+
 function OverviewTab({ connector, onTest, onRun, testing, running, testResult }) {
+  const isPush = PUSH_MODES.has(connector.connection_mode) ||
+                 isPushConnector({ category: connector.connection_mode, description: connector.description });
+  const pushInstructions = PUSH_INSTRUCTIONS[connector.connection_mode];
+
   return (
     <>
       <Panel
         title="Connector details"
         actions={
           <div style={{ display: "flex", gap: ".5rem" }}>
-            <button
-              className="portal-button portal-button--secondary portal-button--sm"
-              onClick={onTest}
-              disabled={testing}
-            >
-              {testing ? "Testing…" : "Test connection"}
-            </button>
-            <button
-              className="portal-button portal-button--primary portal-button--sm"
-              onClick={onRun}
-              disabled={running}
-            >
-              {running ? "Running…" : "Run now"}
-            </button>
+            {!isPush && (
+              <button
+                className="portal-button portal-button--secondary portal-button--sm"
+                onClick={onTest}
+                disabled={testing}
+              >
+                {testing ? "Testing…" : "Test connection"}
+              </button>
+            )}
+            {!isPush && (
+              <button
+                className="portal-button portal-button--primary portal-button--sm"
+                onClick={onRun}
+                disabled={running}
+              >
+                {running ? "Running…" : "Run now"}
+              </button>
+            )}
           </div>
         }
       >
@@ -48,7 +64,7 @@ function OverviewTab({ connector, onTest, onRun, testing, running, testResult })
           <DetailRow label="Name"         value={connector.name} />
           <DetailRow label="Status"       value={<ConnectorStatusBadge status={connector.status} />} />
           <DetailRow label="Mode"         value={tc(connector.connection_mode)} />
-          <DetailRow label="Base URL"     value={connector.base_url || "—"} mono />
+          {!isPush && <DetailRow label="Base URL" value={connector.base_url || "—"} mono />}
           <DetailRow label="Schedule"     value={connector.schedule_enabled ? `Every ${connector.schedule_interval_minutes} min` : "Disabled"} />
           <DetailRow label="Last tested"  value={fdt(connector.last_tested_at)} />
           <DetailRow label="Last success" value={fdt(connector.last_success_at)} />
@@ -57,6 +73,13 @@ function OverviewTab({ connector, onTest, onRun, testing, running, testResult })
           )}
         </div>
       </Panel>
+      {isPush && (
+        <Panel title="Push-based connector — ingestion instructions">
+          <p style={{ margin: 0, fontSize: ".9rem", lineHeight: 1.6, color: "var(--text-2)" }}>
+            {pushInstructions || "This is a push-based connector. Data is sent to HUNTER by the source system rather than pulled on a schedule."}
+          </p>
+        </Panel>
+      )}
       {testResult && (
         <Panel title="Test result">
           <pre style={{ margin: 0, fontSize: ".85rem", overflowX: "auto", whiteSpace: "pre-wrap" }}>

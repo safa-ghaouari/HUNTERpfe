@@ -4,12 +4,14 @@ import { useAuth } from "../../contexts/AuthContext";
 import PortalShell from "../PortalShell";
 
 const CLIENT_NAV_ITEMS = [
-  { key: "dashboard",     label: "Overview",       icon: "dashboard", section: "main" },
-  { key: "alerts",        label: "My Alerts",      icon: "alerts",    section: "main" },
-  { key: "reports",       label: "Reports",        icon: "reports",   section: "main" },
-  { key: "iocs",          label: "Threat Intel",   icon: "iocs",      section: "main" },
-  { key: "assets",        label: "Assets",         icon: "platform",  section: "main" },
-  { key: "notifications", label: "Notifications",  icon: "bell",      section: "main" },
+  { key: "dashboard",       label: "Overview",       icon: "dashboard", section: "main" },
+  { key: "alerts",          label: "My Alerts",      icon: "alerts",    section: "main" },
+  { key: "correlations",    label: "Correlations",   icon: "jobs",      section: "main" },
+  { key: "reports",         label: "Reports",        icon: "reports",   section: "main" },
+  { key: "recommendations", label: "Recommendations",icon: "platform",  section: "main" },
+  { key: "iocs",            label: "Threat Intel",   icon: "iocs",      section: "main" },
+  { key: "assets",          label: "Assets",         icon: "platform",  section: "main" },
+  { key: "notifications",   label: "Notifications",  icon: "bell",      section: "main" },
 ];
 
 function deriveActiveKey(pathname) {

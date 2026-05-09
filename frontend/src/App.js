@@ -36,6 +36,31 @@ import AlertDetailPage       from "./pages/admin/alerts/AlertDetailPage";
 import ClientAlertsPage      from "./pages/client/ClientAlertsPage";
 import ClientAlertDetailPage from "./pages/client/ClientAlertDetailPage";
 
+// Phase F7 — Reports
+import ReportsPage           from "./pages/admin/reports/ReportsPage";
+import ReportDetailPage      from "./pages/admin/reports/ReportDetailPage";
+import ClientReportsPage     from "./pages/client/ClientReportsPage";
+import ClientReportDetailPage from "./pages/client/ClientReportDetailPage";
+
+// Phase F6 — MITRE, Sigma, Enrichment
+import MitreTechniquesPage       from "./pages/admin/mitre/MitreTechniquesPage";
+import SigmaRulesPage            from "./pages/admin/sigma/SigmaRulesPage";
+import SigmaRuleDetailPage       from "./pages/admin/sigma/SigmaRuleDetailPage";
+import SigmaExecutionsPage       from "./pages/admin/sigma/SigmaExecutionsPage";
+import SigmaResultsPage          from "./pages/admin/sigma/SigmaResultsPage";
+import EnrichmentProvidersPage   from "./pages/admin/enrichment/EnrichmentProvidersPage";
+import EnrichmentResultsPage     from "./pages/admin/enrichment/EnrichmentResultsPage";
+
+// Phase F8 — Platform health, audit logs, retention, client features
+import PlatformHealthPage        from "./pages/admin/platform/PlatformHealthPage";
+import AuditLogsPage             from "./pages/admin/audit/AuditLogsPage";
+import RetentionPage             from "./pages/admin/retention/RetentionPage";
+import ClientDashboardPage       from "./pages/client/ClientDashboardPage";
+import ClientCorrelationsPage    from "./pages/client/ClientCorrelationsPage";
+import ClientCorrelationDetailPage from "./pages/client/ClientCorrelationDetailPage";
+import ClientAssetsPage          from "./pages/client/ClientAssetsPage";
+import ClientRecommendationsPage from "./pages/client/ClientRecommendationsPage";
+
 function RoleRedirect() {
   const { isAuthenticated, role } = useAuth();
 
@@ -122,12 +147,58 @@ export default function App() {
             element={<AdminRoute><AlertsPage /></AdminRoute>}
           />
 
+          {/* F7 — Reports (detail before list; both before /:section catch-all) */}
+          <Route path="/admin/reports/:reportId"
+            element={<AdminRoute><ReportDetailPage /></AdminRoute>}
+          />
+          <Route path="/admin/reports"
+            element={<AdminRoute><ReportsPage /></AdminRoute>}
+          />
+
+          {/* F6 — MITRE */}
+          <Route path="/admin/mitre"
+            element={<AdminRoute><MitreTechniquesPage /></AdminRoute>}
+          />
+
+          {/* F6 — Sigma (literal routes before dynamic :ruleId) */}
+          <Route path="/admin/sigma/rules"
+            element={<AdminRoute><SigmaRulesPage /></AdminRoute>}
+          />
+          <Route path="/admin/sigma/rules/:ruleId"
+            element={<AdminRoute><SigmaRuleDetailPage /></AdminRoute>}
+          />
+          <Route path="/admin/sigma/executions"
+            element={<AdminRoute><SigmaExecutionsPage /></AdminRoute>}
+          />
+          <Route path="/admin/sigma/results"
+            element={<AdminRoute><SigmaResultsPage /></AdminRoute>}
+          />
+
+          {/* F6 — Enrichment */}
+          <Route path="/admin/enrichment/providers"
+            element={<AdminRoute><EnrichmentProvidersPage /></AdminRoute>}
+          />
+          <Route path="/admin/enrichment/results"
+            element={<AdminRoute><EnrichmentResultsPage /></AdminRoute>}
+          />
+
           {/* F3 — Connector routes (literal "templates" beats :connectorId in RRv6) */}
           <Route path="/admin/connectors/templates"
             element={<AdminRoute><ConnectorTemplatesPage /></AdminRoute>}
           />
           <Route path="/admin/connectors/:connectorId"
             element={<AdminRoute><ConnectorDetailPage /></AdminRoute>}
+          />
+
+          {/* F8 — Platform health, audit logs, retention */}
+          <Route path="/admin/platform"
+            element={<AdminRoute><PlatformHealthPage /></AdminRoute>}
+          />
+          <Route path="/admin/audit-logs"
+            element={<AdminRoute><AuditLogsPage /></AdminRoute>}
+          />
+          <Route path="/admin/retention"
+            element={<AdminRoute><RetentionPage /></AdminRoute>}
           />
 
           {/* Convenience redirect for multi-segment legacy path */}
@@ -148,12 +219,39 @@ export default function App() {
 
           {/* ── Client portal routes ─────────────────────────────────────── */}
 
+          {/* F8 — Client dashboard (literal path before /:section catch-all) */}
+          <Route path="/client/dashboard"
+            element={<ClientRoute><ClientDashboardPage /></ClientRoute>}
+          />
+
+          {/* F7 — Client reports (literal paths before /:section catch-all) */}
+          <Route path="/client/reports/:reportId"
+            element={<ClientRoute><ClientReportDetailPage /></ClientRoute>}
+          />
+          <Route path="/client/reports"
+            element={<ClientRoute><ClientReportsPage /></ClientRoute>}
+          />
+
           {/* F5 — Client alerts (literal paths before /:section catch-all) */}
           <Route path="/client/alerts/:alertId"
             element={<ClientRoute><ClientAlertDetailPage /></ClientRoute>}
           />
           <Route path="/client/alerts"
             element={<ClientRoute><ClientAlertsPage /></ClientRoute>}
+          />
+
+          {/* F8 — Client correlations, assets, recommendations */}
+          <Route path="/client/correlations/:correlationId"
+            element={<ClientRoute><ClientCorrelationDetailPage /></ClientRoute>}
+          />
+          <Route path="/client/correlations"
+            element={<ClientRoute><ClientCorrelationsPage /></ClientRoute>}
+          />
+          <Route path="/client/assets"
+            element={<ClientRoute><ClientAssetsPage /></ClientRoute>}
+          />
+          <Route path="/client/recommendations"
+            element={<ClientRoute><ClientRecommendationsPage /></ClientRoute>}
           />
 
           <Route

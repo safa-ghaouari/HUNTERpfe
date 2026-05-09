@@ -102,7 +102,9 @@ function OverviewTab({ client }) {
         <DetailRow label="Secureworks URL" value={client.secureworks_url || "—"} mono />
         <DetailRow label="WireGuard key"   value={client.wireguard_public_key ? "Configured" : "—"} />
         <DetailRow label="Created"         value={fdt(client.created_at)} />
-        <DetailRow label="Vault path"      value={client.api_key_vault_path} mono />
+        {client.api_key_vault_path && (
+          <DetailRow label="API key" value={<StatusPill tone="success">Stored in Vault</StatusPill>} />
+        )}
       </div>
     </Panel>
   );

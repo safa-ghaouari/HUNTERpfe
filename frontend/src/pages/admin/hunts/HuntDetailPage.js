@@ -247,16 +247,13 @@ function ResultsTab({ hunt }) {
         {rs.report_id && (
           <button
             className="portal-button portal-button--secondary portal-button--sm"
-            onClick={() => navigate(`/admin/reports`)}
+            onClick={() => navigate(`/admin/reports/${rs.report_id}`)}
           >
-            View reports →
+            View report →
           </button>
         )}
       </div>
 
-      <div style={{ marginTop: "1.25rem", fontSize: ".82rem", color: "var(--text-2)", borderTop: "1px solid var(--border)", paddingTop: ".75rem" }}>
-        Full correlation and alert detail pages are available in later phases. Use the links above to navigate to those sections.
-      </div>
     </Panel>
   );
 }
