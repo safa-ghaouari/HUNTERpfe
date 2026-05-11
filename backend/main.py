@@ -32,6 +32,7 @@ from backend.api.routes.attack_navigator import router as attack_navigator_route
 from backend.api.routes.client_assets import router as client_assets_router
 from backend.api.routes.reports import router as reports_router
 from backend.api.routes.retention import router as retention_router
+from backend.api.routes.client_integrations import router as client_integrations_router
 from backend.api.routes.secureworks import router as secureworks_router
 from backend.api.routes.sigma import router as sigma_router
 from backend.api.routes.source_health import router as source_health_router
@@ -215,8 +216,8 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.allowed_origins_list,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "Origin", "X-Requested-With"],
 )
 
 # ── Existing routes ────────────────────────────────────────────────────────
@@ -255,5 +256,6 @@ app.include_router(vpn_router)
 app.include_router(attack_navigator_router)
 app.include_router(client_assets_router)
 app.include_router(retention_router)
+app.include_router(client_integrations_router)
 
 Instrumentator().instrument(app).expose(app, include_in_schema=False, endpoint="/metrics")

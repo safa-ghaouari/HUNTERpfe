@@ -45,6 +45,45 @@ def _ensure_client_scope(user: User) -> UUID:
     return user.client_id
 
 
+@router.get("/admin/assets", response_model=list[AssetResponse], status_code=status.HTTP_200_OK)
+async def list_admin_assets(
+    current_user: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+    client_id: UUID | None = Query(default=None),
+    asset_type: AssetType | None = Query(default=None),
+    criticality: AssetCriticality | None = Query(default=None),
+    is_active: bool | None = Query(default=None),
+    limit: int = Query(default=50, le=200),
+    offset: int = 0,
+) -> list[AssetResponse]:
+    """Return assets across all clients — admin only."""
+    stmt = select(Asset)
+    if client_id is not None:
+        stmt = stmt.where(Asset.client_id == client_id)
+    if asset_type is not None:
+        stmt = stmt.where(Asset.asset_type == asset_type)
+    if criticality is not None:
+        stmt = stmt.where(Asset.criticality == criticality)
+    if is_active is not None:
+        stmt = stmt.where(Asset.is_active == is_active)
+    stmt = stmt.order_by(Asset.created_at.desc()).limit(limit).offset(offset)
+    result = (await session.execute(stmt)).scalars().all()
+    return [AssetResponse.model_validate(a) for a in result]
+
+
+@router.get("/admin/assets/{asset_id}", response_model=AssetResponse, status_code=status.HTTP_200_OK)
+async def get_admin_asset(
+    asset_id: UUID,
+    _: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+) -> AssetResponse:
+    """Return a single asset by ID — admin only."""
+    asset = await session.get(Asset, asset_id)
+    if asset is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found.")
+    return AssetResponse.model_validate(asset)
+
+
 @router.get("/client/assets", response_model=list[AssetResponse], status_code=status.HTTP_200_OK)
 async def list_client_assets(
     current_user: User = Depends(get_current_user_with_rbac("client")),

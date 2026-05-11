@@ -31,7 +31,6 @@ class SourceResponse(BaseModel):
     name: str
     type: SourceType
     url: str | None = None
-    api_key_vault_path: str | None = None
     client_id: UUID | None = None
     is_active: bool
     polling_interval_minutes: int

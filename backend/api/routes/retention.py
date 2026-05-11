@@ -22,6 +22,16 @@ async def get_policy(_: User = Depends(require_admin_soc)) -> RetentionPolicyRea
     return RetentionPolicyRead.model_validate(asdict(get_retention_policy()))
 
 
+@router.patch("/policy", response_model=RetentionPolicyRead, status_code=status.HTTP_200_OK)
+async def update_policy(
+    _: User = Depends(require_admin_soc),
+) -> RetentionPolicyRead:
+    """Retention policy is read from environment variables and cannot be changed
+    at runtime. Returns the current effective policy. To change the policy,
+    update the relevant environment variables and restart the service."""
+    return RetentionPolicyRead.model_validate(asdict(get_retention_policy()))
+
+
 @router.post("/dry-run", response_model=RetentionRunSummary, status_code=status.HTTP_200_OK)
 async def retention_dry_run(
     request: Request,

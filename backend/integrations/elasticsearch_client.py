@@ -25,7 +25,10 @@ def client_logs_index_name(client_id: UUID) -> str:
 
 @lru_cache(maxsize=1)
 def get_elasticsearch_client() -> Elasticsearch:
-    return Elasticsearch(settings.elasticsearch_url, request_timeout=30)
+    kwargs: dict = {"request_timeout": 30}
+    if settings.elasticsearch_username and settings.elastic_password:
+        kwargs["basic_auth"] = (settings.elasticsearch_username, settings.elastic_password)
+    return Elasticsearch(settings.elasticsearch_url, **kwargs)
 
 
 def ensure_client_logs_index(client_id: UUID) -> str:

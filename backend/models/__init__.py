@@ -93,6 +93,9 @@ from backend.models.notification import Notification
 from backend.models.hunt_schedule import HuntSchedule
 from backend.models.redirection import RedirectionRecommendation
 
+# ── Group 12: Client self-service integrations ─────────────────────────────
+from backend.models.client_integration import ClientIntegration
+
 __all__ = [
     # Base
     "Base",
@@ -135,6 +138,7 @@ __all__ = [
     "EnrichmentProvider",
     "EnrichmentResult",
     "HuntingJob",
+    "ClientIntegration",
     "HuntSchedule",
     "InternalTelemetryEvent",
     "IoC",

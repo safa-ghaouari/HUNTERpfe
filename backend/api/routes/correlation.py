@@ -179,6 +179,23 @@ async def get_admin_correlation(
 # ---------------------------------------------------------------------------
 
 
+@router.get("/client/correlations/{finding_id}")
+async def get_client_correlation(
+    finding_id: UUID,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """Get a single correlation finding scoped to the authenticated client."""
+    if current_user.role != UserRole.CLIENT or not current_user.client_id:
+        raise HTTPException(status_code=403, detail="Client access only")
+
+    finding = await session.get(CorrelationFinding, finding_id)
+    if not finding or finding.client_id != current_user.client_id:
+        raise HTTPException(status_code=404, detail="Finding not found")
+
+    return _client_finding_view(finding)
+
+
 @router.get("/client/correlations")
 async def list_client_correlations(
     severity: str | None = None,

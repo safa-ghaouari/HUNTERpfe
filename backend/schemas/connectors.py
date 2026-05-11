@@ -88,7 +88,6 @@ class ClientConnectorRead(BaseModel):
     connection_mode: str
     base_url: str | None
     status: str
-    vault_path: str | None
     vpn_connection_id: UUID | None
     last_tested_at: datetime | None
     last_success_at: datetime | None

@@ -36,7 +36,6 @@ class ClientResponse(BaseModel):
     id: UUID
     name: str
     vpn_ip: str | None = None
-    api_key_vault_path: str
     is_active: bool
     created_at: datetime
     connection_type: ConnectionType | None = None

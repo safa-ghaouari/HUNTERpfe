@@ -60,6 +60,7 @@ import ClientCorrelationsPage    from "./pages/client/ClientCorrelationsPage";
 import ClientCorrelationDetailPage from "./pages/client/ClientCorrelationDetailPage";
 import ClientAssetsPage          from "./pages/client/ClientAssetsPage";
 import ClientRecommendationsPage from "./pages/client/ClientRecommendationsPage";
+import ClientIntegrationsPage   from "./pages/client/ClientIntegrationsPage";
 
 function RoleRedirect() {
   const { isAuthenticated, role } = useAuth();
@@ -252,6 +253,9 @@ export default function App() {
           />
           <Route path="/client/recommendations"
             element={<ClientRoute><ClientRecommendationsPage /></ClientRoute>}
+          />
+          <Route path="/client/integrations"
+            element={<ClientRoute><ClientIntegrationsPage /></ClientRoute>}
           />
 
           <Route

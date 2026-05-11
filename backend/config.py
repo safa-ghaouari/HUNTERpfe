@@ -30,6 +30,8 @@ class Settings(BaseSettings):
 
     redis_url: str = Field(alias="REDIS_URL")
     elasticsearch_url: str = Field(alias="ELASTICSEARCH_URL")
+    elasticsearch_username: str | None = Field(default=None, alias="ELASTICSEARCH_USERNAME")
+    elastic_password: str | None = Field(default=None, alias="ELASTIC_PASSWORD")
     celery_broker_url: str | None = Field(default=None, alias="CELERY_BROKER_URL")
     celery_result_backend: str | None = Field(default=None, alias="CELERY_RESULT_BACKEND")
     collection_scheduler_interval_seconds: int = Field(

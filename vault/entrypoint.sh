@@ -24,7 +24,7 @@ echo "[vault] API is up."
 INITIALIZED=$(curl -s http://127.0.0.1:8200/v1/sys/init | jq -r '.initialized')
 if [ "$INITIALIZED" != "true" ]; then
     echo "[vault] First run — initializing..."
-    vault operator init -key-shares=1 -key-threshold=1 -format=json > "$INIT_FILE"
+    vault operator init -key-shares=3 -key-threshold=2 -format=json > "$INIT_FILE"
     chmod 600 "$INIT_FILE"
     echo "[vault] Initialized. Keys saved."
 fi
@@ -32,9 +32,11 @@ fi
 # ── 4. Unseal if sealed ────────────────────────────────────────────────────
 SEALED=$(curl -s http://127.0.0.1:8200/v1/sys/seal-status | jq -r '.sealed')
 if [ "$SEALED" = "true" ]; then
-    echo "[vault] Unsealing..."
-    UNSEAL_KEY=$(jq -r '.unseal_keys_b64[0]' "$INIT_FILE")
-    vault operator unseal "$UNSEAL_KEY" > /dev/null
+    echo "[vault] Unsealing (requires 2 of 3 keys)..."
+    UNSEAL_KEY_0=$(jq -r '.unseal_keys_b64[0]' "$INIT_FILE")
+    UNSEAL_KEY_1=$(jq -r '.unseal_keys_b64[1]' "$INIT_FILE")
+    vault operator unseal "$UNSEAL_KEY_0" > /dev/null
+    vault operator unseal "$UNSEAL_KEY_1" > /dev/null
     echo "[vault] Unsealed."
 fi
 
@@ -63,7 +65,7 @@ else
         -policy=root \
         -orphan=true \
         -no-default-policy \
-        -ttl=87600h \
+        -ttl=8760h \
         > /dev/null
     echo "[vault] Service token created: $CUSTOM_TOKEN"
 fi

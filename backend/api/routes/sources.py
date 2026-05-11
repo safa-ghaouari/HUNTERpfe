@@ -135,6 +135,28 @@ async def get_source(
     return SourceResponse.model_validate(source)
 
 
+@router.delete("/{source_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_source(
+    source_id: UUID,
+    request: Request,
+    current_user: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+) -> None:
+    source = await _get_source_or_404(source_id, session)
+    await audit_admin_action(
+        session,
+        action="source_deleted",
+        actor=current_user,
+        client_id=source.client_id,
+        resource_type="source",
+        resource_id=source.id,
+        request=request,
+        details={"name": source.name, "type": source.type.value},
+    )
+    await session.delete(source)
+    await session.commit()
+
+
 @router.patch("/{source_id}", response_model=SourceResponse, status_code=status.HTTP_200_OK)
 async def update_source(
     source_id: UUID,

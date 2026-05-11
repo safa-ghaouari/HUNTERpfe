@@ -15,6 +15,7 @@ const CLIENT_ITEMS = [
   { key: "iocs",           label: "Threat Intel",   icon: "iocs",      section: "main" },
   { key: "assets",         label: "Assets",         icon: "platform",  section: "main" },
   { key: "notifications",  label: "Notifications",  icon: "bell",      section: "main" },
+  { key: "integrations",  label: "Integrations",   icon: "connectors", section: "settings" },
 ];
 
 function tc(v) { return String(v || "").replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase()); }

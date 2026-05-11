@@ -16,6 +16,17 @@ from backend.services.secrets import sanitize_secret_data
 # ---------------------------------------------------------------------------
 
 
+class IoCClientRead(BaseModel):
+    """Minimal IOC view safe for client consumption."""
+
+    id: UUID
+    type: str
+    value: str
+    severity: Severity
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class AlertClientRead(BaseModel):
     """Alert view exposed to the authenticated client — no SOC-internal fields."""
 
@@ -32,6 +43,7 @@ class AlertClientRead(BaseModel):
     triage_started_at: datetime | None = None
     triage_closed_at: datetime | None = None
     evidence_summary: dict | None = None
+    iocs: list[IoCClientRead] = []
     created_at: datetime
     updated_at: datetime
 

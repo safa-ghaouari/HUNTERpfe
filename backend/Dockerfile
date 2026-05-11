@@ -76,13 +76,6 @@ RUN pip install --no-cache-dir \
     "pySigma==0.11.17" \
     "pySigma-backend-elasticsearch==1.1.2"
 
-# ── Layer 9: Test dependencies ────────────────────────────────────────────────
-RUN pip install --no-cache-dir \
-    "pytest==8.2.2" \
-    "pytest-asyncio==0.23.7" \
-    "httpx==0.28.1" \
-    "pytest-mock==3.14.0"
-
 # ── spaCy model — direct wheel install (avoids malformed URL from `spacy download`) ──
 RUN pip install --no-cache-dir \
     "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.7.1/en_core_web_sm-3.7.1-py3-none-any.whl"
@@ -92,5 +85,8 @@ COPY scripts ./scripts
 COPY sigma_rules ./sigma_rules
 
 EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
+    CMD curl -f http://localhost:8000/health || exit 1
 
 CMD ["uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8000"]
