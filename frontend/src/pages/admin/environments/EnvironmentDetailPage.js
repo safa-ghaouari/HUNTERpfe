@@ -13,25 +13,95 @@ function tc(v) {
 }
 function fdt(v) { return v ? new Date(v).toLocaleString() : "—"; }
 
+function accessStatusTone(s) {
+  if (s === "connected")  return "success";
+  if (s === "failed")     return "critical";
+  if (s === "configured") return "warning";
+  return "neutral";
+}
+
 const TABS = ["overview", "connectors"];
 
-function OverviewTab({ env }) {
+// ── Overview Tab ──────────────────────────────────────────────────────────────
+
+function OverviewTab({ env, onCheckAccess, checking }) {
+  const isWireguard = env.access_method === "wireguard";
+  const isManual    = env.access_method === "manual";
+
   return (
-    <Panel title="Environment details">
-      <div className="detail-section">
-        <DetailRow label="Name"          value={env.name} />
-        <DetailRow label="Type"          value={tc(env.environment_type)} />
-        <DetailRow label="Technology"    value={env.technology_name || "—"} />
-        <DetailRow label="Description"   value={env.description || "—"} />
-        <DetailRow label="Network scope" value={env.network_scope || "—"} />
-        <DetailRow label="Timezone"      value={env.timezone || "—"} />
-        <DetailRow label="Status"        value={<StatusPill tone={env.is_active ? "success" : "neutral"}>{env.is_active ? "Active" : "Inactive"}</StatusPill>} />
-        <DetailRow label="Created"       value={fdt(env.created_at)} />
-        <DetailRow label="Updated"       value={fdt(env.updated_at)} />
-      </div>
-    </Panel>
+    <>
+      <Panel
+        title="Environment details"
+        actions={
+          <button
+            className="portal-button portal-button--secondary portal-button--sm"
+            onClick={onCheckAccess}
+            disabled={checking}
+          >
+            {checking ? "Checking…" : "Check access"}
+          </button>
+        }
+      >
+        <div className="detail-section">
+          <DetailRow label="Name"             value={env.name} />
+          <DetailRow label="Type"             value={tc(env.environment_type)} />
+          <DetailRow label="Access method"    value={tc(env.access_method)} />
+          <DetailRow
+            label="Access status"
+            value={
+              <StatusPill tone={accessStatusTone(env.access_status)}>
+                {tc(env.access_status || "unknown")}
+              </StatusPill>
+            }
+          />
+          {env.last_access_check_message && (
+            <DetailRow label="Last check" value={env.last_access_check_message} />
+          )}
+          {env.last_access_check_at && (
+            <DetailRow label="Checked at" value={fdt(env.last_access_check_at)} />
+          )}
+          <DetailRow label="Technology"       value={env.technology_name || "—"} />
+          <DetailRow label="Description"      value={env.description || "—"} />
+          <DetailRow label="Network scope"    value={env.network_scope || "—"} />
+          <DetailRow label="Timezone"         value={env.timezone || "—"} />
+          <DetailRow
+            label="Status"
+            value={
+              <StatusPill tone={env.is_active ? "success" : "neutral"}>
+                {env.is_active ? "Active" : "Inactive"}
+              </StatusPill>
+            }
+          />
+          <DetailRow label="Created"          value={fdt(env.created_at)} />
+          <DetailRow label="Updated"          value={fdt(env.updated_at)} />
+        </div>
+      </Panel>
+
+      {(isWireguard || isManual) && (
+        <Panel title={isWireguard ? "WireGuard configuration" : "Manual access notes"}>
+          <div className="detail-section">
+            {isWireguard && (
+              <>
+                <DetailRow label="Interface"      value={env.wireguard_interface || "—"} mono />
+                <DetailRow label="Network range"  value={env.network_range || "—"} mono />
+                <DetailRow label="Gateway host"   value={env.gateway_host || "—"} mono />
+              </>
+            )}
+            <DetailRow label="Notes" value={env.access_notes || "—"} />
+          </div>
+          {isWireguard && (
+            <div style={{ marginTop: ".75rem", fontSize: ".85rem", color: "var(--text-2)", lineHeight: 1.5 }}>
+              WireGuard tunnels must be configured on the HUNTER server by your infrastructure team.
+              HUNTER only verifies reachability — it does not manage the VPN configuration.
+            </div>
+          )}
+        </Panel>
+      )}
+    </>
   );
 }
+
+// ── Connectors Tab ────────────────────────────────────────────────────────────
 
 function ConnectorsTab({ envId }) {
   const navigate = useNavigate();
@@ -86,30 +156,83 @@ function ConnectorsTab({ envId }) {
   );
 }
 
+// ── Access Check Result Panel ─────────────────────────────────────────────────
+
+function AccessCheckPanel({ result }) {
+  if (!result) return null;
+  const tone = result.success ? "success" : "critical";
+  return (
+    <Panel title="Access check result">
+      <div className="detail-section">
+        <DetailRow
+          label="Result"
+          value={<StatusPill tone={tone}>{result.success ? "Reachable" : "Unreachable"}</StatusPill>}
+        />
+        <DetailRow label="Step"    value={tc(result.step || "")} />
+        <DetailRow label="Message" value={result.message} />
+        {result.checked_at && (
+          <DetailRow label="Checked at" value={fdt(result.checked_at)} />
+        )}
+      </div>
+    </Panel>
+  );
+}
+
+// ── Main page ─────────────────────────────────────────────────────────────────
+
 export default function EnvironmentDetailPage() {
   const { environmentId } = useParams();
-  const navigate = useNavigate();
+  const navigate           = useNavigate();
+  const toast              = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const [env, setEnv]         = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError]     = useState("");
+  const [env, setEnv]           = useState(null);
+  const [loading, setLoading]   = useState(true);
+  const [error, setError]       = useState("");
+  const [checking, setChecking] = useState(false);
+  const [checkResult, setCheckResult] = useState(null);
 
   const tabParam  = searchParams.get("tab");
   const [activeTab, setActiveTab] = useState(TABS.includes(tabParam) ? tabParam : "overview");
 
   function selectTab(tab) {
     setActiveTab(tab);
+    setCheckResult(null);
     setSearchParams(tab !== "overview" ? { tab } : {}, { replace: true });
   }
 
-  useEffect(() => {
+  const loadEnv = useCallback(() => {
     setLoading(true);
     environments.get(environmentId)
       .then((r) => { setEnv(r.data); setError(""); })
       .catch((e) => setError(e.response?.data?.detail || "Environment not found."))
       .finally(() => setLoading(false));
   }, [environmentId]);
+
+  useEffect(() => { loadEnv(); }, [loadEnv]);
+
+  async function handleCheckAccess() {
+    setChecking(true);
+    setCheckResult(null);
+    try {
+      const r = await environments.checkAccess(environmentId);
+      setCheckResult(r.data);
+      setEnv((prev) => prev ? {
+        ...prev,
+        access_status: r.data.status,
+        last_access_check_status: r.data.status,
+        last_access_check_message: r.data.message,
+        last_access_check_at: r.data.checked_at,
+      } : prev);
+      toast(r.data.success ? "Network access confirmed." : "Network unreachable.", r.data.success ? "success" : "error");
+    } catch (err) {
+      const msg = err.response?.data?.detail || "Access check failed.";
+      setCheckResult({ success: false, status: "failed", step: "network_access", message: msg });
+      toast(msg, "error");
+    } finally {
+      setChecking(false);
+    }
+  }
 
   if (loading) {
     return (
@@ -123,7 +246,7 @@ export default function EnvironmentDetailPage() {
     return (
       <AdminLayout>
         <div className="portal-page-grid">
-          <ErrorState label="Could not load environment." detail={error} onRetry={() => navigate(0)} />
+          <ErrorState label="Could not load environment." detail={error} onRetry={loadEnv} />
         </div>
       </AdminLayout>
     );
@@ -135,7 +258,7 @@ export default function EnvironmentDetailPage() {
         <PortalPageHeader
           eyebrow="Environments"
           title={env.name}
-          subtitle={`${tc(env.environment_type)}${env.technology_name ? ` · ${env.technology_name}` : ""}`}
+          subtitle={`${tc(env.environment_type)} · ${tc(env.access_method)}${env.technology_name ? ` · ${env.technology_name}` : ""}`}
           actions={
             <button
               className="portal-button portal-button--secondary"
@@ -158,8 +281,13 @@ export default function EnvironmentDetailPage() {
           ))}
         </div>
 
-        {activeTab === "overview"    && <OverviewTab env={env} />}
-        {activeTab === "connectors"  && <ConnectorsTab envId={environmentId} />}
+        {activeTab === "overview" && (
+          <>
+            <OverviewTab env={env} onCheckAccess={handleCheckAccess} checking={checking} />
+            <AccessCheckPanel result={checkResult} />
+          </>
+        )}
+        {activeTab === "connectors" && <ConnectorsTab envId={environmentId} />}
       </div>
     </AdminLayout>
   );

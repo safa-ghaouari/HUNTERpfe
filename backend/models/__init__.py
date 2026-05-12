@@ -56,6 +56,8 @@ from backend.models.connectors import (
     ConnectorHealth,
     ConnectorRun,
     ConnectorTemplate,
+    ConnectorTemplateEndpoint,
+    ConnectorTemplateMapping,
 )
 from backend.models.normalized import NormalizedEvent, NormalizedObservable, Vulnerability
 from backend.models.vpn import VPNConnection, VPNHealthCheck, VPNPeer
@@ -133,6 +135,8 @@ __all__ = [
     "ConnectorHealth",
     "ConnectorRun",
     "ConnectorTemplate",
+    "ConnectorTemplateEndpoint",
+    "ConnectorTemplateMapping",
     "CorrelationFinding",
     "CorrelationMitreMapping",
     "EnrichmentProvider",

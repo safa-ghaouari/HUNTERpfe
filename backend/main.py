@@ -32,6 +32,7 @@ from backend.api.routes.attack_navigator import router as attack_navigator_route
 from backend.api.routes.client_assets import router as client_assets_router
 from backend.api.routes.reports import router as reports_router
 from backend.api.routes.retention import router as retention_router
+from backend.api.routes.agent_config import router as agent_config_router
 from backend.api.routes.client_integrations import router as client_integrations_router
 from backend.api.routes.secureworks import router as secureworks_router
 from backend.api.routes.sigma import router as sigma_router
@@ -257,5 +258,6 @@ app.include_router(attack_navigator_router)
 app.include_router(client_assets_router)
 app.include_router(retention_router)
 app.include_router(client_integrations_router)
+app.include_router(agent_config_router)
 
 Instrumentator().instrument(app).expose(app, include_in_schema=False, endpoint="/metrics")

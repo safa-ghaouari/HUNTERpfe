@@ -273,6 +273,11 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
         alerts_created = len(created_alerts)
         impacted_assets = len({alert.asset_id for alert in created_alerts if alert.asset_id is not None})
 
+        # Run Sigma scan linked to this hunt so Sigma alerts appear in the report
+        from backend.tasks.sigma_scan import run_sigma_scan_for_client as _sigma_scan
+        sigma_alerts = await _sigma_scan(job.client_id, hunting_job_id=job.id)
+        alerts_created += sigma_alerts
+
         report = Report(
             client_id=job.client_id,
             hunting_job_id=job.id,

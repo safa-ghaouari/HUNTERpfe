@@ -1,8 +1,8 @@
-"""Phase 3 — LangChain + Ollama (Mistral) RAG pipeline.
+"""Phase 3 — LangChain + Ollama (llama3.2) RAG pipeline.
 
 Generates a professional Threat Hunting Intelligence Summary by feeding
 the collection context (entries, IoC stats, NER entities, classification)
-to Mistral running locally via Ollama.
+to llama3.2 running locally via Ollama.
 
 Design:
   - Retrieval: the "retrieval" step is a TF-IDF selection of the most
@@ -21,7 +21,7 @@ Public API:
         ner_entities: list[dict],
         classification: dict,
     ) -> dict
-    # {"summary": "<text>", "model": "mistral", "source": "ollama"|"fallback"}
+    # {"summary": "<text>", "model": "llama3.2", "source": "ollama"|"fallback"}
 """
 
 from __future__ import annotations

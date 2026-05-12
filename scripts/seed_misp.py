@@ -218,8 +218,11 @@ def parse_args() -> argparse.Namespace:
 def main() -> int:
     args = parse_args()
     env = load_env(Path(args.env_file))
-    admin_email = args.admin_email or env.get("BOOTSTRAP_ADMIN_EMAIL") or "soc.admin@hunter.local"
-    admin_password = args.admin_password or env.get("BOOTSTRAP_ADMIN_PASSWORD") or "HunterAdmin2026Secure"
+    admin_email = args.admin_email or env.get("BOOTSTRAP_ADMIN_EMAIL")
+    admin_password = args.admin_password or env.get("BOOTSTRAP_ADMIN_PASSWORD")
+    if not admin_email or not admin_password:
+        print("ERROR: admin email/password must be supplied via --admin-email/--admin-password or BOOTSTRAP_ADMIN_EMAIL/BOOTSTRAP_ADMIN_PASSWORD in .env", flush=True)
+        return 1
 
     token = login(args.api_base_url, admin_email, admin_password)
     actions = upsert_sources(args.api_base_url, token, [*DEFAULT_SOURCES, *optional_sources(env)])

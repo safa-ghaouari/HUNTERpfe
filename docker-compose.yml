@@ -84,7 +84,7 @@ services:
       test:
         [
           "CMD-SHELL",
-          "curl -fsS -u elastic:${ELASTIC_PASSWORD} http://localhost:9200/_cluster/health | grep -q '\"status\"'",
+          "curl -fsS -u elastic:${ELASTIC_PASSWORD} http://localhost:9200/_cluster/health | grep -qE '\"status\":\"(green|yellow)\"'",
         ]
       interval: 20s
       timeout: 10s
@@ -133,10 +133,10 @@ services:
       - ./logstash/pipelines:/usr/share/logstash/pipeline:ro
       - logstash_data:/usr/share/logstash/data
     ports:
-      - "127.0.0.1:5044:5044"       # Beats (Filebeat / Winlogbeat / Auditbeat)
-      - "127.0.0.1:5514:5514/udp"   # Syslog UDP
-      - "127.0.0.1:5514:5514/tcp"   # Syslog TCP
-      - "127.0.0.1:8088:8088"       # HTTP JSON push (protected by basic auth)
+      - "10.9.21.53:5044:5044"       # Beats (Filebeat / Winlogbeat / Auditbeat)
+      - "10.9.21.53:5514:5514/udp"   # Syslog UDP
+      - "10.9.21.53:5514:5514/tcp"   # Syslog TCP
+      - "10.9.21.53:8088:8088"       # HTTP JSON push (protected by basic auth)
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:9600/_node/stats >/dev/null"]
       interval: 30s
@@ -222,7 +222,7 @@ services:
       DISABLE_SSL_REDIRECT: "true"
     ports:
       - "127.0.0.1:8081:80"
-      - "127.0.0.1:8443:443"
+      - "10.9.21.53:8443:443"
     volumes:
       - misp_config:/var/www/MISP/app/Config
       - misp_files:/var/www/MISP/app/files
@@ -557,7 +557,7 @@ services:
       - wireguard_config:/config
       - /lib/modules:/lib/modules:ro
     ports:
-      - "127.0.0.1:51820:51820/udp"
+      - "10.9.21.53:51820:51820/udp"
     sysctls:
       net.ipv4.conf.all.src_valid_mark: 1
     networks:
@@ -611,7 +611,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 15
-      start_period: 20s
+      start_period: 60s
     networks:
       - hunter_net
 
@@ -666,7 +666,7 @@ services:
     image: prometheuscommunity/elasticsearch-exporter:latest
     container_name: hunter-elasticsearch-exporter
     profiles:
-      - monitoring
+      - monitoring-search
     restart: unless-stopped
     command:
       - --es.uri=http://elasticsearch:9200
@@ -719,8 +719,6 @@ services:
       postgres-exporter:
         condition: service_started
       redis-exporter:
-        condition: service_started
-      elasticsearch-exporter:
         condition: service_started
       cadvisor:
         condition: service_started
@@ -864,9 +862,9 @@ services:
       frontend:
         condition: service_started
     ports:
-      - "127.0.0.1:80:80"
-      - "127.0.0.1:443:443"
-      - "127.0.0.1:8090:8090"
+      - "10.9.21.53:80:80"
+      - "10.9.21.53:443:443"
+      - "10.9.21.53:8090:8090"
     networks:
       - hunter_net
 

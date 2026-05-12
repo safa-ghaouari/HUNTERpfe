@@ -4,7 +4,6 @@
  * Verifies:
  *   - Login page renders the expected structure (brand, heading, inputs)
  *   - Password show/hide toggle changes input type
- *   - Preview-credential buttons fill in email and password fields
  *   - Form submission calls login() with the entered credentials
  *   - API errors are displayed in the UI
  *   - An already-authenticated user is redirected on mount
@@ -179,32 +178,6 @@ describe("show/hide password toggle", () => {
 
     act(() => { showBtn.click(); });
     expect(showBtn.textContent).toBe("SHOW");
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Preview credentials
-// ---------------------------------------------------------------------------
-
-describe("preview credential buttons", () => {
-  test("two preview buttons are rendered", () => {
-    renderLogin();
-    const btns = container.querySelectorAll(".login-preview__btn");
-    expect(btns.length).toBe(2);
-  });
-
-  test("first button fills in the SOC Admin email", () => {
-    renderLogin();
-    const firstBtn = container.querySelectorAll(".login-preview__btn")[0];
-    act(() => { firstBtn.click(); });
-    expect(getEmailInput().value).toBe("soc.admin@hunter.local");
-  });
-
-  test("second button fills in the Client email", () => {
-    renderLogin();
-    const secondBtn = container.querySelectorAll(".login-preview__btn")[1];
-    act(() => { secondBtn.click(); });
-    expect(getEmailInput().value).toBe("client.preview@hunter.local");
   });
 });
 

@@ -6,6 +6,7 @@ import PortalShell from "../PortalShell";
 const ADMIN_NAV_ITEMS = [
   // Main
   { key: "dashboard",    label: "Overview",        icon: "dashboard",  section: "main" },
+  { key: "launch",       label: "Launch Center",   icon: "launch",     section: "main" },
   // Operations
   { key: "clients",      label: "Clients",         icon: "clients",    section: "operations" },
   { key: "hunts",        label: "Hunts",           icon: "jobs",       section: "operations" },
@@ -18,8 +19,7 @@ const ADMIN_NAV_ITEMS = [
   { key: "enrichment",   label: "Enrichment",      icon: "sources",    section: "intelligence",  path: "/admin/enrichment/providers" },
   { key: "reports",      label: "Reports",         icon: "reports",    section: "intelligence" },
   { key: "iocs",         label: "IoC Center",      icon: "iocs",       section: "intelligence" },
-  // Legacy integrations
-  { key: "launch",       label: "Launch Center",   icon: "launch",     section: "integrations" },
+  // Integrations
   { key: "sources",      label: "Sources",         icon: "sources",    section: "integrations" },
   { key: "secureworks",  label: "Secureworks XDR", icon: "sources",    section: "integrations" },
   { key: "openvas",      label: "OpenVAS",         icon: "sources",    section: "integrations" },

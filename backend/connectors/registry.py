@@ -6,8 +6,10 @@ import re
 from typing import Type
 
 from backend.connectors.base import BaseConnector
+from backend.connectors.builtin.fortinet import FortinetConnector
 from backend.connectors.builtin.openvas import OpenVASConnector
 from backend.connectors.builtin.secureworks import SecureworksConnector
+from backend.connectors.builtin.wazuh import WazuhConnector
 from backend.connectors.errors import ConnectorConfigurationError
 from backend.connectors.generic.csv_upload import CsvUploadConnector
 from backend.connectors.generic.json_upload import JsonUploadConnector
@@ -17,14 +19,23 @@ from backend.connectors.generic.webhook import WebhookConnector
 
 
 CONNECTORS: dict[str, Type[BaseConnector]] = {
+    # SIEM
+    "wazuh": WazuhConnector,
+    # EDR/XDR
     "secureworks": SecureworksConnector,
     "secureworks_taegis_xdr": SecureworksConnector,
+    # Vulnerability Scanner
     "openvas": OpenVASConnector,
     "greenbone": OpenVASConnector,
     "openvas_greenbone": OpenVASConnector,
+    # Firewall / Network Security
+    "fortinet": FortinetConnector,
+    "fortigate": FortinetConnector,
+    # Generic REST
     "generic_rest": GenericRestConnector,
     "generic_rest_api": GenericRestConnector,
     "rest_api": GenericRestConnector,
+    # Push-based
     "json_upload": JsonUploadConnector,
     "generic_json_upload": JsonUploadConnector,
     "webhook": WebhookConnector,

@@ -28,7 +28,7 @@ const PUSH_INSTRUCTIONS = {
 
 const PUSH_MODES = new Set(["SYSLOG", "WEBHOOK", "FILE_UPLOAD", "MANUAL_IMPORT"]);
 
-function OverviewTab({ connector, onTest, onRun, testing, running, testResult }) {
+function OverviewTab({ connector, onTest, onRun, onCheckReachability, testing, running, checking, testResult }) {
   const isPush = PUSH_MODES.has(connector.connection_mode) ||
                  isPushConnector({ category: connector.connection_mode, description: connector.description });
   const pushInstructions = PUSH_INSTRUCTIONS[connector.connection_mode];
@@ -39,6 +39,15 @@ function OverviewTab({ connector, onTest, onRun, testing, running, testResult })
         title="Connector details"
         actions={
           <div style={{ display: "flex", gap: ".5rem" }}>
+            {!isPush && (
+              <button
+                className="portal-button portal-button--secondary portal-button--sm"
+                onClick={onCheckReachability}
+                disabled={checking}
+              >
+                {checking ? "Checking…" : "Check reachability"}
+              </button>
+            )}
             {!isPush && (
               <button
                 className="portal-button portal-button--secondary portal-button--sm"
@@ -615,6 +624,7 @@ export default function ConnectorDetailPage() {
   const [error, setError]         = useState("");
   const [testing, setTesting]     = useState(false);
   const [running, setRunning]     = useState(false);
+  const [checking, setChecking]   = useState(false);
   const [testResult, setTestResult] = useState(null);
 
   const tabParam   = searchParams.get("tab");
@@ -662,6 +672,22 @@ export default function ConnectorDetailPage() {
       toast(err.response?.data?.detail || "Failed to run connector.", "error");
     } finally {
       setRunning(false);
+    }
+  }
+
+  async function handleCheckReachability() {
+    setChecking(true);
+    setTestResult(null);
+    try {
+      const r = await connectors.checkReachability(connectorId);
+      setTestResult(r.data);
+      toast(r.data.success ? "Network reachable." : "Network unreachable.", r.data.success ? "success" : "error");
+    } catch (err) {
+      const msg = err.response?.data?.detail || "Reachability check failed.";
+      setTestResult({ success: false, step: "network_access", message: msg });
+      toast(msg, "error");
+    } finally {
+      setChecking(false);
     }
   }
 
@@ -719,8 +745,10 @@ export default function ConnectorDetailPage() {
             connector={connector}
             onTest={handleTest}
             onRun={handleRun}
+            onCheckReachability={handleCheckReachability}
             testing={testing}
             running={running}
+            checking={checking}
             testResult={testResult}
           />
         )}

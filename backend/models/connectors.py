@@ -26,6 +26,10 @@ class ConnectorTemplate(Base):
     category: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     default_base_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # Primary auth type for this template (e.g. BASIC_AUTH, OAUTH2_CLIENT_CREDENTIALS)
+    auth_type: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+
     supported_auth_types: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
     supported_data_types: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
     is_builtin: Mapped[bool] = mapped_column(
@@ -41,6 +45,65 @@ class ConnectorTemplate(Base):
     connectors: Mapped[list["ClientConnector"]] = relationship(
         "ClientConnector", back_populates="template", lazy="noload"
     )
+    template_endpoints: Mapped[list["ConnectorTemplateEndpoint"]] = relationship(
+        "ConnectorTemplateEndpoint", back_populates="template", lazy="noload"
+    )
+    template_mappings: Mapped[list["ConnectorTemplateMapping"]] = relationship(
+        "ConnectorTemplateMapping", back_populates="template", lazy="noload"
+    )
+
+
+class ConnectorTemplateEndpoint(Base):
+    """Default endpoints defined at the template level (general tool behaviour)."""
+
+    __tablename__ = "connector_template_endpoints"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    template_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("connector_templates.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    method: Mapped[str] = mapped_column(String(16), nullable=False, default="GET")
+    path: Mapped[str] = mapped_column(Text, nullable=False)
+    data_type: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    query_params: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    body_template: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    response_data_path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    pagination_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
+    template: Mapped[ConnectorTemplate] = relationship(
+        "ConnectorTemplate", back_populates="template_endpoints", lazy="joined"
+    )
+
+
+class ConnectorTemplateMapping(Base):
+    """Default field mappings defined at the template level."""
+
+    __tablename__ = "connector_template_mappings"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    template_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("connector_templates.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    source_field: Mapped[str] = mapped_column(Text, nullable=False)
+    target_field: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    transformation: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
+    template: Mapped[ConnectorTemplate] = relationship(
+        "ConnectorTemplate", back_populates="template_mappings", lazy="joined"
+    )
 
 
 class ClientEnvironment(Base):
@@ -51,11 +114,35 @@ class ClientEnvironment(Base):
         Uuid(as_uuid=True), ForeignKey("clients.id", ondelete="CASCADE"), nullable=False, index=True
     )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
+
+    # Allowed values: cloud | on_premise
     environment_type: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+
+    # Allowed values: public_api | wireguard | manual
+    access_method: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="public_api", server_default="public_api", index=True
+    )
+
     technology_name: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     network_scope: Mapped[str | None] = mapped_column(Text, nullable=True)
     timezone: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+    # WireGuard / VPN metadata (no private keys stored here)
+    wireguard_interface: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    network_range: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    gateway_host: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    access_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # Access status tracking
+    # Allowed values: unknown | configured | connected | failed
+    access_status: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="unknown", server_default="unknown", index=True
+    )
+    last_access_check_status: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    last_access_check_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_access_check_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
     is_active: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=text("true"), index=True
     )

@@ -27,6 +27,7 @@ from backend.models.connectors import (
 from backend.models.user import User
 from backend.models.vpn import VPNConnection
 from backend.schemas.connectors import (
+    AccessCheckResponse,
     ClientConnectorCreate,
     ClientConnectorRead,
     ClientConnectorUpdate,
@@ -51,7 +52,13 @@ from backend.schemas.connectors import (
     ConnectorScheduleUpdate,
     ConnectorTemplateCreate,
     ConnectorTemplateRead,
+    TemplateEndpointCreate,
+    TemplateEndpointRead,
+    TemplateMappingCreate,
+    TemplateMappingRead,
 )
+from backend.models.connectors import ConnectorTemplateEndpoint, ConnectorTemplateMapping
+from backend.services.access_methods.access_method_service import AccessMethodService
 from backend.services.audit.service import audit_admin_action
 from backend.services.connector_scheduler import (
     ConnectorScheduleError,
@@ -268,6 +275,412 @@ async def create_connector_template(
     await session.commit()
     await session.refresh(template)
     return ConnectorTemplateRead.model_validate(template)
+
+
+@router.get(
+    "/admin/connector-templates/{template_id}",
+    response_model=ConnectorTemplateRead,
+    status_code=status.HTTP_200_OK,
+)
+async def get_connector_template(
+    template_id: UUID,
+    _: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+) -> ConnectorTemplateRead:
+    template = await _get_template_or_404(session, template_id)
+    return ConnectorTemplateRead.model_validate(template)
+
+
+@router.put(
+    "/admin/connector-templates/{template_id}",
+    response_model=ConnectorTemplateRead,
+    status_code=status.HTTP_200_OK,
+)
+async def update_connector_template(
+    template_id: UUID,
+    payload: ConnectorTemplateCreate,
+    request: Request,
+    current_user: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+) -> ConnectorTemplateRead:
+    template = await _get_template_or_404(session, template_id)
+    if template.is_builtin:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Built-in templates cannot be modified.",
+        )
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(template, field, value)
+    await audit_admin_action(
+        session,
+        action="connector_template_updated",
+        actor=current_user,
+        resource_type="connector_template",
+        resource_id=template.id,
+        request=request,
+        details={"name": template.name},
+    )
+    await session.commit()
+    await session.refresh(template)
+    return ConnectorTemplateRead.model_validate(template)
+
+
+@router.delete(
+    "/admin/connector-templates/{template_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_model=None,
+)
+async def delete_connector_template(
+    template_id: UUID,
+    request: Request,
+    current_user: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+) -> None:
+    template = await _get_template_or_404(session, template_id)
+    if template.is_builtin:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Built-in templates cannot be deleted.",
+        )
+    await audit_admin_action(
+        session,
+        action="connector_template_deleted",
+        actor=current_user,
+        resource_type="connector_template",
+        resource_id=template.id,
+        request=request,
+        details={"name": template.name},
+    )
+    await session.delete(template)
+    await session.commit()
+
+
+# ── Template endpoints ─────────────────────────────────────────────────────────
+
+@router.get(
+    "/admin/connector-templates/{template_id}/endpoints",
+    response_model=list[TemplateEndpointRead],
+    status_code=status.HTTP_200_OK,
+)
+async def list_template_endpoints(
+    template_id: UUID,
+    _: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+) -> list[TemplateEndpointRead]:
+    await _get_template_or_404(session, template_id)
+    stmt = (
+        select(ConnectorTemplateEndpoint)
+        .where(ConnectorTemplateEndpoint.template_id == template_id)
+        .order_by(ConnectorTemplateEndpoint.data_type)
+    )
+    rows = (await session.execute(stmt)).scalars().all()
+    return [TemplateEndpointRead.model_validate(r) for r in rows]
+
+
+@router.post(
+    "/admin/connector-templates/{template_id}/endpoints",
+    response_model=TemplateEndpointRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_template_endpoint(
+    template_id: UUID,
+    payload: TemplateEndpointCreate,
+    request: Request,
+    current_user: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+) -> TemplateEndpointRead:
+    await _get_template_or_404(session, template_id)
+    ep = ConnectorTemplateEndpoint(template_id=template_id, **payload.model_dump())
+    session.add(ep)
+    await session.flush()
+    await audit_admin_action(
+        session,
+        action="template_endpoint_created",
+        actor=current_user,
+        resource_type="connector_template_endpoint",
+        resource_id=ep.id,
+        request=request,
+        details={"template_id": str(template_id), "path": ep.path, "data_type": ep.data_type},
+    )
+    await session.commit()
+    await session.refresh(ep)
+    return TemplateEndpointRead.model_validate(ep)
+
+
+@router.put(
+    "/admin/connector-template-endpoints/{endpoint_id}",
+    response_model=TemplateEndpointRead,
+    status_code=status.HTTP_200_OK,
+)
+async def update_template_endpoint(
+    endpoint_id: UUID,
+    payload: TemplateEndpointCreate,
+    _: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+) -> TemplateEndpointRead:
+    ep = await session.get(ConnectorTemplateEndpoint, endpoint_id)
+    if ep is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Template endpoint not found")
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(ep, field, value)
+    await session.commit()
+    await session.refresh(ep)
+    return TemplateEndpointRead.model_validate(ep)
+
+
+@router.delete(
+    "/admin/connector-template-endpoints/{endpoint_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_model=None,
+)
+async def delete_template_endpoint(
+    endpoint_id: UUID,
+    _: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+) -> None:
+    ep = await session.get(ConnectorTemplateEndpoint, endpoint_id)
+    if ep is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Template endpoint not found")
+    await session.delete(ep)
+    await session.commit()
+
+
+# ── Template field mappings ────────────────────────────────────────────────────
+
+@router.get(
+    "/admin/connector-templates/{template_id}/field-mappings",
+    response_model=list[TemplateMappingRead],
+    status_code=status.HTTP_200_OK,
+)
+async def list_template_mappings(
+    template_id: UUID,
+    _: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+) -> list[TemplateMappingRead]:
+    await _get_template_or_404(session, template_id)
+    stmt = (
+        select(ConnectorTemplateMapping)
+        .where(ConnectorTemplateMapping.template_id == template_id)
+        .order_by(ConnectorTemplateMapping.source_field)
+    )
+    rows = (await session.execute(stmt)).scalars().all()
+    return [TemplateMappingRead.model_validate(r) for r in rows]
+
+
+@router.post(
+    "/admin/connector-templates/{template_id}/field-mappings",
+    response_model=TemplateMappingRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_template_mapping(
+    template_id: UUID,
+    payload: TemplateMappingCreate,
+    request: Request,
+    current_user: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+) -> TemplateMappingRead:
+    await _get_template_or_404(session, template_id)
+    mp = ConnectorTemplateMapping(template_id=template_id, **payload.model_dump())
+    session.add(mp)
+    await session.flush()
+    await audit_admin_action(
+        session,
+        action="template_mapping_created",
+        actor=current_user,
+        resource_type="connector_template_mapping",
+        resource_id=mp.id,
+        request=request,
+        details={"template_id": str(template_id), "source_field": mp.source_field, "target_field": mp.target_field},
+    )
+    await session.commit()
+    await session.refresh(mp)
+    return TemplateMappingRead.model_validate(mp)
+
+
+@router.put(
+    "/admin/field-mappings/{mapping_id}",
+    response_model=TemplateMappingRead,
+    status_code=status.HTTP_200_OK,
+)
+async def update_template_mapping(
+    mapping_id: UUID,
+    payload: TemplateMappingCreate,
+    _: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+) -> TemplateMappingRead:
+    mp = await session.get(ConnectorTemplateMapping, mapping_id)
+    if mp is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Template mapping not found")
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(mp, field, value)
+    await session.commit()
+    await session.refresh(mp)
+    return TemplateMappingRead.model_validate(mp)
+
+
+@router.delete(
+    "/admin/field-mappings/{mapping_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_model=None,
+)
+async def delete_template_mapping(
+    mapping_id: UUID,
+    _: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+) -> None:
+    mp = await session.get(ConnectorTemplateMapping, mapping_id)
+    if mp is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Template mapping not found")
+    await session.delete(mp)
+    await session.commit()
+
+
+# ── Environment access check ───────────────────────────────────────────────────
+
+@router.post(
+    "/admin/environments/{environment_id}/check-access",
+    response_model=AccessCheckResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def check_environment_access(
+    environment_id: UUID,
+    request: Request,
+    current_user: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+) -> AccessCheckResponse:
+    environment = await _get_environment_or_404(session, environment_id)
+    # Use the first active connector's base_url for the network probe, or a
+    # simple TCP check using the gateway_host if no connector is attached yet.
+    stmt = (
+        select(ClientConnector)
+        .where(ClientConnector.environment_id == environment_id)
+        .limit(1)
+    )
+    connector = (await session.execute(stmt)).scalar_one_or_none()
+    svc = AccessMethodService(session)
+    if connector is not None:
+        result = await svc.check_connector_access(connector)
+    else:
+        # No connector yet — probe using gateway or notes acknowledgement
+        access_method = environment.access_method or "public_api"
+        if access_method == "wireguard":
+            result = await svc.check_wireguard_access(environment, f"https://{environment.gateway_host or ''}")
+        elif access_method == "manual":
+            result = {
+                "success": True,
+                "status": "configured",
+                "step": "network_access",
+                "message": "Manual access: verified by network team. No automated probe run.",
+                "checked_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
+            }
+            environment.access_status = "configured"
+            environment.last_access_check_status = "configured"
+            environment.last_access_check_message = result["message"]
+            environment.last_access_check_at = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
+            await session.commit()
+        else:
+            result = {
+                "success": False,
+                "status": "failed",
+                "step": "network_access",
+                "message": "No connector attached yet. Add a connector to test network access.",
+                "checked_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
+            }
+    await audit_admin_action(
+        session,
+        action="environment_access_checked",
+        actor=current_user,
+        client_id=environment.client_id,
+        resource_type="client_environment",
+        resource_id=environment.id,
+        request=request,
+        details={"access_method": environment.access_method, "result_status": result.get("status")},
+    )
+    await session.commit()
+    return AccessCheckResponse(**result)
+
+
+@router.post(
+    "/admin/connectors/{connector_id}/check-reachability",
+    response_model=AccessCheckResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def check_connector_reachability(
+    connector_id: UUID,
+    request: Request,
+    current_user: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+) -> AccessCheckResponse:
+    connector = await _get_connector_or_404(session, connector_id)
+    result = await AccessMethodService(session).check_connector_access(connector)
+    await audit_admin_action(
+        session,
+        action="connector_reachability_checked",
+        actor=current_user,
+        client_id=connector.environment.client_id,
+        resource_type="client_connector",
+        resource_id=connector.id,
+        request=request,
+        details={"result_status": result.get("status"), "message": result.get("message")},
+    )
+    await session.commit()
+    return AccessCheckResponse(**result)
+
+
+# ── Delete environment ─────────────────────────────────────────────────────────
+
+@router.delete(
+    "/admin/environments/{environment_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_model=None,
+)
+async def delete_environment(
+    environment_id: UUID,
+    request: Request,
+    current_user: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+) -> None:
+    environment = await _get_environment_or_404(session, environment_id)
+    await audit_admin_action(
+        session,
+        action="environment_deleted",
+        actor=current_user,
+        client_id=environment.client_id,
+        resource_type="client_environment",
+        resource_id=environment.id,
+        request=request,
+        details={"name": environment.name},
+    )
+    await session.delete(environment)
+    await session.commit()
+
+
+# ── Delete connector ───────────────────────────────────────────────────────────
+
+@router.delete(
+    "/admin/connectors/{connector_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_model=None,
+)
+async def delete_connector(
+    connector_id: UUID,
+    request: Request,
+    current_user: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+) -> None:
+    connector = await _get_connector_or_404(session, connector_id)
+    await audit_admin_action(
+        session,
+        action="connector_deleted",
+        actor=current_user,
+        client_id=connector.environment.client_id,
+        resource_type="client_connector",
+        resource_id=connector.id,
+        request=request,
+        details={"name": connector.name},
+    )
+    await session.delete(connector)
+    await session.commit()
 
 
 @router.get(
@@ -825,6 +1238,7 @@ async def update_connector_mapping(
 @router.delete(
     "/admin/connectors/{connector_id}/mappings/{mapping_id}",
     status_code=status.HTTP_204_NO_CONTENT,
+    response_model=None,
 )
 async def delete_connector_mapping(
     connector_id: UUID,

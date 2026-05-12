@@ -16,26 +16,43 @@ function fdt(v) { return v ? new Date(v).toLocaleString() : "—"; }
 const TABS = ["overview", "environments", "connectors", "alerts", "reports", "assets"];
 
 const ENV_TYPE_OPTS = [
-  { value: "production",    label: "Production" },
-  { value: "staging",       label: "Staging" },
-  { value: "development",   label: "Development" },
-  { value: "dmz",           label: "DMZ" },
-  { value: "cloud",         label: "Cloud" },
-  { value: "on_premise",    label: "On-Premise" },
-  { value: "hybrid",        label: "Hybrid" },
-  { value: "other",         label: "Other" },
+  { value: "cloud",      label: "Cloud" },
+  { value: "on_premise", label: "On-Premise" },
 ];
+
+const ACCESS_METHOD_CLOUD = [
+  { value: "public_api", label: "Public API (Internet)" },
+];
+
+const ACCESS_METHOD_ONPREM = [
+  { value: "wireguard", label: "WireGuard VPN" },
+  { value: "manual",    label: "Manual / Already Connected" },
+];
+
+function accessMethodOpts(envType) {
+  return envType === "cloud" ? ACCESS_METHOD_CLOUD : ACCESS_METHOD_ONPREM;
+}
 
 // ── Add Environment Modal ─────────────────────────────────────────────────────
 
 function AddEnvironmentModal({ clientId, onClose, onCreated }) {
   const toast = useToast();
   const [name, setName]           = useState("");
-  const [envType, setEnvType]     = useState("production");
+  const [envType, setEnvType]     = useState("cloud");
+  const [accessMethod, setAccessMethod] = useState("public_api");
   const [techName, setTechName]   = useState("");
   const [description, setDesc]    = useState("");
+  const [wgIface, setWgIface]     = useState("");
+  const [netRange, setNetRange]   = useState("");
+  const [gwHost, setGwHost]       = useState("");
+  const [notes, setNotes]         = useState("");
   const [saving, setSaving]       = useState(false);
   const [error, setError]         = useState("");
+
+  function handleEnvTypeChange(v) {
+    setEnvType(v);
+    setAccessMethod(v === "cloud" ? "public_api" : "wireguard");
+  }
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -43,13 +60,22 @@ function AddEnvironmentModal({ clientId, onClose, onCreated }) {
     setSaving(true);
     setError("");
     try {
-      const r = await environments.create(clientId, {
-        name: name.trim(),
+      const payload = {
+        name:             name.trim(),
         environment_type: envType,
-        technology_name: techName.trim() || undefined,
-        description: description.trim() || undefined,
-        is_active: true,
-      });
+        access_method:    accessMethod,
+        technology_name:  techName.trim() || undefined,
+        description:      description.trim() || undefined,
+        is_active:        true,
+      };
+      if (accessMethod === "wireguard") {
+        if (wgIface.trim())   payload.wireguard_interface = wgIface.trim();
+        if (netRange.trim())  payload.network_range       = netRange.trim();
+        if (gwHost.trim())    payload.gateway_host        = gwHost.trim();
+      }
+      if (notes.trim()) payload.access_notes = notes.trim();
+
+      const r = await environments.create(clientId, payload);
       toast("Environment created.", "success");
       onCreated(r.data);
     } catch (err) {
@@ -59,6 +85,8 @@ function AddEnvironmentModal({ clientId, onClose, onCreated }) {
     }
   }
 
+  const accessOpts = accessMethodOpts(envType);
+
   return (
     <Modal title="Add Environment" onClose={onClose} size="md">
       <form onSubmit={handleSubmit}>
@@ -67,9 +95,40 @@ function AddEnvironmentModal({ clientId, onClose, onCreated }) {
           <FormInput value={name} onChange={setName} placeholder="e.g. Production HQ" />
         </FormField>
         <FormField label="Environment type" required>
-          <FormSelect value={envType} onChange={setEnvType} options={ENV_TYPE_OPTS} />
+          <FormSelect value={envType} onChange={handleEnvTypeChange} options={ENV_TYPE_OPTS} />
         </FormField>
-        <FormField label="Technology / platform" hint="Optional — e.g. Microsoft 365, AWS">
+        <FormField label="Access method" required>
+          <FormSelect value={accessMethod} onChange={setAccessMethod} options={accessOpts} />
+        </FormField>
+        {envType === "cloud" && (
+          <div className="form-hint" style={{ marginBottom: "1rem", color: "var(--text-2)", fontSize: ".87rem" }}>
+            Cloud environment — HUNTER will connect directly through the public API.
+          </div>
+        )}
+        {envType === "on_premise" && (
+          <div className="form-hint" style={{ marginBottom: "1rem", color: "var(--warning, #f59e0b)", fontSize: ".87rem" }}>
+            On-premise environment — ensure WireGuard or network access is configured before testing connectors.
+          </div>
+        )}
+        {accessMethod === "wireguard" && (
+          <>
+            <FormField label="WireGuard interface name" hint="e.g. wg-company-a">
+              <FormInput value={wgIface} onChange={setWgIface} placeholder="wg-company-a" />
+            </FormField>
+            <FormField label="Client network range" hint="e.g. 10.10.10.0/24">
+              <FormInput value={netRange} onChange={setNetRange} placeholder="10.10.10.0/24" />
+            </FormField>
+            <FormField label="Gateway host" hint="Optional — internal gateway IP">
+              <FormInput value={gwHost} onChange={setGwHost} placeholder="10.10.10.1" />
+            </FormField>
+          </>
+        )}
+        {accessMethod === "manual" && (
+          <FormField label="Access notes" hint="How is network access already configured?">
+            <FormInput value={notes} onChange={setNotes} placeholder="e.g. FortiClient configured outside HUNTER." />
+          </FormField>
+        )}
+        <FormField label="Technology / platform" hint="Optional">
           <FormInput value={techName} onChange={setTechName} placeholder="e.g. AWS us-east-1" />
         </FormField>
         <FormField label="Description">
@@ -94,14 +153,12 @@ function OverviewTab({ client }) {
   return (
     <Panel title="Client details">
       <div className="detail-section">
-        <DetailRow label="Name"            value={client.name} />
-        <DetailRow label="Status"          value={<StatusPill tone={client.is_active ? "success" : "neutral"}>{client.is_active ? "Active" : "Inactive"}</StatusPill>} />
-        <DetailRow label="Connection type" value={client.connection_type ? tc(client.connection_type) : "—"} />
-        <DetailRow label="VPN IP"          value={client.vpn_ip || "—"} mono />
-        <DetailRow label="OpenVAS URL"     value={client.openvas_url || "—"} mono />
-        <DetailRow label="Secureworks URL" value={client.secureworks_url || "—"} mono />
-        <DetailRow label="WireGuard key"   value={client.wireguard_public_key ? "Configured" : "—"} />
-        <DetailRow label="Created"         value={fdt(client.created_at)} />
+        <DetailRow label="Name"    value={client.name} />
+        <DetailRow label="Status"  value={<StatusPill tone={client.is_active ? "success" : "neutral"}>{client.is_active ? "Active" : "Inactive"}</StatusPill>} />
+        {client.description && (
+          <DetailRow label="Description" value={client.description} />
+        )}
+        <DetailRow label="Created" value={fdt(client.created_at)} />
         {client.api_key_vault_path && (
           <DetailRow label="API key" value={<StatusPill tone="success">Stored in Vault</StatusPill>} />
         )}
@@ -158,10 +215,15 @@ function EnvironmentsTab({ clientId, showAddModal, setShowAddModal }) {
             rows={data}
             columns={[
               { key: "name",             label: "Name" },
-              { key: "environment_type", label: "Type",        render: (v) => tc(v) },
-              { key: "technology_name",  label: "Technology",  render: (v) => v || "—" },
-              { key: "is_active",        label: "Status",      render: (v) => <StatusPill tone={v ? "success" : "neutral"}>{v ? "Active" : "Inactive"}</StatusPill> },
-              { key: "created_at",       label: "Created",     render: fdt },
+              { key: "environment_type", label: "Type",          render: (v) => tc(v) },
+              { key: "access_method",    label: "Access",        render: (v) => tc(v) },
+              { key: "access_status",    label: "Access status", render: (v) => {
+                const tone = v === "connected" ? "success" : v === "failed" ? "critical" : v === "configured" ? "warning" : "neutral";
+                return <StatusPill tone={tone}>{tc(v || "unknown")}</StatusPill>;
+              }},
+              { key: "technology_name",  label: "Technology",    render: (v) => v || "—" },
+              { key: "is_active",        label: "Status",        render: (v) => <StatusPill tone={v ? "success" : "neutral"}>{v ? "Active" : "Inactive"}</StatusPill> },
+              { key: "created_at",       label: "Created",       render: fdt },
             ]}
             onRowClick={(row) => navigate(`/admin/environments/${row.id}`)}
           />

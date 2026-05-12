@@ -184,6 +184,7 @@ async def upsert_client_integration(
 @router.delete(
     "/client/integrations/{platform}",
     status_code=status.HTTP_204_NO_CONTENT,
+    response_model=None,
 )
 async def delete_client_integration(
     platform: str,

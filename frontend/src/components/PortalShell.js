@@ -11,7 +11,6 @@ const TWEAK_DEFAULTS = {
   accentColor: "#0dbab5",
   sidebarWidth: 232,
   compactMode: false,
-  showConstellation: true,
 };
 const ACCENT_SWATCHES = ["#0dbab5", "#2f7df6", "#7255d7", "#dd8b12", "#d62d51"];
 
@@ -787,16 +786,6 @@ export default function PortalShell({ title, subtitle, role, user, items, active
                     className={`tweaks-toggle${tweaks.compactMode ? " is-on" : ""}`}
                     onClick={() => updateTweak("compactMode", !tweaks.compactMode)}
                     aria-pressed={tweaks.compactMode}
-                  />
-                </div>
-
-                <div className="tweaks-toggle-row">
-                  <span>Show Constellation</span>
-                  <button
-                    type="button"
-                    className={`tweaks-toggle${tweaks.showConstellation ? " is-on" : ""}`}
-                    onClick={() => updateTweak("showConstellation", !tweaks.showConstellation)}
-                    aria-pressed={tweaks.showConstellation}
                   />
                 </div>
 

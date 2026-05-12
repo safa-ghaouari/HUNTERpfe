@@ -8,6 +8,7 @@ timestamp range.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
@@ -72,7 +73,7 @@ async def match_ioc_vs_events(
         return []
 
     if not rows:
-        return []
+        return await _fallback_es_query(client_id=client_id, ioc=ioc, limit=limit)
 
     # Group by (asset_id or hostname) to produce one MatchResult per asset
     groups: dict[str, list[NormalizedEvent]] = {}
@@ -117,6 +118,74 @@ async def match_ioc_vs_events(
         )
 
     return results
+
+
+async def _fallback_es_query(
+    *,
+    client_id: UUID,
+    ioc: IoC,
+    limit: int,
+) -> list[MatchResult]:
+    """Query Elasticsearch when NormalizedEvent has no rows for this client.
+
+    Logstash-ingested logs land only in ES, never in NormalizedEvent. This
+    fallback ensures the new correlation engine can still match against them.
+    """
+    try:
+        from backend.integrations.elasticsearch_client import search_client_logs_by_ioc
+    except Exception:
+        return []
+
+    value = ioc.value_normalized.strip().lower()
+    ioc_type = ioc.type
+    canonical_type = "hash" if ioc.type.value in _HASH_TYPES else ioc.type.value
+
+    try:
+        hits: list[dict] = await asyncio.to_thread(
+            search_client_logs_by_ioc,
+            client_id,
+            ioc_type=ioc_type,
+            value=value,
+            limit=limit,
+        )
+    except Exception as exc:
+        logger.warning("ES fallback query failed for IoC %s: %s", ioc.id, exc)
+        return []
+
+    if not hits:
+        return []
+
+    timestamps: list[datetime] = []
+    for hit in hits:
+        raw_ts = hit.get("_source", {}).get("@timestamp")
+        if raw_ts:
+            try:
+                ts = datetime.fromisoformat(raw_ts.replace("Z", "+00:00"))
+                timestamps.append(ts)
+            except ValueError:
+                pass
+
+    first_seen = min(timestamps) if timestamps else None
+    last_seen = max(timestamps) if timestamps else None
+
+    return [
+        MatchResult(
+            matched_value=value,
+            match_type=canonical_type,
+            source_internal=f"es:{canonical_type}:{client_id}",
+            asset_id=None,
+            asset_criticality=None,
+            event_ids=[hit.get("_id", "") for hit in hits],
+            first_seen=first_seen,
+            last_seen=last_seen,
+            frequency=len(hits),
+            is_recent=_is_recent(last_seen),
+            extra={
+                "source": "elasticsearch",
+                "index": hits[0].get("_index", "") if hits else "",
+            },
+        )
+    ]
 
 
 def _build_query(client_id: UUID, ioc_type: str, value: str, limit: int):

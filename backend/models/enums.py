@@ -105,6 +105,36 @@ class ConnectionType(str, Enum):
     ONPREMISE    = "onpremise"    # Generic on-premise log source (Syslog/SIEM)
 
 
+class EnvironmentType(str, Enum):
+    """Where a client tool lives — used to drive access method logic."""
+    CLOUD       = "cloud"
+    ON_PREMISE  = "on_premise"
+
+
+class AccessMethod(str, Enum):
+    """How HUNTER reaches a client environment."""
+    PUBLIC_API  = "public_api"   # Direct Internet — cloud tools (Secureworks, Sentinel…)
+    WIREGUARD   = "wireguard"    # WireGuard VPN — on-premise private network
+    MANUAL      = "manual"       # External/manual network access already configured
+
+
+class AccessStatus(str, Enum):
+    """Last-known reachability state of a client environment."""
+    UNKNOWN    = "unknown"     # No check performed yet
+    CONFIGURED = "configured"  # Metadata saved; not yet verified
+    CONNECTED  = "connected"   # Last check succeeded
+    FAILED     = "failed"      # Last check failed
+
+
+class ConnectorCategory(str, Enum):
+    """Tool family — used to filter templates in the UI."""
+    SIEM                    = "SIEM"
+    EDR_XDR                 = "EDR/XDR"
+    VULNERABILITY_SCANNER   = "Vulnerability Scanner"
+    FIREWALL_NETWORK        = "Firewall / Network Security"
+    GENERIC_REST            = "Generic REST API"
+
+
 class AssetType(str, Enum):
     """Category of client-side asset discovered or registered."""
     SERVER         = "server"

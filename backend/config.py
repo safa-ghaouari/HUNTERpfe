@@ -67,6 +67,9 @@ class Settings(BaseSettings):
 
     ollama_url: str = Field(default="http://ollama:11434", alias="OLLAMA_URL")
     logstash_url: str = Field(default="http://logstash:9600", alias="LOGSTASH_URL")
+    logstash_host: str = Field(default="10.13.13.1", alias="LOGSTASH_HOST")
+    logstash_http_user: str = Field(default="logstash", alias="LOGSTASH_HTTP_USER")
+    logstash_http_password: str | None = Field(default=None, alias="LOGSTASH_HTTP_PASSWORD")
     kibana_url: str = Field(default="http://kibana:5601", alias="KIBANA_URL")
     grafana_url: str = Field(default="http://grafana:3000", alias="GRAFANA_URL")
     prometheus_url: str = Field(default="http://prometheus:9090", alias="PROMETHEUS_URL")
@@ -149,14 +152,6 @@ class Settings(BaseSettings):
     health_check_retention_days: int = Field(default=90, alias="HEALTH_CHECK_RETENTION_DAYS")
     vpn_health_retention_days: int = Field(default=90, alias="VPN_HEALTH_RETENTION_DAYS")
     report_file_auto_delete_enabled: bool = Field(default=False, alias="REPORT_FILE_AUTO_DELETE_ENABLED")
-
-    # ── Demo user credentials ────────────────────────────────────────────
-    admin_demo_username: str | None = Field(default=None, alias="ADMIN_DEMO_USERNAME")
-    admin_demo_password: str | None = Field(default=None, alias="ADMIN_DEMO_PASSWORD")
-    soc_demo_username: str | None = Field(default=None, alias="SOC_DEMO_USERNAME")
-    soc_demo_password: str | None = Field(default=None, alias="SOC_DEMO_PASSWORD")
-    client_demo_username: str | None = Field(default=None, alias="CLIENT_DEMO_USERNAME")
-    client_demo_password: str | None = Field(default=None, alias="CLIENT_DEMO_PASSWORD")
 
     model_config = SettingsConfigDict(
         env_file=".env",

@@ -258,6 +258,25 @@ async def generate_report_pdf(report_id: UUID, job_id: UUID) -> bytes:
 
         theme = result.get("theme", report.title.replace(" Threat Hunt Report", ""))
         now = datetime.now(timezone.utc)
+        hunt_job = report.hunting_job
+
+        def _as_dt(d) -> datetime | None:
+            if d is None:
+                return None
+            if isinstance(d, datetime):
+                return d
+            return datetime(d.year, d.month, d.day, tzinfo=timezone.utc)
+
+        _period_start = (
+            _as_dt(report.period_start)
+            or (hunt_job.created_at if hunt_job else None)
+            or now
+        )
+        _period_end = (
+            _as_dt(report.period_end)
+            or (hunt_job.finished_at if hunt_job else None)
+            or now
+        )
 
         context = {
             "report":       report,
@@ -267,8 +286,8 @@ async def generate_report_pdf(report_id: UUID, job_id: UUID) -> bytes:
             "theme":        theme,
             "analyst_email": report.generated_by_user.email if report.generated_by_user else "SOC Team",
             "generated_at": now.strftime("%d %B %Y, %H:%M UTC"),
-            "period_start": report.period_start.strftime("%d %B %Y") if report.period_start else now.strftime("%d %B %Y"),
-            "period_end":   report.period_end.strftime("%d %B %Y")   if report.period_end   else now.strftime("%d %B %Y"),
+            "period_start": _period_start.strftime("%d %B %Y"),
+            "period_end":   _period_end.strftime("%d %B %Y"),
             "iocs":         iocs,
             "alerts":       alerts,
             "threats":      threats,

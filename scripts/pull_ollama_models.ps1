@@ -1,6 +1,6 @@
 param(
     [string]$Container = "hunter-ollama",
-    [string]$Model = "mistral"
+    [string]$Model = "llama3.2"
 )
 
 $ErrorActionPreference = "Stop"
@@ -41,4 +41,4 @@ if (-not $found) {
 }
 
 Write-Host ($list -join "`n")
-Write-Host "==> Done. Mistral is ready at http://localhost:11434" -ForegroundColor Green
+Write-Host "==> Done. $Model is ready at http://localhost:11434" -ForegroundColor Green

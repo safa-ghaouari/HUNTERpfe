@@ -110,14 +110,9 @@ export default function ClientsPage() {
                   ),
                 },
                 {
-                  key: "connection_type",
-                  label: "Connection",
-                  render: (v) => v ? tc(v) : "—",
-                },
-                {
-                  key: "vpn_ip",
-                  label: "VPN IP",
-                  render: (v) => v ? <code style={{ fontSize: ".78rem" }}>{v}</code> : "—",
+                  key: "description",
+                  label: "Description",
+                  render: (v) => v ? <span style={{ color: "var(--text-2)", fontSize: ".87rem" }}>{v}</span> : "—",
                 },
                 {
                   key: "is_active",

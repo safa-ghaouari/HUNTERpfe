@@ -104,6 +104,7 @@ async def create_client(
     client = Client(
         id=client_id,
         name=payload.name,
+        description=payload.description,
         vpn_ip=payload.vpn_ip,
         api_key_vault_path=vault_path,
         connection_type=payload.connection_type.value if payload.connection_type else None,
@@ -171,6 +172,8 @@ async def update_client(
 
     if payload.name is not None:
         client.name = payload.name
+    if payload.description is not None:
+        client.description = payload.description
     if payload.vpn_ip is not None:
         client.vpn_ip = payload.vpn_ip
     if payload.connection_type is not None:

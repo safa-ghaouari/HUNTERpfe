@@ -54,7 +54,7 @@ export default function MitreMappingsPanel({ entityType, entityId }) {
         else setError(e.response?.data?.detail || "Failed to load MITRE mappings.");
       })
       .finally(() => setLoading(false));
-  }, [entityId, entityType]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [entityId, entityType]); // eslint-disable-line
 
   useEffect(() => { load(); }, [load]);
 

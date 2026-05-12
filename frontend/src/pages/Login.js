@@ -3,19 +3,6 @@ import { useNavigate } from "react-router-dom";
 
 import { useAuth } from "../contexts/AuthContext";
 
-const PREVIEW_CREDENTIALS = [
-  {
-    role: "SOC Admin",
-    email: "soc.admin@hunter.local",
-    password: "1vjO-JwFjj3GVSRPN5gkwP3dhVjeVChJ",
-  },
-  {
-    role: "Client",
-    email: "client.preview@hunter.local",
-    password: "VqT98qoCF7SfZoZ9Xo1cJUQyJVCtw0NB",
-  },
-];
-
 export default function Login() {
   const navigate = useNavigate();
   const { isAuthenticated, role, login } = useAuth();
@@ -57,12 +44,6 @@ export default function Login() {
     } finally {
       setIsSubmitting(false);
     }
-  }
-
-  function usePreviewCredential(account) {
-    setEmail(account.email);
-    setPassword(account.password);
-    setError("");
   }
 
   return (
@@ -162,25 +143,6 @@ export default function Login() {
           <div className="login-footer-note">
             Protected by RBAC | TLS | audit logging
           </div>
-
-          {process.env.NODE_ENV !== "production" && (
-            <div className="login-preview" aria-label="Preview credentials">
-              <div className="login-preview__header">Preview credentials</div>
-              <div className="login-preview__row">
-                {PREVIEW_CREDENTIALS.map((account) => (
-                  <button
-                    key={account.email}
-                    className="login-preview__btn"
-                    type="button"
-                    onClick={() => usePreviewCredential(account)}
-                  >
-                    <span className="login-preview__role">{account.role}</span>
-                    <span className="login-preview__email">{account.email}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
 
         </div>
       </section>

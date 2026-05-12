@@ -3,11 +3,26 @@ import api from "./apiClient";
 export const connectors = {
   // Templates
   listTemplates: () => api.get("/admin/connector-templates"),
+  getTemplate: (id) => api.get(`/admin/connector-templates/${id}`),
   createTemplate: (data) => api.post("/admin/connector-templates", data),
+  updateTemplate: (id, data) => api.put(`/admin/connector-templates/${id}`, data),
+  deleteTemplate: (id) => api.delete(`/admin/connector-templates/${id}`),
+  // Template endpoints
+  listTemplateEndpoints: (id) => api.get(`/admin/connector-templates/${id}/endpoints`),
+  createTemplateEndpoint: (id, data) => api.post(`/admin/connector-templates/${id}/endpoints`, data),
+  updateTemplateEndpoint: (epId, data) => api.put(`/admin/connector-template-endpoints/${epId}`, data),
+  deleteTemplateEndpoint: (epId) => api.delete(`/admin/connector-template-endpoints/${epId}`),
+  // Template field mappings
+  listTemplateMappings: (id) => api.get(`/admin/connector-templates/${id}/field-mappings`),
+  createTemplateMapping: (id, data) => api.post(`/admin/connector-templates/${id}/field-mappings`, data),
+  updateTemplateMapping: (mapId, data) => api.put(`/admin/field-mappings/${mapId}`, data),
+  deleteTemplateMapping: (mapId) => api.delete(`/admin/field-mappings/${mapId}`),
 
   // Connector CRUD
   get: (id) => api.get(`/admin/connectors/${id}`),
   update: (id, data) => api.patch(`/admin/connectors/${id}`, data),
+  delete: (id) => api.delete(`/admin/connectors/${id}`),
+  checkReachability: (id) => api.post(`/admin/connectors/${id}/check-reachability`),
 
   // Endpoints
   listEndpoints: (id) => api.get(`/admin/connectors/${id}/endpoints`),

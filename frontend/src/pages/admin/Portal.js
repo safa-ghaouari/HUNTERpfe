@@ -4,10 +4,11 @@ import PortalShell, {
   ActionMenu, ConfirmDialog, DataTable, DetailRow, Drawer, EmptyState,
   ErrorState, FilterSelect, FormField, FormInput, FormSelect, FormTextarea,
   Icon, LoadingState, Modal, Pagination, Panel, PortalPageHeader, SearchBar,
-  StatCard, StatusPill, usePortalUi, useToast,
+  StatCard, StatusPill, useToast,
 } from "../../components/PortalShell";
 import { useAuth } from "../../contexts/AuthContext";
 import { alerts, auditLogs, clients, collections, correlation, dashboards, hunting, iocs, notifications, openvas, platform, redirection, reports, secureworks, sourceHealth, sources } from "../../services/api";
+import HuntExecutionPipeline from "../../components/admin/HuntExecutionPipeline";
 
 // ─── Nav ──────────────────────────────────────────────────────────────────────
 const ADMIN_ITEMS = [
@@ -315,77 +316,7 @@ function GrafanaOperationsPanel({ observability, loading, error, compact = false
   );
 }
 
-function ThreatFlowConstellation({ clientsCount, sourcesCount, runningJobs, openAlerts }) {
-  const nodes = [
-    { id: "sources", x: 120, y: 150, label: "Sources", value: `${sourcesCount}`, tone: "var(--blue)" },
-    { id: "collection", x: 290, y: 90, label: "Collection", value: "Live", tone: "var(--teal)" },
-    { id: "nlp", x: 290, y: 220, label: "NLP", value: "Parse", tone: "var(--amber)" },
-    { id: "correlation", x: 470, y: 150, label: "Correlation", value: `${runningJobs} jobs`, tone: "var(--purple)" },
-    { id: "alerts", x: 650, y: 90, label: "Alerts", value: `${openAlerts} open`, tone: "var(--red)" },
-    { id: "clients", x: 650, y: 220, label: "Clients", value: `${clientsCount} tenants`, tone: "var(--teal)" },
-    { id: "report", x: 810, y: 150, label: "Report", value: "PDF", tone: "var(--blue)" },
-  ];
-  const links = [
-    ["sources", "collection"],
-    ["sources", "nlp"],
-    ["collection", "correlation"],
-    ["nlp", "correlation"],
-    ["correlation", "alerts"],
-    ["correlation", "clients"],
-    ["alerts", "report"],
-    ["clients", "report"],
-  ];
-  const nodeMap = Object.fromEntries(nodes.map((node) => [node.id, node]));
-
-  return (
-    <section className="constellation-panel">
-      <div className="constellation-panel__header">
-        <div>
-          <div className="constellation-panel__title">Threat Flow Constellation</div>
-          <div className="panel__header-copy">Live pipeline across feeds, hunts, alerts, and client delivery.</div>
-        </div>
-        <div className="constellation-panel__badges">
-          <StatusPill tone="info">{sourcesCount} sources</StatusPill>
-          <StatusPill tone={openAlerts ? "critical" : "success"}>{openAlerts} open alerts</StatusPill>
-        </div>
-      </div>
-      <svg className="constellation-svg" viewBox="0 0 900 340" role="img" aria-label="Threat flow constellation">
-        <defs>
-          <pattern id="constellation-grid" width="40" height="40" patternUnits="userSpaceOnUse">
-            <path d="M 40 0 L 0 0 0 40" fill="none" stroke="rgba(255,255,255,0.04)" />
-          </pattern>
-        </defs>
-        <rect width="900" height="340" fill="url(#constellation-grid)" />
-        {links.map(([from, to]) => (
-          <line
-            key={`${from}-${to}`}
-            x1={nodeMap[from].x}
-            y1={nodeMap[from].y}
-            x2={nodeMap[to].x}
-            y2={nodeMap[to].y}
-            stroke="rgba(90, 120, 152, 0.35)"
-            strokeWidth="1.5"
-          />
-        ))}
-        {nodes.map((node) => (
-          <g key={node.id} transform={`translate(${node.x}, ${node.y})`}>
-            <circle r="30" fill="rgba(9, 22, 36, 0.92)" stroke={node.tone} strokeWidth="2" />
-            <circle r="7" fill={node.tone} opacity="0.95" />
-            <text x="0" y="54" textAnchor="middle" fill="var(--text-1)" fontSize="13" fontWeight="700">
-              {node.label}
-            </text>
-            <text x="0" y="72" textAnchor="middle" fill="var(--text-2)" fontSize="11">
-              {node.value}
-            </text>
-          </g>
-        ))}
-      </svg>
-    </section>
-  );
-}
-
 function AdminDashboardView({ navTo }) {
-  const { tweaks } = usePortalUi();
   const [data, setData] = useState({ clients: [], sources: [], jobs: [], alerts: [], iocs: [], reports: [] });
   const [loading, setLoading] = useState(true);
   const [observability, setObservability] = useState(null);
@@ -446,14 +377,8 @@ function AdminDashboardView({ navTo }) {
         compact
       />
 
-      {tweaks?.showConstellation !== false ? (
-        <ThreatFlowConstellation
-          clientsCount={stats.clients}
-          sourcesCount={stats.sources}
-          runningJobs={stats.runningJobs}
-          openAlerts={stats.openAlerts}
-        />
-      ) : null}
+      {/* Live Hunt Execution Pipeline — replaces Threat Flow Constellation */}
+      <HuntExecutionPipeline />
 
       <div className="dashboard-grid">
         <Panel title="Recent Hunting Jobs" subtitle="Latest orchestration activity"
@@ -1029,25 +954,21 @@ function AdminLaunchCenterView({ navTo }) {
 
   const load = useCallback(async () => {
     setLoading(true);
-    try {
-      const [clientRes, sourceRes, jobRes, alertRes, reportRes] = await Promise.all([
-        clients.list(),
-        sources.list(),
-        hunting.list(),
-        alerts.list({ status: "open" }),
-        reports.list(),
-      ]);
-      setClientList(clientRes.data);
-      setSourceList(sourceRes.data);
-      setJobList(jobRes.data);
-      setAlertList(alertRes.data);
-      setReportList(reportRes.data);
-      setError("");
-    } catch (e) {
-      setError(e.response?.data?.detail || "Failed to load launch data.");
-    } finally {
-      setLoading(false);
-    }
+    setError("");
+    const safe = (promise) => promise.then((r) => r.data).catch(() => []);
+    const [cl, sr, jr, ar, rr] = await Promise.all([
+      safe(clients.list()),
+      safe(sources.list()),
+      safe(hunting.list()),
+      safe(alerts.list({ status: "open" })),
+      safe(reports.list()),
+    ]);
+    setClientList(cl);
+    setSourceList(sr);
+    setJobList(jr);
+    setAlertList(ar);
+    setReportList(rr);
+    setLoading(false);
   }, []);
 
   useEffect(() => { load(); }, [load]);
@@ -1171,7 +1092,6 @@ function AdminLaunchCenterView({ navTo }) {
   };
 
   if (loading) return <LoadingState label="Loading launch center..." />;
-  if (error) return <ErrorState label="Could not load launch center." detail={error} onRetry={load} />;
 
   return (
     <div className="portal-page-grid">

@@ -63,7 +63,11 @@ def _asset_type_from_source(hit_source: dict) -> AssetType:
 
 # ── per-client scan ────────────────────────────────────────────────────────────
 
-async def _scan_client(session: AsyncSession, client: Client) -> int:
+async def _scan_client(
+    session: AsyncSession,
+    client: Client,
+    hunting_job_id: UUID | None = None,
+) -> int:
     """Scan one client; returns number of new alerts created."""
     sigma_hits = await asyncio.to_thread(
         run_sigma_rules_for_client, client.id
@@ -110,7 +114,7 @@ async def _scan_client(session: AsyncSession, client: Client) -> int:
 
         alert = Alert(
             client_id=client.id,
-            hunting_job_id=None,
+            hunting_job_id=hunting_job_id,
             asset_id=asset.id if asset else None,
             threat_id=None,
             severity=hit_entry["severity"],
@@ -152,6 +156,28 @@ async def _run_sigma_scan_all_clients() -> dict:
 
     logger.info("Sigma scan complete — %d new alerts across %d clients.", total_alerts, len(clients))
     return {"total_alerts": total_alerts, "clients": client_summary}
+
+
+# ── Per-client scan callable from hunting_runner ───────────────────────────────
+
+async def run_sigma_scan_for_client(client_id: UUID, hunting_job_id: UUID | None = None) -> int:
+    """Run Sigma scan for a single client and return the number of new alerts.
+
+    Called from hunting_runner._run_full_hunt_job so Sigma alerts are linked
+    to the active hunt job and appear in hunt-scoped report queries.
+    """
+    async with AsyncSessionLocal() as session:
+        client = await session.get(Client, client_id)
+        if client is None:
+            logger.warning("Sigma scan skipped — client %s not found", client_id)
+            return 0
+        try:
+            created = await _scan_client(session, client, hunting_job_id=hunting_job_id)
+            await session.commit()
+            return created
+        except Exception:
+            logger.exception("Sigma scan failed for client %s", client_id)
+            return 0
 
 
 # ── Celery task ────────────────────────────────────────────────────────────────

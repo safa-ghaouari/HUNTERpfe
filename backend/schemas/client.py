@@ -9,6 +9,7 @@ from backend.models.enums import ConnectionType
 
 class ClientCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=255)
+    description: str | None = None
     vpn_ip: str | None = Field(default=None, max_length=64)
     api_key: str = Field(min_length=1, max_length=1024)
     connection_type: ConnectionType | None = None
@@ -22,6 +23,7 @@ class ClientCreateRequest(BaseModel):
 
 class ClientUpdateRequest(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=255)
+    description: str | None = None
     vpn_ip: str | None = Field(default=None, max_length=64)
     connection_type: ConnectionType | None = None
     openvas_url: str | None = Field(default=None, max_length=512)
@@ -35,13 +37,9 @@ class ClientUpdateRequest(BaseModel):
 class ClientResponse(BaseModel):
     id: UUID
     name: str
-    vpn_ip: str | None = None
+    description: str | None = None
     is_active: bool
     created_at: datetime
-    connection_type: ConnectionType | None = None
-    openvas_url: str | None = None
-    secureworks_url: str | None = None
-    wireguard_public_key: str | None = None
-    wireguard_provisioned_at: datetime | None = None
+    api_key_vault_path: str | None = None
 
     model_config = ConfigDict(from_attributes=True)

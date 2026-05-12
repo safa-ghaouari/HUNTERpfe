@@ -20,6 +20,7 @@ from backend.models.connectors import (
     ConnectorFieldMapping,
     ConnectorRun,
 )
+from backend.services.access_methods.access_method_service import AccessMethodService
 from backend.services.normalized_ingestion import store_connector_records
 from backend.services.secrets import sanitize_error_message
 
@@ -30,6 +31,20 @@ class ConnectorRunner:
 
     async def test_connection(self, connector_id: UUID) -> dict[str, Any]:
         connector, auth_profile, endpoints, mappings, legacy_config = await self._load_connector_parts(connector_id)
+
+        # Step 1: check network access
+        access_result = await AccessMethodService(self.session).check_connector_access(connector)
+        if not access_result.get("success"):
+            connector.last_tested_at = datetime.now(timezone.utc)
+            connector.last_error = access_result.get("message")
+            await self.session.commit()
+            return {
+                "status": "error",
+                "step": "network_access",
+                "message": access_result.get("message"),
+            }
+
+        # Step 2: test API authentication
         implementation = self._build(connector, auth_profile, endpoints, mappings, legacy_config)
         started = datetime.now(timezone.utc)
         try:
@@ -42,11 +57,22 @@ class ConnectorRunner:
                 error=result.get("message") if status != "connected" else None,
                 latency_ms=int((datetime.now(timezone.utc) - started).total_seconds() * 1000),
             )
+            connector.last_tested_at = datetime.now(timezone.utc)
+            if status == "connected":
+                connector.last_success_at = connector.last_tested_at
+                connector.last_error = None
+                connector.status = "active"
+            else:
+                connector.last_error = result.get("message")
+                connector.status = "error"
             await self.session.commit()
             return result
         except ConnectorError as exc:
             safe_error = sanitize_error_message(exc)
             await update_connector_health(self.session, connector, status="failed", error=safe_error)
+            connector.last_tested_at = datetime.now(timezone.utc)
+            connector.last_error = safe_error
+            connector.status = "error"
             await self.session.commit()
             return {"status": "error", "message": safe_error}
 
@@ -60,6 +86,23 @@ class ConnectorRunner:
         created_by: UUID | None = None,
     ) -> dict[str, Any]:
         connector, auth_profile, endpoints, mappings, legacy_config = await self._load_connector_parts(connector_id)
+
+        # Check network access before starting a full run
+        access_result = await AccessMethodService(self.session).check_connector_access(connector)
+        if not access_result.get("success"):
+            return {
+                "status": "failed",
+                "connector_id": str(connector_id),
+                "connector_run_id": "",
+                "records_collected": 0,
+                "records_normalized": 0,
+                "records_created": 0,
+                "records_updated": 0,
+                "records_skipped": 0,
+                "records_failed": 0,
+                "error_message": access_result.get("message"),
+            }
+
         implementation = self._build(connector, auth_profile, endpoints, mappings, legacy_config)
         run = ConnectorRun(connector_id=connector.id, status="running", created_by=created_by)
         self.session.add(run)

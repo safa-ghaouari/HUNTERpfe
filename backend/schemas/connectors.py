@@ -8,12 +8,39 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from backend.services.secrets import sanitize_error_message, sanitize_headers_config, sanitize_secret_data
 
+# Re-export for convenience
+__all__ = [
+    "ConnectorTemplateCreate", "ConnectorTemplateRead",
+    "TemplateEndpointCreate", "TemplateEndpointRead",
+    "TemplateMappingCreate", "TemplateMappingRead",
+    "ClientEnvironmentCreate", "ClientEnvironmentUpdate", "ClientEnvironmentRead",
+    "ClientConnectorCreate", "ClientConnectorUpdate", "ClientConnectorRead",
+    "ConnectorAuthProfileCreate", "ConnectorAuthProfileUpdate", "ConnectorAuthProfileRead",
+    "ConnectorEndpointCreate", "ConnectorEndpointUpdate", "ConnectorEndpointRead",
+    "ConnectorFieldMappingCreate", "ConnectorFieldMappingUpdate", "ConnectorFieldMappingRead",
+    "ConnectorHealthRead",
+    "ConnectorRunRequest", "ConnectorRunResponse", "ConnectorRunRead",
+    "ConnectorScheduleUpdate", "ConnectorScheduleEnableRequest", "ConnectorScheduleRead",
+    "AccessCheckResponse",
+]
+
+
+VALID_ENVIRONMENT_TYPES = {"cloud", "on_premise"}
+VALID_ACCESS_METHODS = {"public_api", "wireguard", "manual"}
+VALID_ACCESS_STATUSES = {"unknown", "configured", "connected", "failed"}
+HUNTER_TARGET_FIELDS = {
+    "hostname", "ip_address", "source_ip", "destination_ip",
+    "source_port", "destination_port", "severity", "message",
+    "event_time", "cve", "asset_ip", "action",
+}
+
 
 class ConnectorTemplateCreate(BaseModel):
     name: str = Field(min_length=1, max_length=255)
     vendor: str | None = Field(default=None, max_length=255)
     category: str = Field(min_length=1, max_length=128)
     description: str | None = None
+    auth_type: str | None = Field(default=None, max_length=64)
     default_base_url: str | None = None
     supported_auth_types: list[str] = Field(default_factory=list)
     supported_data_types: list[str] = Field(default_factory=list)
@@ -28,29 +55,137 @@ class ConnectorTemplateRead(ConnectorTemplateCreate):
     model_config = ConfigDict(from_attributes=True)
 
 
+# ── Template-level endpoints / mappings ────────────────────────────────────────
+
+class TemplateEndpointCreate(BaseModel):
+    name: str | None = Field(default=None, max_length=255)
+    method: str = Field(default="GET", min_length=1, max_length=16)
+    path: str = Field(min_length=1)
+    data_type: str = Field(min_length=1, max_length=64)
+    query_params: dict[str, Any] | None = None
+    body_template: dict[str, Any] | None = None
+    response_data_path: str | None = None
+    pagination_type: str | None = Field(default=None, max_length=64)
+
+    @field_validator("path")
+    @classmethod
+    def path_starts_with_slash(cls, v: str) -> str:
+        if not v.startswith("/"):
+            raise ValueError("Endpoint path must start with '/'")
+        return v
+
+    @field_validator("method")
+    @classmethod
+    def method_uppercase(cls, v: str) -> str:
+        v = v.upper()
+        if v not in {"GET", "POST", "PUT", "PATCH", "DELETE"}:
+            raise ValueError("Method must be GET, POST, PUT, PATCH, or DELETE")
+        return v
+
+
+class TemplateEndpointRead(TemplateEndpointCreate):
+    id: UUID
+    template_id: UUID
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class TemplateMappingCreate(BaseModel):
+    source_field: str = Field(min_length=1)
+    target_field: str = Field(min_length=1, max_length=255)
+    transformation: str | None = Field(default=None, max_length=255)
+
+    @field_validator("target_field")
+    @classmethod
+    def target_must_be_hunter_field(cls, v: str) -> str:
+        if v not in HUNTER_TARGET_FIELDS:
+            raise ValueError(
+                f"target_field must be one of: {', '.join(sorted(HUNTER_TARGET_FIELDS))}"
+            )
+        return v
+
+
+class TemplateMappingRead(TemplateMappingCreate):
+    id: UUID
+    template_id: UUID
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+# ── Client Environment ─────────────────────────────────────────────────────────
+
 class ClientEnvironmentCreate(BaseModel):
     name: str = Field(min_length=1, max_length=255)
+    # cloud | on_premise
     environment_type: str = Field(min_length=1, max_length=128)
+    # public_api | wireguard | manual
+    access_method: str = Field(default="public_api", max_length=64)
     technology_name: str | None = Field(default=None, max_length=255)
     description: str | None = None
     network_scope: str | None = None
     timezone: str | None = Field(default=None, max_length=64)
+    # WireGuard / VPN metadata
+    wireguard_interface: str | None = Field(default=None, max_length=128)
+    network_range: str | None = Field(default=None, max_length=64)
+    gateway_host: str | None = Field(default=None, max_length=255)
+    access_notes: str | None = None
     is_active: bool = True
+
+    @field_validator("environment_type")
+    @classmethod
+    def validate_env_type(cls, v: str) -> str:
+        if v not in VALID_ENVIRONMENT_TYPES:
+            raise ValueError(f"environment_type must be one of: {', '.join(sorted(VALID_ENVIRONMENT_TYPES))}")
+        return v
+
+    @field_validator("access_method")
+    @classmethod
+    def validate_access_method(cls, v: str) -> str:
+        if v not in VALID_ACCESS_METHODS:
+            raise ValueError(f"access_method must be one of: {', '.join(sorted(VALID_ACCESS_METHODS))}")
+        return v
 
 
 class ClientEnvironmentUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=255)
     environment_type: str | None = Field(default=None, min_length=1, max_length=128)
+    access_method: str | None = Field(default=None, max_length=64)
     technology_name: str | None = Field(default=None, max_length=255)
     description: str | None = None
     network_scope: str | None = None
     timezone: str | None = Field(default=None, max_length=64)
+    wireguard_interface: str | None = Field(default=None, max_length=128)
+    network_range: str | None = Field(default=None, max_length=64)
+    gateway_host: str | None = Field(default=None, max_length=255)
+    access_notes: str | None = None
     is_active: bool | None = None
+
+    @field_validator("environment_type")
+    @classmethod
+    def validate_env_type(cls, v: str | None) -> str | None:
+        if v is not None and v not in VALID_ENVIRONMENT_TYPES:
+            raise ValueError(f"environment_type must be one of: {', '.join(sorted(VALID_ENVIRONMENT_TYPES))}")
+        return v
+
+    @field_validator("access_method")
+    @classmethod
+    def validate_access_method(cls, v: str | None) -> str | None:
+        if v is not None and v not in VALID_ACCESS_METHODS:
+            raise ValueError(f"access_method must be one of: {', '.join(sorted(VALID_ACCESS_METHODS))}")
+        return v
 
 
 class ClientEnvironmentRead(ClientEnvironmentCreate):
     id: UUID
     client_id: UUID
+    access_status: str
+    last_access_check_status: str | None
+    last_access_check_message: str | None
+    last_access_check_at: datetime | None
     created_at: datetime
     updated_at: datetime
 
@@ -291,3 +426,11 @@ class ConnectorRunRead(BaseModel):
     @classmethod
     def sanitize_error(cls, value: str | None) -> str | None:
         return sanitize_error_message(value) if value else None
+
+
+class AccessCheckResponse(BaseModel):
+    success: bool
+    status: str
+    step: str
+    message: str
+    checked_at: str
