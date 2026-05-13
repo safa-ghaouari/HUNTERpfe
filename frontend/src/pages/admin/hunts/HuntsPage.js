@@ -90,14 +90,6 @@ export default function HuntsPage() {
           eyebrow="Threat hunting"
           title="Hunts"
           subtitle={`${data.length} hunt${data.length !== 1 ? "s" : ""}`}
-          actions={
-            <button
-              className="portal-button portal-button--primary"
-              onClick={() => navigate("/admin/hunts/new")}
-            >
-              + New hunt
-            </button>
-          }
         />
 
         <div style={{ display: "flex", gap: ".75rem", flexWrap: "wrap", marginBottom: ".5rem" }}>

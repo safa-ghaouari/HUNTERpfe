@@ -8,6 +8,7 @@ are sanitized before they leave the service layer.
 from __future__ import annotations
 
 import asyncio
+import base64
 import os
 import re
 import shutil
@@ -324,7 +325,7 @@ async def _migrations_component(session: AsyncSession | None) -> tuple[str, dict
 
 
 def _latest_revision(files: list[Path]) -> str | None:
-    revision_re = re.compile(r"^revision\\s*=\\s*[\"']([^\"']+)[\"']", re.MULTILINE)
+    revision_re = re.compile(r"^revision\s*=\s*[\"']([^\"']+)[\"']", re.MULTILINE)
     latest_file = files[-1] if files else None
     if latest_file is None:
         return None
@@ -495,15 +496,15 @@ async def _reports_inventory_component(session: AsyncSession | None) -> tuple[st
         )
     try:
         total = (await session.execute(select(func.count(Report.id)))).scalar_one()
-        published = (
-            await session.execute(select(func.count(Report.id)).where(Report.published_to_client.is_(True)))
-        ).scalar_one()
+        status_rows = (
+            await session.execute(select(Report.status, func.count(Report.id)).group_by(Report.status))
+        ).all()
         return "reports", health_component(
             name="Reports",
             status=STATUS_OK,
             message=f"{total} reports tracked.",
             category="reports",
-            details={"total": total, "published_to_client": published},
+            details={"total": total, "by_status": {str(s): c for s, c in status_rows}},
         )
     except Exception as exc:
         return "reports", health_component(
@@ -560,9 +561,18 @@ async def build_deep_health(session: AsyncSession | None = None, *, include_admi
     ]
     components.update(dict(immediate_checks))
 
-    async_checks = [
+    # Run session-dependent DB checks sequentially (AsyncSession is not concurrent-safe)
+    for coro in [
         _database_component(session),
         _migrations_component(session),
+        _connector_inventory_component(session),
+        _vpn_inventory_component(session),
+        _reports_inventory_component(session),
+    ]:
+        k, v = await coro
+        components[k] = v
+
+    async_checks = [
         _tcp_component(
             key="redis",
             name="Redis",
@@ -587,6 +597,11 @@ async def build_deep_health(session: AsyncSession | None = None, *, include_admi
             enabled=settings.elasticsearch_enabled,
             required=False,
             timeout=1.5,
+            headers={
+                "Authorization": "Basic " + base64.b64encode(
+                    f"{settings.elasticsearch_username or 'elastic'}:{settings.elastic_password or ''}".encode()
+                ).decode()
+            } if settings.elastic_password else None,
         ),
         _http_component(
             key="kibana",
@@ -683,9 +698,6 @@ async def build_deep_health(session: AsyncSession | None = None, *, include_admi
             required=False,
             timeout=1.5,
         ),
-        _connector_inventory_component(session),
-        _vpn_inventory_component(session),
-        _reports_inventory_component(session),
     ]
 
     results = await asyncio.gather(*async_checks)

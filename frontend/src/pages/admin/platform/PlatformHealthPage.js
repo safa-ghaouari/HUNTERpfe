@@ -1,103 +1,254 @@
 import React, { useCallback, useEffect, useState } from "react";
 import AdminLayout from "../../../components/layouts/AdminLayout";
-import {
-  EmptyState, ErrorState, LoadingState, Panel, PortalPageHeader, StatusPill,
-} from "../../../components/PortalShell";
-import HealthStatusBadge from "../../../components/health/HealthStatusBadge";
-import { HealthServicesTable } from "../../../components/health/HealthServicesTable";
+import { Panel, PortalPageHeader } from "../../../components/PortalShell";
 import { health } from "../../../services/healthApi";
 
-function tc(v) {
-  return String(v || "").replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());
-}
+// ── Status config ─────────────────────────────────────────────────────────────
+const STATUS = {
+  ok:            { dot: "#10b981", label: "Operational",     badge: "#d1fae5", text: "#065f46" },
+  degraded:      { dot: "#f59e0b", label: "Degraded",        badge: "#fef3c7", text: "#92400e" },
+  unavailable:   { dot: "#ef4444", label: "Unavailable",     badge: "#fee2e2", text: "#7f1d1d" },
+  error:         { dot: "#ef4444", label: "Error",           badge: "#fee2e2", text: "#7f1d1d" },
+  misconfigured: { dot: "#f59e0b", label: "Misconfigured",   badge: "#fef3c7", text: "#92400e" },
+  disabled:      { dot: "#94a3b8", label: "Disabled",        badge: "var(--surface-2)", text: "var(--text-2)" },
+  unknown:       { dot: "#94a3b8", label: "Unknown",         badge: "var(--surface-2)", text: "var(--text-2)" },
+};
 
-const CORE_SERVICES = ["database", "postgres", "postgresql", "redis", "celery", "minio", "vault"];
-const OPTIONAL_SERVICES = [
-  "elasticsearch", "kibana", "logstash", "misp", "opencti",
-  "thehive", "cortex", "shuffle", "ollama", "vpn", "nlp",
+// ── Category display config (order matters) ───────────────────────────────────
+const CATEGORIES = [
+  { key: "core",       label: "Core Platform",       icon: "🗄️" },
+  { key: "queue",      label: "Task Queue",           icon: "⚡" },
+  { key: "storage",    label: "Storage",              icon: "💾" },
+  { key: "secrets",    label: "Secrets & Vault",      icon: "🔐" },
+  { key: "cti",        label: "Threat Intelligence",  icon: "🔍" },
+  { key: "soc",        label: "SOC & Automation",     icon: "🛡️" },
+  { key: "search",     label: "Search",               icon: "🔎" },
+  { key: "logs",       label: "Logs",                 icon: "📋" },
+  { key: "monitoring", label: "Monitoring",           icon: "📊" },
+  { key: "ai",         label: "AI & NLP",             icon: "🤖" },
+  { key: "connectors", label: "Connectors",           icon: "🔌" },
+  { key: "vpn",        label: "VPN",                  icon: "🌐" },
+  { key: "reports",    label: "Reports",              icon: "📄" },
+  { key: "retention",  label: "Data Retention",       icon: "🗂️" },
 ];
 
-function partitionChecks(checks) {
-  if (!checks) return { core: {}, optional: {}, other: {} };
-  const core = {}, optional = {}, other = {};
-  Object.entries(checks).forEach(([k, v]) => {
-    const lk = k.toLowerCase();
-    if (CORE_SERVICES.some((s) => lk.includes(s))) core[k] = v;
-    else if (OPTIONAL_SERVICES.some((s) => lk.includes(s))) optional[k] = v;
-    else other[k] = v;
+// ── Helpers ───────────────────────────────────────────────────────────────────
+function groupByCategory(components) {
+  const groups = {};
+  Object.entries(components).forEach(([key, comp]) => {
+    const cat = comp.category || "other";
+    if (!groups[cat]) groups[cat] = [];
+    groups[cat].push({ key, ...comp });
   });
-  return { core, optional, other };
+  return groups;
 }
 
-function SummaryBar({ data }) {
-  const status = data?.status;
-  const tone = status === "ok" ? "success" : status === "degraded" ? "warning" : status ? "critical" : "neutral";
-  const bg = {
-    success: "#d1fae5", warning: "#fef3c7", critical: "#fee2e2", neutral: "var(--surface-2)",
-  }[tone];
-  const color = {
-    success: "#065f46", warning: "#92400e", critical: "#7f1d1d", neutral: "var(--text-1)",
-  }[tone];
+function sectionStatus(services) {
+  const statuses = services.map((s) => s.status);
+  if (statuses.some((s) => ["unavailable", "error"].includes(s))) return "error";
+  if (statuses.some((s) => ["degraded", "misconfigured"].includes(s))) return "degraded";
+  if (statuses.every((s) => s === "ok")) return "ok";
+  if (statuses.some((s) => s === "ok")) return "degraded";
+  return "unknown";
+}
+
+function overallStatus(components) {
+  const all = Object.values(components).map((c) => c.status);
+  if (all.some((s) => ["unavailable", "error"].includes(s))) return "error";
+  if (all.some((s) => ["degraded", "misconfigured"].includes(s))) return "degraded";
+  if (all.every((s) => s === "ok")) return "ok";
+  return "degraded";
+}
+
+// ── UI atoms ──────────────────────────────────────────────────────────────────
+function Dot({ status, pulse }) {
+  const cfg = STATUS[status] || STATUS.unknown;
+  return (
+    <span style={{
+      display: "inline-block", width: 8, height: 8, borderRadius: "50%",
+      background: cfg.dot, flexShrink: 0,
+      boxShadow: pulse && status === "ok" ? `0 0 0 3px ${cfg.dot}33` : "none",
+    }} />
+  );
+}
+
+function Badge({ status }) {
+  const cfg = STATUS[status] || STATUS.unknown;
+  return (
+    <span style={{
+      display: "inline-flex", alignItems: "center", gap: ".3rem",
+      padding: ".18rem .5rem", borderRadius: 999,
+      background: cfg.badge, color: cfg.text,
+      fontSize: ".71rem", fontWeight: 700, letterSpacing: ".03em", whiteSpace: "nowrap",
+    }}>
+      <Dot status={status} pulse />
+      {cfg.label}
+    </span>
+  );
+}
+
+// ── Service card ──────────────────────────────────────────────────────────────
+function ServiceCard({ comp }) {
+  const { name, status, message, details } = comp;
+  const cfg = STATUS[status] || STATUS.unknown;
+  const latency = details?.latency_ms ?? null;
+  const isAlert = ["unavailable", "error", "degraded", "misconfigured"].includes(status);
 
   return (
     <div style={{
-      padding: "1rem 1.25rem",
-      background: bg, color, borderRadius: ".6rem",
-      display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: ".5rem",
+      background: "var(--bg-card, var(--surface-1))",
+      border: `1px solid ${isAlert ? cfg.dot + "44" : "var(--border)"}`,
+      borderRadius: 10, padding: "1rem 1.1rem",
+      display: "flex", flexDirection: "column", gap: ".55rem",
     }}>
-      <div>
-        <div style={{ fontWeight: 700, fontSize: "1.05rem" }}>
-          {status === "ok" ? "All core services healthy" :
-           status === "degraded" ? "Some services degraded — check below" :
-           status ? "Platform health issue detected" : "Health status unknown"}
+      {/* Header row */}
+      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: ".5rem" }}>
+        <div style={{ fontWeight: 700, fontSize: ".88rem", color: "var(--text-1)", lineHeight: 1.3 }}>
+          {name}
         </div>
-        {data?.version && (
-          <div style={{ fontSize: ".82rem", marginTop: ".2rem", opacity: .8 }}>Backend v{data.version}</div>
-        )}
+        <Badge status={status} />
       </div>
-      <HealthStatusBadge status={status} />
+
+      {/* Latency */}
+      {latency != null && (
+        <div style={{ fontSize: ".75rem", color: "var(--text-2)" }}>
+          Response: <strong style={{ color: "var(--text-1)" }}>{latency} ms</strong>
+        </div>
+      )}
+
+      {/* Message */}
+      {message && (
+        <div style={{
+          fontSize: ".76rem", lineHeight: 1.5,
+          color: isAlert ? cfg.text : "var(--text-2)",
+          padding: isAlert ? ".4rem .6rem" : "0",
+          background: isAlert ? cfg.badge : "transparent",
+          borderRadius: isAlert ? 6 : 0,
+          border: isAlert ? `1px solid ${cfg.dot}25` : "none",
+        }}>
+          {message}
+        </div>
+      )}
     </div>
   );
 }
 
+// ── Section ───────────────────────────────────────────────────────────────────
+function Section({ catDef, services }) {
+  const status = sectionStatus(services);
+  return (
+    <Panel
+      title={
+        <span style={{ display: "flex", alignItems: "center", gap: ".45rem" }}>
+          <span style={{ fontSize: "1rem" }}>{catDef.icon}</span>
+          <span>{catDef.label}</span>
+        </span>
+      }
+      actions={<Badge status={status} />}
+    >
+      <div style={{
+        display: "grid",
+        gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))",
+        gap: ".75rem",
+      }}>
+        {services.map((comp) => <ServiceCard key={comp.key} comp={comp} />)}
+      </div>
+    </Panel>
+  );
+}
+
+// ── Summary banner ────────────────────────────────────────────────────────────
+function SummaryBanner({ components, version, lastChecked }) {
+  const all = Object.values(components);
+  const total    = all.length;
+  const ok       = all.filter((c) => c.status === "ok").length;
+  const problems = all.filter((c) => ["unavailable", "error", "degraded", "misconfigured"].includes(c.status));
+  const status   = overallStatus(components);
+  const cfg      = STATUS[status] || STATUS.unknown;
+
+  return (
+    <div style={{
+      display: "flex", alignItems: "center", justifyContent: "space-between",
+      flexWrap: "wrap", gap: "1rem",
+      padding: "1.1rem 1.4rem", borderRadius: 10,
+      background: cfg.badge, border: `1px solid ${cfg.dot}35`,
+    }}>
+      <div style={{ display: "flex", alignItems: "center", gap: ".9rem" }}>
+        <div style={{
+          width: 42, height: 42, borderRadius: 10, background: cfg.dot,
+          display: "flex", alignItems: "center", justifyContent: "center",
+          fontSize: "1.2rem", color: "#fff", fontWeight: 800, flexShrink: 0,
+        }}>
+          {status === "ok" ? "✓" : status === "degraded" ? "⚠" : "✕"}
+        </div>
+        <div>
+          <div style={{ fontWeight: 700, fontSize: ".98rem", color: cfg.text }}>
+            {status === "ok"
+              ? "All systems operational"
+              : problems.length === 1
+              ? `${problems[0].name} needs attention`
+              : `${problems.length} services need attention`}
+          </div>
+          <div style={{ fontSize: ".78rem", color: cfg.text, opacity: .7, marginTop: ".15rem" }}>
+            {ok} of {total} services healthy
+            {version && ` · Backend v${version}`}
+            {lastChecked && ` · Checked at ${lastChecked}`}
+          </div>
+        </div>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: ".25rem" }}>
+        <Badge status={status} />
+        {problems.length > 0 && (
+          <div style={{ fontSize: ".72rem", color: cfg.text, opacity: .75 }}>
+            {problems.map((p) => p.name).join(", ")}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ── Page ──────────────────────────────────────────────────────────────────────
 export default function PlatformHealthPage() {
-  const [basicData,    setBasicData]    = useState(null);
-  const [deepData,     setDeepData]     = useState(null);
-  const [platformData, setPlatformData] = useState(null);
-  const [loading,      setLoading]      = useState(true);
-  const [errors,       setErrors]       = useState({});
-  const [lastChecked,  setLastChecked]  = useState(null);
+  const [components,  setComponents]  = useState(null);
+  const [version,     setVersion]     = useState(null);
+  const [loading,     setLoading]     = useState(true);
+  const [fetchError,  setFetchError]  = useState("");
+  const [lastChecked, setLastChecked] = useState(null);
 
   const load = useCallback(() => {
     setLoading(true);
-    setErrors({});
+    setFetchError("");
 
-    const safe = (promise, key) =>
-      promise.then((r) => r.data).catch((e) => {
-        setErrors((prev) => ({ ...prev, [key]: e.response?.data?.detail || e.message || "Unavailable" }));
-        return null;
-      });
-
-    Promise.all([
-      safe(health.basic(),    "basic"),
-      safe(health.deep(),     "deep"),
-      safe(health.platform(), "platform"),
-    ]).then(([b, d, p]) => {
-      setBasicData(b);
-      setDeepData(d);
-      setPlatformData(p);
-      setLastChecked(new Date().toLocaleString());
-    }).finally(() => setLoading(false));
+    health.deep()
+      .then((r) => {
+        const data = r.data;
+        const comps = data.components || data.checks || data.services || {};
+        if (!Object.keys(comps).length) {
+          setFetchError("Backend returned no service data.");
+        } else {
+          setComponents(comps);
+          setVersion(data.version || null);
+        }
+        setLastChecked(new Date().toLocaleTimeString());
+      })
+      .catch((e) => {
+        setFetchError(e.response?.data?.detail || e.message || "Health endpoint unreachable. The backend may be down.");
+      })
+      .finally(() => setLoading(false));
   }, []);
 
   useEffect(() => { load(); }, [load]);
 
-  const source = deepData || basicData || platformData;
-  const { core, optional, other } = partitionChecks(source?.checks || source?.services);
+  const groups  = components ? groupByCategory(components) : {};
 
-  const warnings = source?.warnings || [];
-  const retention = source?.retention;
-  const scheduling = source?.scheduling || source?.celery_beat;
+  // Build ordered sections: known categories first, then any extra from backend
+  const knownKeys = CATEGORIES.map((c) => c.key);
+  const extraKeys = Object.keys(groups).filter((k) => !knownKeys.includes(k));
+  const orderedCats = [
+    ...CATEGORIES.filter((c) => groups[c.key]),
+    ...extraKeys.map((k) => ({ key: k, label: k.charAt(0).toUpperCase() + k.slice(1), icon: "🔧" })),
+  ];
 
   return (
     <AdminLayout>
@@ -105,97 +256,39 @@ export default function PlatformHealthPage() {
         <PortalPageHeader
           eyebrow="System"
           title="Platform Health"
-          subtitle={lastChecked ? `Last checked: ${lastChecked}` : "Real-time service status"}
+          subtitle="Real-time status of all platform services and integrations"
           actions={
             <button className="portal-button portal-button--secondary" onClick={load} disabled={loading}>
-              {loading ? "Refreshing…" : "Refresh"}
+              {loading ? "Checking…" : "↻ Refresh"}
             </button>
           }
         />
 
-        {loading ? <LoadingState label="Checking services…" /> : (
+        {loading ? (
+          <div style={{ padding: "3rem", textAlign: "center", color: "var(--text-2)", fontSize: ".9rem" }}>
+            Checking all services…
+          </div>
+        ) : fetchError ? (
+          <div style={{
+            padding: "1.25rem 1.4rem", borderRadius: 10,
+            background: "#fee2e2", border: "1px solid #ef444440", color: "#7f1d1d",
+            display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem",
+          }}>
+            <span style={{ fontWeight: 600 }}>✕ {fetchError}</span>
+            <button
+              className="portal-button portal-button--secondary portal-button--sm"
+              onClick={load}
+            >
+              Retry
+            </button>
+          </div>
+        ) : components && (
           <>
-            <SummaryBar data={source} />
+            <SummaryBanner components={components} version={version} lastChecked={lastChecked} />
 
-            {warnings.length > 0 && (
-              <Panel title="Warnings">
-                <ul style={{ margin: 0, paddingLeft: "1.25rem" }}>
-                  {warnings.map((w, i) => (
-                    <li key={i} style={{ fontSize: ".9rem", color: "var(--warning, #b45309)", marginBottom: ".25rem" }}>{w}</li>
-                  ))}
-                </ul>
-              </Panel>
-            )}
-
-            <HealthServicesTable
-              title="Core services"
-              checks={core}
-              emptyLabel="No core service data returned."
-            />
-
-            <HealthServicesTable
-              title="Optional profiles"
-              checks={optional}
-              emptyLabel="No optional services configured. This is expected if running in minimal mode."
-            />
-
-            {Object.keys(other).length > 0 && (
-              <HealthServicesTable
-                title="Other services"
-                checks={other}
-              />
-            )}
-
-            {(retention || scheduling) && (
-              <Panel title="Platform configuration">
-                {retention && (
-                  <div style={{ marginBottom: ".75rem" }}>
-                    <div style={{ fontSize: ".78rem", fontWeight: 700, textTransform: "uppercase", color: "var(--text-2)", marginBottom: ".35rem" }}>
-                      Retention
-                    </div>
-                    <div style={{ display: "flex", gap: ".75rem", flexWrap: "wrap" }}>
-                      <StatusPill tone={retention.enabled ? "success" : "neutral"}>
-                        {retention.enabled ? "Enabled" : "Disabled"}
-                      </StatusPill>
-                      {retention.raw_log_days && (
-                        <span style={{ fontSize: ".82rem", color: "var(--text-2)" }}>Logs: {retention.raw_log_days}d</span>
-                      )}
-                      {retention.audit_log_days && (
-                        <span style={{ fontSize: ".82rem", color: "var(--text-2)" }}>Audit: {retention.audit_log_days}d</span>
-                      )}
-                    </div>
-                  </div>
-                )}
-                {scheduling && (
-                  <div>
-                    <div style={{ fontSize: ".78rem", fontWeight: 700, textTransform: "uppercase", color: "var(--text-2)", marginBottom: ".35rem" }}>
-                      Celery Beat / Scheduling
-                    </div>
-                    <StatusPill tone={scheduling === "ok" || scheduling?.status === "ok" ? "success" : "warning"}>
-                      {tc(typeof scheduling === "string" ? scheduling : scheduling?.status || "unknown")}
-                    </StatusPill>
-                  </div>
-                )}
-              </Panel>
-            )}
-
-            {errors.deep && errors.basic && errors.platform && (
-              <ErrorState
-                label="Health endpoints unreachable."
-                detail="All health endpoints returned errors. The backend may be down."
-                onRetry={load}
-              />
-            )}
-
-            <Panel title="About optional services">
-              <p style={{ margin: 0, fontSize: ".9rem", lineHeight: 1.6, color: "var(--text-2)" }}>
-                Optional services (MISP, OpenCTI, TheHive, Cortex, Shuffle, Ollama, VPN) may appear
-                as <strong>disabled</strong> or <strong>unavailable</strong> by design. Services marked
-                disabled are not configured in this deployment and pose no operational risk.
-                Only <strong>core services</strong> (PostgreSQL, Redis, Vault, MinIO) affect platform
-                stability when unavailable.
-              </p>
-            </Panel>
+            {orderedCats.map((catDef) => (
+              <Section key={catDef.key} catDef={catDef} services={groups[catDef.key]} />
+            ))}
           </>
         )}
       </div>

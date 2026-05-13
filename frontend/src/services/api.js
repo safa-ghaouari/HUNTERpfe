@@ -15,13 +15,8 @@ export { iocs } from "./iocsApi";
 export { assets } from "./assetsApi";
 export { reports } from "./reportsApi";
 export { platform } from "./platformApi";
-export { secureworks } from "./secureworksApi";
-export { openvas } from "./openvasApi";
 export { correlation } from "./correlationApi";
 export { dashboards } from "./dashboardsApi";
-export { sourceHealth } from "./sourceHealthApi";
 export { notifications } from "./notificationsApi";
-export { auditLogs } from "./auditApi";
-export { redirection } from "./redirectionApi";
 
 export { default } from "./apiClient";

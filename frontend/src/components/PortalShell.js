@@ -709,16 +709,7 @@ export default function PortalShell({ title, subtitle, role, user, items, active
               </div>
 
               <div className="topbar-right">
-                <div className="topbar-dots">
-                  {(serviceDots.length ? serviceDots : [{ label: "Status", tone: "warn", detail: "Loading" }]).map((dot) => (
-                    <div key={dot.label} className="topbar-dot">
-                      <span className={`topbar-dot__circle topbar-dot__circle--${dot.tone}`} />
-                      <span>{dot.label}</span>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="topbar-search" aria-hidden="true">
+<div className="topbar-search" aria-hidden="true">
                   <span className="topbar-search-icon">
                     <Icon name="search" size={12} color="currentColor" />
                   </span>

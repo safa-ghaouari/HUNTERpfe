@@ -3,9 +3,8 @@ import AdminLayout from "../../../components/layouts/AdminLayout";
 import {
   DataTable, EmptyState, ErrorState, FilterSelect, FormField, FormInput,
   FormSelect, LoadingState, Modal, Panel, PortalPageHeader, SearchBar,
-  StatusPill, useToast,
+  useToast,
 } from "../../../components/PortalShell";
-import ConnectorTypeBadge from "../../../components/connectors/ConnectorTypeBadge";
 import { connectors } from "../../../services/connectorsApi";
 
 const CATEGORY_OPTS_CREATE = [
@@ -294,7 +293,6 @@ export default function ConnectorTemplatesPage() {
   const [error, setError]         = useState("");
   const [search, setSearch]       = useState("");
   const [catFilter, setCatFilter] = useState("");
-  const [builtinFilter, setBuiltinFilter] = useState("");
   const [showCreate, setShowCreate] = useState(false);
   const [editTarget, setEditTarget] = useState(null);
 
@@ -333,25 +331,23 @@ export default function ConnectorTemplatesPage() {
     setEditTarget(null);
   }
 
-  const cats = [...new Set(templates.map((t) => t.category).filter(Boolean))].sort();
+  const HIDDEN_CATEGORIES = ["syslog", "webhook", "file upload"];
+
+  const cats = [...new Set(templates
+    .map((t) => t.category)
+    .filter((c) => c && !HIDDEN_CATEGORIES.some((h) => c.toLowerCase().includes(h)))
+  )].sort();
   const catOpts = [{ value: "", label: "All categories" }, ...cats.map((c) => ({ value: c, label: c }))];
-  const builtinOpts = [
-    { value: "",       label: "All templates" },
-    { value: "true",   label: "Built-in" },
-    { value: "false",  label: "Custom" },
-  ];
 
   const filtered = templates.filter((t) => {
+    const cat = (t.category || "").toLowerCase();
+    if (HIDDEN_CATEGORIES.some((c) => cat.includes(c))) return false;
     if (catFilter && t.category !== catFilter) return false;
-    if (builtinFilter !== "") {
-      if (builtinFilter === "true" && !t.is_builtin)  return false;
-      if (builtinFilter === "false" && t.is_builtin)  return false;
-    }
     if (search) {
       const q = search.toLowerCase();
       return (
         t.name.toLowerCase().includes(q) ||
-        (t.category || "").toLowerCase().includes(q) ||
+        cat.includes(q) ||
         (t.vendor || "").toLowerCase().includes(q) ||
         (t.description || "").toLowerCase().includes(q)
       );
@@ -376,7 +372,6 @@ export default function ConnectorTemplatesPage() {
         <div style={{ display: "flex", gap: ".75rem", flexWrap: "wrap", marginBottom: ".5rem" }}>
           <SearchBar value={search} onChange={setSearch} placeholder="Search templates…" />
           <FilterSelect value={catFilter} onChange={setCatFilter} options={catOpts} placeholder="Category" />
-          <FilterSelect value={builtinFilter} onChange={setBuiltinFilter} options={builtinOpts} placeholder="Type" />
         </div>
 
         {loading ? <LoadingState /> :
@@ -393,11 +388,6 @@ export default function ConnectorTemplatesPage() {
                  { key: "vendor",    label: "Vendor",   render: (v) => v || "—" },
                  { key: "category",  label: "Category", render: (v) => v || "—" },
                  { key: "auth_type", label: "Auth",     render: (v) => v || "—" },
-                 { key: "_type",     label: "Type",     render: (_, row) => (
-                   <StatusPill tone={row.is_builtin ? "success" : "warning"}>
-                     {row.is_builtin ? "Built-in" : "Custom"}
-                   </StatusPill>
-                 )},
                  { key: "_actions",  label: "",         render: (_, row) => (
                    !row.is_builtin && (
                      <div style={{ display: "flex", gap: ".4rem" }} onClick={(e) => e.stopPropagation()}>

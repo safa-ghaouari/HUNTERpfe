@@ -14,19 +14,12 @@ const ADMIN_NAV_ITEMS = [
   // Intelligence
   { key: "correlations", label: "Correlations",    icon: "jobs",       section: "intelligence" },
   { key: "alerts",       label: "Alerts",          icon: "alerts",     section: "intelligence" },
-  { key: "mitre",        label: "MITRE ATT&CK",    icon: "platform",   section: "intelligence" },
-  { key: "sigma",        label: "Sigma Rules",     icon: "jobs",       section: "intelligence",  path: "/admin/sigma/rules" },
   { key: "enrichment",   label: "Enrichment",      icon: "sources",    section: "intelligence",  path: "/admin/enrichment/providers" },
   { key: "reports",      label: "Reports",         icon: "reports",    section: "intelligence" },
   { key: "iocs",         label: "IoC Center",      icon: "iocs",       section: "intelligence" },
-  // Integrations
-  { key: "sources",      label: "Sources",         icon: "sources",    section: "integrations" },
-  { key: "secureworks",  label: "Secureworks XDR", icon: "sources",    section: "integrations" },
-  { key: "openvas",      label: "OpenVAS",         icon: "sources",    section: "integrations" },
   // System
   { key: "platform",     label: "Platform Health", icon: "platform",   section: "system" },
-  { key: "audit-logs",   label: "Audit Logs",      icon: "platform",   section: "system" },
-  { key: "retention",    label: "Retention",       icon: "platform",   section: "system" },
+  { key: "settings",    label: "Settings",        icon: "sources",    section: "system" },
 ];
 
 function deriveActiveKey(pathname) {

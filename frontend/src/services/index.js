@@ -13,21 +13,13 @@ export { iocs } from "./iocsApi";
 export { assets } from "./assetsApi";
 export { reports } from "./reportsApi";
 export { platform } from "./platformApi";
-export { secureworks } from "./secureworksApi";
-export { openvas } from "./openvasApi";
 export { correlation, correlations, clientCorrelations } from "./correlationApi";
 export { dashboards } from "./dashboardsApi";
-export { sourceHealth } from "./sourceHealthApi";
 export { notifications } from "./notificationsApi";
-export { auditLogs } from "./auditApi";
-export { redirection } from "./redirectionApi";
 
 // New backend APIs
 export { environments } from "./environmentsApi";
 export { connectors } from "./connectorsApi";
 export { vpn } from "./vpnApi";
 export { health } from "./healthApi";
-export { retention } from "./retentionApi";
-export { mitre } from "./mitreApi";
-export { sigma } from "./sigmaApi";
 export { enrichment } from "./enrichmentApi";

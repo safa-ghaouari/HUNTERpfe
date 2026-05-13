@@ -7,7 +7,6 @@ import {
 } from "../../components/PortalShell";
 import HuntStatusBadge from "../../components/hunts/HuntStatusBadge";
 import { alerts }       from "../../services/alertsApi";
-import { auditLogs }    from "../../services/auditApi";
 import { clients }      from "../../services/clientsApi";
 import { correlations } from "../../services/correlationApi";
 import { dashboards }   from "../../services/dashboardsApi";
@@ -16,8 +15,6 @@ import { hunting }      from "../../services/huntsApi";
 import { iocs }         from "../../services/iocsApi";
 import { platform }     from "../../services/platformApi";
 import { reports }      from "../../services/reportsApi";
-import { sourceHealth } from "../../services/sourceHealthApi";
-import { sources }      from "../../services/sourcesApi";
 
 // ── Constants ────────────────────────────────────────────────────────────────
 const REFRESH_MS = 30000;
@@ -70,13 +67,6 @@ function riskClass(score) {
   if (score >= 25) return "risk-pill--info";
   return "risk-pill--neutral";
 }
-function metricDot(status) {
-  if (status === "ok")   return "is-ok";
-  if (status === "warn") return "is-warn";
-  if (status === "err")  return "is-err";
-  return "";
-}
-
 // ── Sub-component: Hunting Pipeline ─────────────────────────────────────────
 const PIPELINE_STAGES = [
   { id: "collection",   label: "Collection",       icon: "collections", sub: "articles ingested" },
@@ -177,54 +167,6 @@ function SeverityChart({ counts }) {
   );
 }
 
-// ── Sub-component: Services Pills ────────────────────────────────────────────
-function ServicesPills({ checks }) {
-  if (!checks) return null;
-  return (
-    <div className="service-pill-row">
-      {Object.entries(checks).map(([svc, status]) => {
-        const ok = status === "ok";
-        const tone = ok ? "success" : status === "degraded" ? "warning" : "critical";
-        return (
-          <StatusPill key={svc} tone={tone}>
-            {tc(svc)} {ok ? "✓" : "✕"}
-          </StatusPill>
-        );
-      })}
-    </div>
-  );
-}
-
-// ── Sub-component: Activity Feed ─────────────────────────────────────────────
-function ActivityFeed({ events }) {
-  if (!events || events.length === 0) return null;
-  function initials(email) {
-    if (!email) return "HU";
-    const [local] = email.split("@");
-    const parts = local.split(/[._-]+/).filter(Boolean);
-    return parts.length >= 2
-      ? `${parts[0][0]}${parts[1][0]}`.toUpperCase()
-      : local.slice(0, 2).toUpperCase();
-  }
-  return (
-    <div className="activity-feed">
-      {events.slice(0, 10).map((ev, i) => (
-        <div key={ev.id || i} className="activity-row">
-          <div className="activity-row__avatar">{initials(ev.user_email || ev.actor)}</div>
-          <div className="activity-row__body">
-            <div className="activity-row__line">
-              <span style={{ fontWeight: 600 }}>{ev.action || ev.event_type || "Event"}</span>
-              {ev.target_type && <span style={{ color: "var(--text-2)" }}> · {tc(ev.target_type)}</span>}
-              {ev.target_id && <span style={{ fontFamily: "IBM Plex Mono", fontSize: ".74rem", color: "var(--text-3)" }}> {String(ev.target_id).slice(0, 8)}</span>}
-            </div>
-            <div className="activity-row__meta">{ev.user_email || ev.actor || "system"} · {rel(ev.created_at || ev.timestamp)}</div>
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 // ── Main Page ─────────────────────────────────────────────────────────────────
 export default function AdminDashboardPage() {
   const navigate = useNavigate();
@@ -252,25 +194,20 @@ export default function AdminDashboardPage() {
         return null;
       });
 
-    const [soc, oa, rh, cl, rp, hl, ob, ic, co, sr, sh, au] = await Promise.all([
+    const [soc, oa, rh, cl, rp, hl, ic, co] = await Promise.all([
       safe(dashboards.soc(),                   "soc"),
       safe(alerts.list({ status: "open" }),    "alerts"),
       safe(hunting.list({ status: "running" }),"runningHunts"),
       safe(clients.list(),                     "clients"),
       safe(reports.list(),                     "reports"),
       safe(health.deep(),                      "health"),
-      safe(platform.observability(),           "obs"),
       safe(iocs.list({ limit: 6 }),            "iocs"),
       safe(correlations.list({ limit: 6 }),    "corr"),
-      safe(sources.list(),                     "sources"),
-      safe(sourceHealth.list(),                "sourceHealth"),
-      safe(auditLogs.list({ limit: 10 }),      "audit"),
     ]);
 
     clearTimeout(slowTimer.current);
     setData({ soc, openAlerts: oa, runningHunts: rh, clients: cl, reports: rp,
-              health: hl, obs: ob, iocs: ic, corr: co, sources: sr,
-              sourceHealth: sh, audit: au });
+              health: hl, iocs: ic, corr: co });
     setLastAt(Date.now());
     setLoading(false);
     setSlowLoad(false);
@@ -297,7 +234,7 @@ export default function AdminDashboardPage() {
 
   // ── Derived values ──────────────────────────────────────────────────────
   const { soc, openAlerts, runningHunts, clients: cl, reports: rp,
-          health: hl, obs, iocs: ic, corr, sources: sr, sourceHealth: sh, audit } = data;
+          health: hl, iocs: ic, corr } = data;
 
   const totalClients    = cl ? cl.length : null;
   const activeClients   = cl ? cl.filter((c) => c.is_active).length : 0;
@@ -321,25 +258,7 @@ export default function AdminDashboardPage() {
 
   const awaitingReview  = rp ? rp.filter((r) => r.review_status === "generated" || r.status === "ready") : [];
 
-  const obsMetrics      = obs?.metrics || [];
-  const KEY_METRICS     = ["backend_up", "request_rate", "latency_p95_ms", "host_cpu_percent"];
-  const miniMetrics     = KEY_METRICS.map((k) => obsMetrics.find((m) => m.key === k)).filter(Boolean);
-
   const clientMap       = (cl || []).reduce((m, c) => { m[c.id] = c.name; return m; }, {});
-
-  // Source health merge
-  const shMap = (Array.isArray(sh) ? sh : []).reduce((m, s) => { m[s.source_id || s.id] = s; return m; }, {});
-  const sourcesWithHealth = (sr || []).slice(0, 8).map((s) => {
-    const h = shMap[s.id];
-    let status = "neutral";
-    if (s.last_collected_at) {
-      if (withinHours(s.last_collected_at, 6)) status = "success";
-      else if (withinHours(s.last_collected_at, 24)) status = "warning";
-      else status = "critical";
-    }
-    if (h?.status === "error" || h?.last_error) status = "critical";
-    return { ...s, derivedStatus: status };
-  });
 
   // ── Stat card tones ─────────────────────────────────────────────────────
   const alertTone = critCount > 0 ? "red" : openAlertsCount > 0 ? "amber" : "teal";
@@ -565,118 +484,38 @@ export default function AdminDashboardPage() {
           </Panel>
         </div>
 
-        {/* 6. Intelligence Sources Health */}
+        {/* 7. Reports awaiting review */}
         <Panel
-          title="Intelligence Sources Health"
-          subtitle="RSS feeds, OSINT, MISP — last poll status"
+          title={
+            <span>
+              {awaitingReview.length > 0 && (
+                <span style={{ display: "inline-block", width: 8, height: 8, borderRadius: "50%", background: "var(--red)", marginRight: ".5rem", verticalAlign: "middle" }} />
+              )}
+              Reports Awaiting Review
+            </span>
+          }
           actions={
-            <button type="button" className="portal-button portal-button--secondary portal-button--sm" onClick={() => navigate("/admin/sources")}>
-              View all sources →
+            <button type="button" className="portal-button portal-button--primary portal-button--sm" onClick={() => navigate("/admin/reports")}>
+              Review reports
             </button>
           }
         >
-          {loading && !sr ? <LoadingState /> :
-           errors.sources ? <ErrorState label="Could not load sources." detail={errors.sources} onRetry={load} /> :
-           !sourcesWithHealth.length ? <EmptyState label="No intelligence sources configured." detail="Add RSS feeds or OSINT sources to populate this table." /> : (
+          {loading && !rp ? <LoadingState /> :
+           errors.reports ? <ErrorState label="Could not load reports." detail={errors.reports} onRetry={load} /> :
+           awaitingReview.length === 0 ? <EmptyState label="No reports pending review." /> : (
              <DataTable
                rowKey="id"
-               rows={sourcesWithHealth}
-               onRowClick={(row) => navigate(`/admin/sources/${row.id}`)}
+               rows={awaitingReview.slice(0, 6)}
+               onRowClick={(row) => navigate(`/admin/reports/${row.id}`)}
                columns={[
-                 { key: "name",              label: "Source",       render: (v) => <span style={{ fontWeight: 600 }}>{v}</span> },
-                 { key: "source_type",       label: "Type",         render: (v) => tc(v) },
-                 { key: "last_collected_at", label: "Last poll",    render: (v) => v ? rel(v) : <span style={{ color: "var(--text-3)" }}>Never</span> },
-                 { key: "derivedStatus",     label: "Status",       render: (v) => (
-                   <StatusPill tone={v === "success" ? "success" : v === "warning" ? "warning" : v === "critical" ? "critical" : "neutral"}>
-                     {v === "success" ? "OK" : v === "warning" ? "Stale" : v === "critical" ? "Error" : "Unknown"}
-                   </StatusPill>
-                 )},
-                 { key: "is_active", label: "Active", render: (v) => <StatusPill tone={v ? "success" : "neutral"}>{v ? "Yes" : "No"}</StatusPill> },
+                 { key: "title",      label: "Title",     render: (v) => truncate(v || "Untitled", 32) },
+                 { key: "client_id",  label: "Client",    render: (v) => clientMap[v] || v || "—" },
+                 { key: "created_at", label: "Generated", render: rel },
+                 { key: "severity",   label: "Severity",  render: (v) => v ? <StatusPill tone={severityTone(v)}>{tc(v)}</StatusPill> : <span style={{ color: "var(--text-3)" }}>—</span> },
                ]}
              />
            )}
         </Panel>
-
-        {/* 7. Reports awaiting review + Platform snapshot */}
-        <div className="dashboard-grid">
-          <Panel
-            title={
-              <span>
-                {awaitingReview.length > 0 && (
-                  <span style={{ display: "inline-block", width: 8, height: 8, borderRadius: "50%", background: "var(--red)", marginRight: ".5rem", verticalAlign: "middle" }} />
-                )}
-                Reports Awaiting Review
-              </span>
-            }
-            actions={
-              <button type="button" className="portal-button portal-button--primary portal-button--sm" onClick={() => navigate("/admin/reports")}>
-                Review reports
-              </button>
-            }
-          >
-            {loading && !rp ? <LoadingState /> :
-             errors.reports ? <ErrorState label="Could not load reports." detail={errors.reports} onRetry={load} /> :
-             awaitingReview.length === 0 ? <EmptyState label="No reports pending review." /> : (
-               <DataTable
-                 rowKey="id"
-                 rows={awaitingReview.slice(0, 6)}
-                 onRowClick={(row) => navigate(`/admin/reports/${row.id}`)}
-                 columns={[
-                   { key: "title",      label: "Title",     render: (v) => truncate(v || "Untitled", 32) },
-                   { key: "client_id",  label: "Client",    render: (v) => clientMap[v] || v || "—" },
-                   { key: "created_at", label: "Generated", render: rel },
-                   { key: "severity",   label: "Severity",  render: (v) => v ? <StatusPill tone={severityTone(v)}>{tc(v)}</StatusPill> : <span style={{ color: "var(--text-3)" }}>—</span> },
-                 ]}
-               />
-             )}
-          </Panel>
-
-          <Panel
-            title="Platform Health Snapshot"
-            actions={
-              <button type="button" className="portal-button portal-button--secondary portal-button--sm" onClick={() => navigate("/admin/platform")}>
-                Open observability →
-              </button>
-            }
-          >
-            {loading && !obs ? <LoadingState /> : (
-              <>
-                <div className="mini-metric-grid">
-                  {miniMetrics.length > 0 ? miniMetrics.map((m) => (
-                    <div key={m.key} className="mini-metric">
-                      <div className="mini-metric__label">
-                        <span className={`mini-metric__dot ${metricDot(m.status)}`} />
-                        {m.label}
-                      </div>
-                      <div className="mini-metric__value">
-                        {m.value != null ? String(m.value) : "—"}
-                        {m.unit && m.unit !== "boolean" && <small>{m.unit}</small>}
-                      </div>
-                    </div>
-                  )) : (
-                    [{ key: "backend", label: "Backend" }, { key: "api", label: "API" }, { key: "cpu", label: "CPU" }, { key: "mem", label: "Memory" }].map((m) => (
-                      <div key={m.key} className="mini-metric">
-                        <div className="mini-metric__label"><span className={`mini-metric__dot ${errors.obs ? "is-err" : "is-warn"}`} />{m.label}</div>
-                        <div className="mini-metric__value">—</div>
-                      </div>
-                    ))
-                  )}
-                </div>
-                {hlChecks && <ServicesPills checks={hlChecks} />}
-                {!hlChecks && errors.health && (
-                  <div style={{ fontSize: ".75rem", color: "var(--text-3)", marginTop: ".5rem" }}>Service status unavailable.</div>
-                )}
-              </>
-            )}
-          </Panel>
-        </div>
-
-        {/* 8. Activity feed — hidden if empty */}
-        {audit && audit.length > 0 && (
-          <Panel title="Recent Activity" subtitle="Last 10 audit events">
-            <ActivityFeed events={audit} />
-          </Panel>
-        )}
 
       </div>
     </AdminLayout>

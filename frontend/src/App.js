@@ -42,19 +42,13 @@ import ReportDetailPage      from "./pages/admin/reports/ReportDetailPage";
 import ClientReportsPage     from "./pages/client/ClientReportsPage";
 import ClientReportDetailPage from "./pages/client/ClientReportDetailPage";
 
-// Phase F6 — MITRE, Sigma, Enrichment
-import MitreTechniquesPage       from "./pages/admin/mitre/MitreTechniquesPage";
-import SigmaRulesPage            from "./pages/admin/sigma/SigmaRulesPage";
-import SigmaRuleDetailPage       from "./pages/admin/sigma/SigmaRuleDetailPage";
-import SigmaExecutionsPage       from "./pages/admin/sigma/SigmaExecutionsPage";
-import SigmaResultsPage          from "./pages/admin/sigma/SigmaResultsPage";
+// Phase F6 — Enrichment
 import EnrichmentProvidersPage   from "./pages/admin/enrichment/EnrichmentProvidersPage";
 import EnrichmentResultsPage     from "./pages/admin/enrichment/EnrichmentResultsPage";
 
-// Phase F8 — Platform health, audit logs, retention, client features
+// Phase F8 — Platform health, client features
 import PlatformHealthPage        from "./pages/admin/platform/PlatformHealthPage";
-import AuditLogsPage             from "./pages/admin/audit/AuditLogsPage";
-import RetentionPage             from "./pages/admin/retention/RetentionPage";
+import SettingsPage              from "./pages/admin/SettingsPage";
 import ClientDashboardPage       from "./pages/client/ClientDashboardPage";
 import ClientCorrelationsPage    from "./pages/client/ClientCorrelationsPage";
 import ClientCorrelationDetailPage from "./pages/client/ClientCorrelationDetailPage";
@@ -156,25 +150,6 @@ export default function App() {
             element={<AdminRoute><ReportsPage /></AdminRoute>}
           />
 
-          {/* F6 — MITRE */}
-          <Route path="/admin/mitre"
-            element={<AdminRoute><MitreTechniquesPage /></AdminRoute>}
-          />
-
-          {/* F6 — Sigma (literal routes before dynamic :ruleId) */}
-          <Route path="/admin/sigma/rules"
-            element={<AdminRoute><SigmaRulesPage /></AdminRoute>}
-          />
-          <Route path="/admin/sigma/rules/:ruleId"
-            element={<AdminRoute><SigmaRuleDetailPage /></AdminRoute>}
-          />
-          <Route path="/admin/sigma/executions"
-            element={<AdminRoute><SigmaExecutionsPage /></AdminRoute>}
-          />
-          <Route path="/admin/sigma/results"
-            element={<AdminRoute><SigmaResultsPage /></AdminRoute>}
-          />
-
           {/* F6 — Enrichment */}
           <Route path="/admin/enrichment/providers"
             element={<AdminRoute><EnrichmentProvidersPage /></AdminRoute>}
@@ -191,20 +166,19 @@ export default function App() {
             element={<AdminRoute><ConnectorDetailPage /></AdminRoute>}
           />
 
-          {/* F8 — Platform health, audit logs, retention */}
+          {/* F8 — Platform health */}
           <Route path="/admin/platform"
             element={<AdminRoute><PlatformHealthPage /></AdminRoute>}
-          />
-          <Route path="/admin/audit-logs"
-            element={<AdminRoute><AuditLogsPage /></AdminRoute>}
-          />
-          <Route path="/admin/retention"
-            element={<AdminRoute><RetentionPage /></AdminRoute>}
           />
 
           {/* Convenience redirect for multi-segment legacy path */}
           <Route path="/admin/platform/health"
             element={<Navigate to="/admin/platform" replace />}
+          />
+
+          {/* Settings */}
+          <Route path="/admin/settings"
+            element={<AdminRoute><SettingsPage /></AdminRoute>}
           />
 
           {/* Legacy catch-all — AdminPortal handles all remaining /admin/* sections */}
