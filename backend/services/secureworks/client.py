@@ -80,6 +80,7 @@ class SecureworksClient:
         client_id: str,
         client_secret: str,
         region: str = "US1",
+        tenant_id: str | None = None,
         base_url: str | None = None,
         verify_ssl: bool = True,
         timeout: int = 30,
@@ -90,6 +91,7 @@ class SecureworksClient:
         self.client_id = client_id
         self.client_secret = client_secret
         self.region = region.upper()
+        self.tenant_id = tenant_id
         self.base_url = (base_url or _REGION_URLS.get(self.region, _REGION_URLS["US1"])).rstrip("/")
         self.verify_ssl = verify_ssl
         self.timeout = timeout
@@ -166,6 +168,8 @@ class SecureworksClient:
         self.refresh_token_if_needed()
         graphql_url = f"{self.base_url}/graphql"
         headers = {"Authorization": f"Bearer {self._access_token}", "Content-Type": "application/json"}
+        if self.tenant_id:
+            headers["X-Tenant-Context"] = self.tenant_id
 
         try:
             resp = self._session.post(
@@ -376,6 +380,7 @@ def build_client_from_config(
         client_id=credentials.get("secureworks_client_id") or config.secureworks_client_id or "",
         client_secret=credentials.get("secureworks_client_secret") or config.secureworks_client_secret or "",
         region=region,
+        tenant_id=config.tenant_id,
         base_url=config.api_base_url,
         verify_ssl=config.verify_ssl if config.verify_ssl is not None else True,
         timeout=config.timeout or 30,

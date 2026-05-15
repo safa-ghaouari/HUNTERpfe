@@ -1,18 +1,32 @@
-"""Secureworks Taegis XDR REST client.
+"""Secureworks Taegis XDR REST client — DEPRECATED.
+
+.. deprecated::
+    Use :mod:`backend.services.secureworks.client` (SecureworksClient) instead.
+    This module is retained only because the legacy connector route
+    (connectors/builtin/secureworks.py) still references it indirectly.
+    Do not add new callers.  It will be removed once that connector is
+    migrated to the new client.
 
 Authenticates via OAuth2 client-credentials flow and pulls open/new alerts
-from the Taegis XDR GraphQL API.
-
-Credentials (client_id / client_secret) are stored in Vault.
+from the Taegis XDR GraphQL API.  Credentials (client_id / client_secret)
+are stored in Vault.
 """
 
 from __future__ import annotations
 
+import warnings
 from typing import Any
 
 import requests
 
 from backend.integrations.vault_client import read_secret
+
+warnings.warn(
+    "backend.integrations.secureworks_client is deprecated. "
+    "Use backend.services.secureworks.client.SecureworksClient instead.",
+    DeprecationWarning,
+    stacklevel=2,
+)
 
 _TOKEN_URL = "https://api.secureworks.com/auth/api/v2/auth/token"
 _GRAPHQL_URL = "https://api.secureworks.com/graphql"

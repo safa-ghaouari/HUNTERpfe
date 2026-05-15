@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,7 +20,6 @@ from backend.models.enums import AssetType, AssetCriticality
 from backend.models.secureworks import (
     InternalTelemetryEvent,
     SecureworksAlert,
-    SecureworksConfig,
     SecureworksEntity,
     SecureworksInvestigation,
 )
@@ -34,26 +33,13 @@ async def upsert_secureworks_alert(
     *,
     client_id: UUID,
     raw: dict[str, Any],
-) -> SecureworksAlert:
+) -> None:
     mapped = map_alert(raw)
     alert_id = mapped["secureworks_alert_id"]
 
-    stmt = select(SecureworksAlert).where(
-        SecureworksAlert.client_id == client_id,
-        SecureworksAlert.secureworks_alert_id == alert_id,
-    )
-    existing = (await session.execute(stmt)).scalar_one_or_none()
-
-    if existing:
-        existing.title = mapped["title"] or existing.title
-        existing.description = mapped.get("description") or existing.description
-        existing.severity_normalized = mapped["severity_normalized"]
-        existing.severity_original = mapped.get("severity_original")
-        existing.status = mapped.get("status") or existing.status
-        existing.raw_data = mapped["raw_data"]
-        return existing
-
-    alert = SecureworksAlert(
+    # Atomic upsert — eliminates TOCTOU race on concurrent syncs.
+    # Requires migration uq_secureworks_alerts_client_alert to be applied.
+    insert_stmt = pg_insert(SecureworksAlert).values(
         client_id=client_id,
         secureworks_alert_id=alert_id,
         title=mapped["title"],
@@ -65,43 +51,61 @@ async def upsert_secureworks_alert(
         event_time=mapped.get("event_time"),
         raw_data=mapped["raw_data"],
     )
-    session.add(alert)
-    await session.flush()
-
-    # Create corresponding telemetry event
-    event = InternalTelemetryEvent(
-        client_id=client_id,
-        source="secureworks",
-        source_ref_id=alert_id,
-        event_type="alert",
-        timestamp=mapped.get("event_time") or datetime.now(timezone.utc),
-        hostname=mapped.get("hostname"),
-        username=mapped.get("username"),
-        src_ip=mapped.get("src_ip"),
-        dst_ip=mapped.get("dst_ip"),
-        domain=mapped.get("domain"),
-        url=mapped.get("url"),
-        file_hash=mapped.get("file_hash"),
-        hash_type=mapped.get("hash_type"),
-        process_name=mapped.get("process_name"),
-        command_line=mapped.get("command_line"),
-        cve_id=mapped["cves"][0] if mapped.get("cves") else None,
-        mitre_technique=mapped["mitre_techniques"][0] if mapped.get("mitre_techniques") else None,
-        severity=mapped["severity_normalized"],
-        raw_data={"alert_id": alert_id, "cves": mapped.get("cves"), "mitre": mapped.get("mitre_techniques")},
-    )
-    session.add(event)
-
-    # Auto-discover asset
-    if mapped.get("hostname") or mapped.get("src_ip"):
-        await _upsert_asset(
-            session,
-            client_id=client_id,
-            hostname=mapped.get("hostname"),
-            ip_address=mapped.get("src_ip"),
+    await session.execute(
+        insert_stmt.on_conflict_do_update(
+            constraint="uq_secureworks_alerts_client_alert",
+            set_={
+                "title": insert_stmt.excluded.title,
+                "description": insert_stmt.excluded.description,
+                "severity_normalized": insert_stmt.excluded.severity_normalized,
+                "severity_original": insert_stmt.excluded.severity_original,
+                "status": insert_stmt.excluded.status,
+                "raw_data": insert_stmt.excluded.raw_data,
+                "updated_at": func.now(),
+            },
         )
+    )
 
-    return alert
+    # Create telemetry event only once per alert (idempotent on re-sync)
+    telemetry_exists = (await session.execute(
+        select(func.count()).select_from(InternalTelemetryEvent).where(
+            InternalTelemetryEvent.client_id == client_id,
+            InternalTelemetryEvent.source == "secureworks",
+            InternalTelemetryEvent.source_ref_id == alert_id,
+        )
+    )).scalar_one()
+
+    if not telemetry_exists:
+        event = InternalTelemetryEvent(
+            client_id=client_id,
+            source="secureworks",
+            source_ref_id=alert_id,
+            event_type="alert",
+            timestamp=mapped.get("event_time") or datetime.now(timezone.utc),
+            hostname=mapped.get("hostname"),
+            username=mapped.get("username"),
+            src_ip=mapped.get("src_ip"),
+            dst_ip=mapped.get("dst_ip"),
+            domain=mapped.get("domain"),
+            url=mapped.get("url"),
+            file_hash=mapped.get("file_hash"),
+            hash_type=mapped.get("hash_type"),
+            process_name=mapped.get("process_name"),
+            command_line=mapped.get("command_line"),
+            cve_id=mapped["cves"][0] if mapped.get("cves") else None,
+            mitre_technique=mapped["mitre_techniques"][0] if mapped.get("mitre_techniques") else None,
+            severity=mapped["severity_normalized"],
+            raw_data={"alert_id": alert_id, "cves": mapped.get("cves"), "mitre": mapped.get("mitre_techniques")},
+        )
+        session.add(event)
+
+        if mapped.get("hostname") or mapped.get("src_ip"):
+            await _upsert_asset(
+                session,
+                client_id=client_id,
+                hostname=mapped.get("hostname"),
+                ip_address=mapped.get("src_ip"),
+            )
 
 
 async def upsert_secureworks_investigation(
@@ -109,31 +113,38 @@ async def upsert_secureworks_investigation(
     *,
     client_id: UUID,
     raw: dict[str, Any],
-) -> SecureworksInvestigation:
+) -> None:
     mapped = map_investigation(raw)
-    inv_id = mapped["secureworks_investigation_id"]
 
-    stmt = select(SecureworksInvestigation).where(
-        SecureworksInvestigation.client_id == client_id,
-        SecureworksInvestigation.secureworks_investigation_id == inv_id,
-    )
-    existing = (await session.execute(stmt)).scalar_one_or_none()
-
-    if existing:
-        existing.title = mapped["title"] or existing.title
-        existing.description = mapped.get("description") or existing.description
-        existing.key_findings = mapped.get("key_findings") or existing.key_findings
-        existing.status = mapped.get("status") or existing.status
-        existing.severity_normalized = mapped["severity_normalized"]
-        existing.raw_data = mapped["raw_data"]
-        return existing
-
-    investigation = SecureworksInvestigation(
+    # Atomic upsert — requires migration uq_secureworks_investigations_client_inv.
+    insert_stmt = pg_insert(SecureworksInvestigation).values(
         client_id=client_id,
-        **{k: v for k, v in mapped.items() if k not in ("cves", "mitre_techniques")},
+        secureworks_investigation_id=mapped["secureworks_investigation_id"],
+        short_id=mapped.get("short_id"),
+        title=mapped["title"],
+        description=mapped.get("description"),
+        key_findings=mapped.get("key_findings"),
+        status=mapped.get("status"),
+        severity_original=mapped.get("severity_original"),
+        severity_normalized=mapped["severity_normalized"],
+        created_time=mapped.get("created_time"),
+        updated_time=mapped.get("updated_time"),
+        raw_data=mapped["raw_data"],
     )
-    session.add(investigation)
-    return investigation
+    await session.execute(
+        insert_stmt.on_conflict_do_update(
+            constraint="uq_secureworks_investigations_client_inv",
+            set_={
+                "title": insert_stmt.excluded.title,
+                "description": insert_stmt.excluded.description,
+                "key_findings": insert_stmt.excluded.key_findings,
+                "status": insert_stmt.excluded.status,
+                "severity_normalized": insert_stmt.excluded.severity_normalized,
+                "raw_data": insert_stmt.excluded.raw_data,
+                "updated_at": func.now(),
+            },
+        )
+    )
 
 
 async def upsert_secureworks_entity(
@@ -141,28 +152,24 @@ async def upsert_secureworks_entity(
     *,
     client_id: UUID,
     raw: dict[str, Any],
-) -> SecureworksEntity:
+) -> None:
     mapped = map_entity(raw)
-    entity_id = mapped["secureworks_entity_id"]
 
-    stmt = select(SecureworksEntity).where(
-        SecureworksEntity.client_id == client_id,
-        SecureworksEntity.secureworks_entity_id == entity_id,
+    # Atomic upsert — requires migration uq_secureworks_entities_client_entity.
+    insert_stmt = pg_insert(SecureworksEntity).values(client_id=client_id, **mapped)
+    await session.execute(
+        insert_stmt.on_conflict_do_update(
+            constraint="uq_secureworks_entities_client_entity",
+            set_={
+                "hostname": insert_stmt.excluded.hostname,
+                "ip_address": insert_stmt.excluded.ip_address,
+                "username": insert_stmt.excluded.username,
+                "raw_data": insert_stmt.excluded.raw_data,
+                "updated_at": func.now(),
+            },
+        )
     )
-    existing = (await session.execute(stmt)).scalar_one_or_none()
 
-    if existing:
-        existing.hostname = mapped.get("hostname") or existing.hostname
-        existing.ip_address = mapped.get("ip_address") or existing.ip_address
-        existing.username = mapped.get("username") or existing.username
-        existing.raw_data = mapped["raw_data"]
-        return existing
-
-    entity = SecureworksEntity(client_id=client_id, **mapped)
-    session.add(entity)
-    await session.flush()
-
-    # Auto-discover asset from entity
     if mapped.get("hostname") or mapped.get("ip_address"):
         await _upsert_asset(
             session,
@@ -170,8 +177,6 @@ async def upsert_secureworks_entity(
             hostname=mapped.get("hostname"),
             ip_address=mapped.get("ip_address"),
         )
-
-    return entity
 
 
 async def _upsert_asset(

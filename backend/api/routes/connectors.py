@@ -1156,6 +1156,59 @@ async def disable_connector_endpoint(
     return ConnectorEndpointRead.model_validate(endpoint)
 
 
+_SECUREWORKS_DATA_TYPES = frozenset({"alerts", "investigations", "entities"})
+
+
+@router.patch(
+    "/admin/connectors/{connector_id}/endpoints/by-type/{data_type}",
+    response_model=ConnectorEndpointRead,
+    status_code=status.HTTP_200_OK,
+    summary="Enable or disable a Secureworks data-type endpoint by name",
+)
+async def patch_connector_endpoint_by_type(
+    connector_id: UUID,
+    data_type: str,
+    payload: ConnectorEndpointUpdate,
+    request: Request,
+    current_user: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+) -> ConnectorEndpointRead:
+    if data_type not in _SECUREWORKS_DATA_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"data_type must be one of: {sorted(_SECUREWORKS_DATA_TYPES)}",
+        )
+    connector = await _get_connector_or_404(session, connector_id)
+    result = await session.execute(
+        select(ConnectorEndpoint)
+        .where(
+            ConnectorEndpoint.connector_id == connector_id,
+            ConnectorEndpoint.data_type == data_type,
+        )
+    )
+    endpoint = result.scalar_one_or_none()
+    if endpoint is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"No endpoint record found for data_type '{data_type}' on this connector.",
+        )
+    payload_data = payload.model_dump(exclude_unset=True)
+    _apply_present_fields(endpoint, payload)
+    await audit_admin_action(
+        session,
+        action="connector_endpoint_updated",
+        actor=current_user,
+        client_id=connector.environment.client_id,
+        resource_type="connector_endpoint",
+        resource_id=endpoint.id,
+        request=request,
+        details={"connector_id": str(connector_id), "data_type": data_type, "fields": sorted(payload_data.keys())},
+    )
+    await session.commit()
+    await session.refresh(endpoint)
+    return ConnectorEndpointRead.model_validate(endpoint)
+
+
 @router.get(
     "/admin/connectors/{connector_id}/mappings",
     response_model=list[ConnectorFieldMappingRead],

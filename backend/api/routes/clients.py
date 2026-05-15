@@ -11,7 +11,7 @@ from backend.auth.rbac import get_current_user_with_rbac
 from backend.db.database import get_db_session
 from backend.integrations.vault_client import delete_secret, read_secret, write_secret
 from backend.models.client import Client
-from backend.models.connectors import ClientConnector, ClientEnvironment, ConnectorAuthProfile, ConnectorTemplate
+from backend.models.connectors import ClientConnector, ClientEnvironment, ConnectorAuthProfile, ConnectorEndpoint, ConnectorTemplate
 from backend.models.enums import ConnectionType
 from backend.models.user import User, UserRole
 from backend.schemas.client import (
@@ -498,6 +498,16 @@ async def onboard_client(
             token_url=cfg.token_url if cfg.connector_type == "secureworks_taegis" else None,
         )
         session.add(auth_profile)
+
+        if cfg.connector_type == "secureworks_taegis":
+            for _data_type in ("alerts", "investigations", "entities"):
+                session.add(ConnectorEndpoint(
+                    connector_id=connector.id,
+                    data_type=_data_type,
+                    method="POST",
+                    path="/graphql",
+                    enabled=True,
+                ))
 
         try:
             write_secret(connector_vault_path, _connector_vault_secret(cfg.connector_type, cfg))

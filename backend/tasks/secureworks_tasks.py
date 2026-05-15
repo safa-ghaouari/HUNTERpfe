@@ -7,6 +7,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
+from backend.services.secrets import sanitize_error_message
 from backend.tasks.celery_app import celery_app
 
 logger = logging.getLogger(__name__)
@@ -74,21 +75,10 @@ async def _get_sw_client_and_config(client_id: str):
         client = await session.get(Client, UUID(client_id))
 
     if config is None:
-        if not settings.secureworks_client_id or not settings.secureworks_client_secret:
-            raise SecureworksAuthError("Connector credentials are missing or invalid")
-        from backend.services.secureworks.client import SecureworksClient
-        sw_client = SecureworksClient(
-            client_id=settings.secureworks_client_id,
-            client_secret=settings.secureworks_client_secret,
-            region=settings.secureworks_region,
-            base_url=settings.secureworks_api_base_url,
-            verify_ssl=settings.secureworks_verify_ssl,
-            timeout=settings.secureworks_timeout,
-            mode=settings.secureworks_mode,
-            demo_data_path=settings.secureworks_demo_data_path,
-            allow_demo=settings.connector_demo_enabled,
+        raise SecureworksAuthError(
+            f"Client {client_id} has no active Secureworks configuration. "
+            "Configure per-client credentials via the Secureworks settings page."
         )
-        return sw_client, None
 
     credentials = {}
     if client is not None:
@@ -138,9 +128,10 @@ async def _sync_alerts(client_id: str, start_time: str | None, end_time: str | N
     try:
         raw_alerts = sw_client.get_alerts(start_time=start, end_time=end, limit=100)
     except Exception as exc:
-        await _update_source_health(client_id, "error", str(exc))
-        logger.error("Secureworks alert sync failed for client %s: %s", client_id, exc)
-        return {"status": "error", "message": str(exc), "error": str(exc)}
+        safe_msg = sanitize_error_message(str(exc))
+        await _update_source_health(client_id, "error", safe_msg)
+        logger.error("Secureworks alert sync failed for client %s: %s", client_id, safe_msg)
+        return {"status": "error", "message": safe_msg, "error": safe_msg}
 
     created = 0
     async with AsyncSessionLocal() as session:
@@ -149,7 +140,7 @@ async def _sync_alerts(client_id: str, start_time: str | None, end_time: str | N
                 await upsert_secureworks_alert(session, client_id=UUID(client_id), raw=raw)
                 created += 1
             except Exception as exc:
-                logger.warning("Failed to upsert alert %s: %s", raw.get("id"), exc)
+                logger.warning("Failed to upsert alert %s: %s", raw.get("id"), sanitize_error_message(str(exc)))
         await session.commit()
 
     await _update_source_health(client_id, "ok", records=created)
@@ -168,8 +159,9 @@ async def _sync_investigations(client_id: str, start_time: str | None, end_time:
     try:
         raw_investigations = sw_client.get_investigations(start_time=start, end_time=end, limit=100)
     except Exception as exc:
-        await _update_source_health(client_id, "error", str(exc))
-        return {"status": "error", "error": str(exc)}
+        safe_msg = sanitize_error_message(str(exc))
+        await _update_source_health(client_id, "error", safe_msg)
+        return {"status": "error", "error": safe_msg}
 
     created = 0
     async with AsyncSessionLocal() as session:
@@ -178,7 +170,7 @@ async def _sync_investigations(client_id: str, start_time: str | None, end_time:
                 await upsert_secureworks_investigation(session, client_id=UUID(client_id), raw=raw)
                 created += 1
             except Exception as exc:
-                logger.warning("Failed to upsert investigation %s: %s", raw.get("id"), exc)
+                logger.warning("Failed to upsert investigation %s: %s", raw.get("id"), sanitize_error_message(str(exc)))
         await session.commit()
 
     return {"status": "ok", "investigations_synced": created}
@@ -195,7 +187,9 @@ async def _sync_entities(client_id: str, start_time: str | None, end_time: str |
     try:
         raw_entities = sw_client.get_entities(start_time=start, end_time=end, limit=100)
     except Exception as exc:
-        return {"status": "error", "error": str(exc)}
+        safe_msg = sanitize_error_message(str(exc))
+        await _update_source_health(client_id, "error", safe_msg)
+        return {"status": "error", "error": safe_msg}
 
     created = 0
     async with AsyncSessionLocal() as session:
@@ -204,7 +198,7 @@ async def _sync_entities(client_id: str, start_time: str | None, end_time: str |
                 await upsert_secureworks_entity(session, client_id=UUID(client_id), raw=raw)
                 created += 1
             except Exception as exc:
-                logger.warning("Failed to upsert entity %s: %s", raw.get("id"), exc)
+                logger.warning("Failed to upsert entity %s: %s", raw.get("id"), sanitize_error_message(str(exc)))
         await session.commit()
 
     return {"status": "ok", "entities_synced": created}

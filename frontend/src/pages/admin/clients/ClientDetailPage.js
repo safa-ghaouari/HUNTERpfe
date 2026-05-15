@@ -352,6 +352,96 @@ function EnableScheduleModal({ connector, onClose, onEnabled }) {
   );
 }
 
+// ── Secureworks data-type toggles modal ──────────────────────────────────────
+
+const SW_DATA_TYPES = ["alerts", "investigations", "entities"];
+
+function DataTypesModal({ connector, onClose }) {
+  const toast = useToast();
+  const [endpoints, setEndpoints] = useState([]);
+  const [loading, setLoading]     = useState(true);
+  const [togglingType, setTogglingType] = useState(null);
+  const [error, setError]         = useState("");
+
+  useEffect(() => {
+    connectors.listEndpoints(connector.id)
+      .then((r) => { setEndpoints(r.data); setError(""); })
+      .catch((e) => setError(e.response?.data?.detail || "Failed to load data types."))
+      .finally(() => setLoading(false));
+  }, [connector.id]);
+
+  function isEnabled(dataType) {
+    const ep = endpoints.find((e) => e.data_type === dataType);
+    return ep ? ep.enabled : false;
+  }
+
+  async function handleToggle(dataType) {
+    const current = isEnabled(dataType);
+    setTogglingType(dataType);
+    try {
+      const r = await connectors.updateEndpointByType(connector.id, dataType, { enabled: !current });
+      setEndpoints((prev) =>
+        prev.map((e) => e.data_type === dataType ? r.data : e)
+      );
+      toast(`${tc(dataType)} ${!current ? "enabled" : "disabled"}.`, "success");
+    } catch (e) {
+      toast(e.response?.data?.detail || `Failed to toggle ${dataType}.`, "error");
+    } finally {
+      setTogglingType(null);
+    }
+  }
+
+  return (
+    <Modal title={`Data collection — ${connector.name}`} onClose={onClose} size="sm">
+      {loading ? <LoadingState /> : error ? (
+        <ErrorState label="Could not load endpoint configuration." detail={error} />
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+          <p style={{ margin: 0, color: "var(--text-2)", fontSize: ".9rem" }}>
+            Select which data types HUNTER collects from this Secureworks connector.
+          </p>
+          {SW_DATA_TYPES.map((dt) => {
+            const enabled  = isEnabled(dt);
+            const toggling = togglingType === dt;
+            return (
+              <div
+                key={dt}
+                style={{
+                  display: "flex", alignItems: "center", justifyContent: "space-between",
+                  padding: ".65rem .9rem",
+                  background: "var(--surface-2, rgba(255,255,255,.04))",
+                  borderRadius: "6px",
+                  border: "1px solid var(--border, rgba(255,255,255,.1))",
+                }}
+              >
+                <div>
+                  <div style={{ fontWeight: 600, fontSize: ".95rem" }}>{tc(dt)}</div>
+                  <div style={{ fontSize: ".8rem", color: "var(--text-2)" }}>
+                    {dt === "alerts"        && "Security alerts and detections"}
+                    {dt === "investigations" && "Analyst investigations and cases"}
+                    {dt === "entities"      && "Assets and entity data"}
+                  </div>
+                </div>
+                <button
+                  className={`portal-button ${enabled ? "portal-button--primary" : "portal-button--secondary"}`}
+                  style={{ padding: ".25rem .7rem", fontSize: ".82rem", minWidth: "72px" }}
+                  disabled={toggling}
+                  onClick={() => handleToggle(dt)}
+                >
+                  {toggling ? "…" : enabled ? "Enabled" : "Disabled"}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <div className="modal-footer">
+        <button className="portal-button portal-button--secondary" onClick={onClose}>Close</button>
+      </div>
+    </Modal>
+  );
+}
+
 // ── Connectors tab ────────────────────────────────────────────────────────────
 
 function ConnectorsTab({ clientId }) {
@@ -362,8 +452,9 @@ function ConnectorsTab({ clientId }) {
   const [error, setError]             = useState("");
   const [runningId, setRunningId]     = useState(null);
   const [togglingId, setTogglingId]   = useState(null);
-  const [historyConn, setHistoryConn] = useState(null);
+  const [historyConn, setHistoryConn]   = useState(null);
   const [scheduleConn, setScheduleConn] = useState(null);
+  const [dataTypesConn, setDataTypesConn] = useState(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -459,44 +550,56 @@ function ConnectorsTab({ clientId }) {
         {v ? `Every ${row.schedule_interval_minutes}m` : "Off"}
       </StatusPill>
     },
-    { key: "id",                    label: "Actions",     render: (_, row) => (
-      <div style={{ display: "flex", gap: ".35rem", flexWrap: "wrap" }}>
-        <button
-          className="portal-button portal-button--primary"
-          style={{ padding: ".2rem .55rem", fontSize: ".82rem" }}
-          disabled={runningId === row.id}
-          onClick={(e) => { e.stopPropagation(); handleRun(row); }}
-        >
-          {runningId === row.id ? "Running…" : "Run now"}
-        </button>
-        <button
-          className="portal-button portal-button--secondary"
-          style={{ padding: ".2rem .55rem", fontSize: ".82rem" }}
-          onClick={(e) => { e.stopPropagation(); setHistoryConn(row); }}
-        >
-          Runs
-        </button>
-        {row.schedule_enabled ? (
+    { key: "id",                    label: "Actions",     render: (_, row) => {
+      const isSecureworks = (templateMap[row.connector_template_id] || "").toLowerCase().includes("secureworks");
+      return (
+        <div style={{ display: "flex", gap: ".35rem", flexWrap: "wrap" }}>
+          <button
+            className="portal-button portal-button--primary"
+            style={{ padding: ".2rem .55rem", fontSize: ".82rem" }}
+            disabled={runningId === row.id}
+            onClick={(e) => { e.stopPropagation(); handleRun(row); }}
+          >
+            {runningId === row.id ? "Running…" : "Run now"}
+          </button>
           <button
             className="portal-button portal-button--secondary"
             style={{ padding: ".2rem .55rem", fontSize: ".82rem" }}
-            disabled={togglingId === row.id}
-            onClick={(e) => { e.stopPropagation(); handleDisableSchedule(row); }}
+            onClick={(e) => { e.stopPropagation(); setHistoryConn(row); }}
           >
-            {togglingId === row.id ? "…" : "Disable"}
+            Runs
           </button>
-        ) : (
-          <button
-            className="portal-button portal-button--secondary"
-            style={{ padding: ".2rem .55rem", fontSize: ".82rem" }}
-            disabled={togglingId === row.id}
-            onClick={(e) => { e.stopPropagation(); setScheduleConn(row); }}
-          >
-            Schedule
-          </button>
-        )}
-      </div>
-    )},
+          {isSecureworks && (
+            <button
+              className="portal-button portal-button--secondary"
+              style={{ padding: ".2rem .55rem", fontSize: ".82rem" }}
+              onClick={(e) => { e.stopPropagation(); setDataTypesConn(row); }}
+            >
+              Data Types
+            </button>
+          )}
+          {row.schedule_enabled ? (
+            <button
+              className="portal-button portal-button--secondary"
+              style={{ padding: ".2rem .55rem", fontSize: ".82rem" }}
+              disabled={togglingId === row.id}
+              onClick={(e) => { e.stopPropagation(); handleDisableSchedule(row); }}
+            >
+              {togglingId === row.id ? "…" : "Disable"}
+            </button>
+          ) : (
+            <button
+              className="portal-button portal-button--secondary"
+              style={{ padding: ".2rem .55rem", fontSize: ".82rem" }}
+              disabled={togglingId === row.id}
+              onClick={(e) => { e.stopPropagation(); setScheduleConn(row); }}
+            >
+              Schedule
+            </button>
+          )}
+        </div>
+      );
+    }},
   ];
 
   return (
@@ -530,6 +633,9 @@ function ConnectorsTab({ clientId }) {
           onClose={() => setScheduleConn(null)}
           onEnabled={handleScheduleEnabled}
         />
+      )}
+      {dataTypesConn && (
+        <DataTypesModal connector={dataTypesConn} onClose={() => setDataTypesConn(null)} />
       )}
     </>
   );

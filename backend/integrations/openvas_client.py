@@ -8,6 +8,7 @@ Credentials are read from Vault at runtime (openvas_username / openvas_password)
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from backend.integrations.vault_client import read_secret
@@ -28,18 +29,74 @@ def _gmp_available() -> bool:
         return False
 
 
+def _open_gmp(*, host: str, port: int, username: str, password: str):
+    """Return an authenticated Gmp context manager."""
+    from gvm.connections import TLSConnection
+    from gvm.protocols.gmp import Gmp
+    from gvm.transforms import EtreeCheckCommandTransform
+
+    connection = TLSConnection(hostname=host, port=port)
+    transform = EtreeCheckCommandTransform()
+    gmp = Gmp(connection=connection, transform=transform)
+    gmp.__enter__()
+    try:
+        gmp.authenticate(username, password)
+    except Exception:
+        gmp.__exit__(None, None, None)
+        raise
+    return gmp
+
+
+def get_openvas_version(
+    *,
+    host: str,
+    port: int,
+    username: str,
+    password: str,
+) -> str:
+    """Authenticate and return the GMP version string.
+
+    This is the canonical connectivity test — it authenticates and calls
+    get_version() without pulling any findings data.
+    """
+    if not _gmp_available():
+        raise OpenVASClientError(
+            "python-gvm is not installed. Add 'python-gvm' to requirements.txt."
+        )
+    from gvm.connections import TLSConnection
+    from gvm.protocols.gmp import Gmp
+    from gvm.transforms import EtreeCheckCommandTransform
+
+    connection = TLSConnection(hostname=host, port=port)
+    transform = EtreeCheckCommandTransform()
+    with Gmp(connection=connection, transform=transform) as gmp:
+        gmp.authenticate(username, password)
+        try:
+            resp = gmp.get_version()
+            version = (resp.findtext("version") or "").strip()
+            return version or "unknown"
+        except Exception:
+            return "unknown"
+
+
 def pull_scan_results(
     *,
     host: str,
     port: int = 9390,
     username: str,
     password: str,
-    min_severity: float = 4.0,
+    min_severity: float = 0.0,
+    since_datetime: datetime | None = None,
 ) -> list[dict[str, Any]]:
-    """Connect to OpenVAS GMP and return high/critical findings.
+    """Connect to OpenVAS GMP and return scan findings.
+
+    Parameters:
+        min_severity: CVSS threshold — 0.0 collects all findings.
+        since_datetime: when set, only results modified after this timestamp
+                        are returned (incremental sync via GMP filter).
 
     Returns a list of dicts:
-        {host, port, nvt_name, cvss_score, cve, description, solution}
+        {host, port, nvt_name, cvss_score, cves, description, solution}
     """
     if not _gmp_available():
         raise OpenVASClientError(
@@ -50,6 +107,14 @@ def pull_scan_results(
     from gvm.protocols.gmp import Gmp
     from gvm.transforms import EtreeCheckCommandTransform
 
+    filter_parts = ["apply_overrides=0", "rows=-1"]
+    if min_severity > 0:
+        filter_parts.append(f"severity>={min_severity}")
+    if since_datetime is not None:
+        since_str = since_datetime.strftime("%Y-%m-%dT%H:%M:%S")
+        filter_parts.append(f"modified>{since_str}")
+    filter_string = " and ".join(filter_parts)
+
     results: list[dict[str, Any]] = []
 
     connection = TLSConnection(hostname=host, port=port)
@@ -58,9 +123,7 @@ def pull_scan_results(
     with Gmp(connection=connection, transform=transform) as gmp:
         gmp.authenticate(username, password)
 
-        response = gmp.get_results(
-            filter_string=f"severity>{min_severity} and apply_overrides=0 rows=-1"
-        )
+        response = gmp.get_results(filter_string=filter_string)
 
         for result in response.findall("result"):
             severity_text = (result.findtext("severity") or "0").strip()
@@ -68,7 +131,7 @@ def pull_scan_results(
                 severity = float(severity_text)
             except ValueError:
                 severity = 0.0
-            if severity < min_severity:
+            if min_severity > 0 and severity < min_severity:
                 continue
 
             host_elem = result.find("host")

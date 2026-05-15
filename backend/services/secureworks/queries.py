@@ -10,10 +10,9 @@ query TestConnection {
 """
 
 ALERTS_QUERY = """
-query GetAlerts($rn: String, $status: [AlertStatus!], $fromDate: String, $toDate: String, $limit: Int, $offset: Int) {
+query GetAlerts($status: [AlertStatus!], $fromDate: String, $toDate: String, $limit: Int, $offset: Int) {
   alertsServiceSearch(
     in: {
-      rn: $rn
       filterBy: {
         statuses: $status
         fromDate: $fromDate

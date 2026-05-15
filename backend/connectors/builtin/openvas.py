@@ -7,7 +7,12 @@ from typing import Any
 
 from backend.connectors.base import BaseConnector
 from backend.connectors.errors import ConnectorAuthError, ConnectorConnectionError
-from backend.integrations.openvas_client import OpenVASClientError, _gmp_available, pull_scan_results
+from backend.integrations.openvas_client import (
+    OpenVASClientError,
+    _gmp_available,
+    get_openvas_version,
+    pull_scan_results,
+)
 from backend.integrations.vault_client import read_secret
 from backend.services.secrets import sanitize_error_message
 
@@ -22,18 +27,39 @@ class OpenVASConnector(BaseConnector):
         return ["vulnerabilities"]
 
     def test_connection(self) -> dict[str, Any]:
+        """Authenticate and call get_version() — fast connectivity test, no data pulled."""
         if not _gmp_available():
             return {
                 "status": "error",
                 "message": "python-gvm is not installed. OpenVAS live connection is unavailable.",
             }
+        credentials = self._load_credentials()
+        username = credentials.get("openvas_username") or credentials.get("username")
+        password = credentials.get("openvas_password") or credentials.get("password")
+        if not username or not password:
+            return {"status": "error", "message": _MISSING_CREDENTIALS_MESSAGE}
+        host, port = self._host_port()
+        if not host:
+            return {"status": "error", "message": "OpenVAS host is required (configure base_url as host:port)"}
         try:
-            findings = self._pull_findings(min_severity=10.0)
+            version = get_openvas_version(
+                host=host,
+                port=port,
+                username=str(username),
+                password=str(password),
+            )
+            return {
+                "status": "ok",
+                "message": f"Connected to OpenVAS / Greenbone GMP. Protocol version: {version}",
+            }
         except ConnectorAuthError as exc:
             return {"status": "error", "message": sanitize_error_message(exc)}
         except ConnectorConnectionError as exc:
             return {"status": "error", "message": sanitize_error_message(exc)}
-        return {"status": "ok", "message": "Connection successful", "findings_count": len(findings)}
+        except OpenVASClientError as exc:
+            return {"status": "error", "message": sanitize_error_message(exc)}
+        except Exception as exc:
+            return {"status": "error", "message": sanitize_error_message(exc)}
 
     def collect_data(
         self,
@@ -44,9 +70,21 @@ class OpenVASConnector(BaseConnector):
     ) -> list[dict[str, Any]]:
         if data_type not in {"vulnerabilities"}:
             return []
-        return [record for finding in self._pull_findings() for record in self._finding_to_records(finding)]
+        # Use start_time if provided; otherwise use the connector's last_run_at for
+        # incremental sync so only new/updated findings are fetched on each scheduled run.
+        since = start_time or getattr(self.connector, "last_run_at", None)
+        return [
+            record
+            for finding in self._pull_findings(since_datetime=since)
+            for record in self._finding_to_records(finding)
+        ]
 
-    def _pull_findings(self, *, min_severity: float = 4.0) -> list[dict[str, Any]]:
+    def _pull_findings(
+        self,
+        *,
+        min_severity: float = 0.0,
+        since_datetime: datetime | None = None,
+    ) -> list[dict[str, Any]]:
         if not _gmp_available():
             raise ConnectorConnectionError("python-gvm is not installed. OpenVAS live connection is unavailable.")
         credentials = self._load_credentials()
@@ -56,7 +94,7 @@ class OpenVASConnector(BaseConnector):
             raise ConnectorAuthError(_MISSING_CREDENTIALS_MESSAGE)
         host, port = self._host_port()
         if not host:
-            raise ConnectorConnectionError("OpenVAS base_url is required")
+            raise ConnectorConnectionError("OpenVAS host is required (configure base_url as host:port)")
         try:
             return pull_scan_results(
                 host=host,
@@ -64,6 +102,7 @@ class OpenVASConnector(BaseConnector):
                 username=str(username),
                 password=str(password),
                 min_severity=min_severity,
+                since_datetime=since_datetime,
             )
         except OpenVASClientError as exc:
             raise ConnectorConnectionError(sanitize_error_message(exc)) from exc

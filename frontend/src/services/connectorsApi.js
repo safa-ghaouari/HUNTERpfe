@@ -29,6 +29,7 @@ export const connectors = {
   createEndpoint: (id, data) => api.post(`/admin/connectors/${id}/endpoints`, data),
   updateEndpoint: (id, epId, data) => api.patch(`/admin/connectors/${id}/endpoints/${epId}`, data),
   deleteEndpoint: (id, epId) => api.delete(`/admin/connectors/${id}/endpoints/${epId}`),
+  updateEndpointByType: (id, dataType, data) => api.patch(`/admin/connectors/${id}/endpoints/by-type/${dataType}`, data),
 
   // Field mappings
   listMappings: (id) => api.get(`/admin/connectors/${id}/mappings`),

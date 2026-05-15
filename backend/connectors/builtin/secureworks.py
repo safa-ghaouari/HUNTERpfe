@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime
 from typing import Any
 
 from backend.connectors.base import BaseConnector
+
+logger = logging.getLogger(__name__)
 from backend.connectors.errors import ConnectorAuthError, ConnectorConnectionError
 from backend.integrations.vault_client import read_secret
-from backend.services.secureworks.client import SecureworksClient
+from backend.services.secureworks.client import SecureworksClient, _REGION_URLS
 from backend.services.secureworks.exceptions import SecureworksError
 from backend.services.secureworks.mapper import map_alert, map_entity, map_investigation
 from backend.services.secrets import sanitize_error_message
@@ -37,6 +40,13 @@ class SecureworksConnector(BaseConnector):
         start_time: datetime | None = None,
         end_time: datetime | None = None,
     ) -> list[dict[str, Any]]:
+        enabled_types = {ep.data_type for ep in self.endpoints if ep.enabled}
+        if self.endpoints and not enabled_types:
+            logger.warning(
+                "SecureworksConnector: connector %s has endpoint records but none are enabled — "
+                "no data will be collected. Enable at least one data type in the connector settings.",
+                getattr(self.connector, "id", "?"),
+            )
         client = self._client()
         try:
             if data_type in {"alerts", "logs"}:
@@ -60,8 +70,16 @@ class SecureworksConnector(BaseConnector):
             raise ConnectorAuthError(_MISSING_CREDENTIALS_MESSAGE)
 
         legacy = self.legacy_config
-        region = getattr(legacy, "region", None) or "US1"
         base_url = self.connector.base_url or getattr(legacy, "api_base_url", None)
+        # Derive region from base_url by reverse-mapping the known region endpoints.
+        # This is necessary for clients onboarded via the new wizard which sets
+        # connector.base_url from the region dropdown but does not create a
+        # SecureworksConfig row (so legacy_config is None).
+        _norm = (base_url or "").rstrip("/")
+        region = next(
+            (r for r, url in _REGION_URLS.items() if url.rstrip("/") == _norm),
+            getattr(legacy, "region", None) or "US1",
+        )
         verify_ssl = getattr(legacy, "verify_ssl", True)
         timeout = getattr(legacy, "timeout", None) or self.timeout
 

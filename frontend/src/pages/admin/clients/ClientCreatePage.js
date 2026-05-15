@@ -73,10 +73,10 @@ const CONNECTOR_CATALOG = [
     category: "Vulnerability Scanner",
     desc: "Import vulnerability findings from an OpenVAS or Greenbone GVM scanner.",
     authType: "BASIC_AUTH",
-    fields: ["base_url", "username", "password"],
-    defaultPort: "9390",
-    baseUrlPlaceholder: "openvas-host:9390",
-    baseUrlHint: "GMP host and port — format: hostname:9390 (NOT an https:// URL). Uses Greenbone Management Protocol over TLS.",
+    fields: ["openvas_host", "openvas_port", "username", "password"],
+    defaultPort: "9392",
+    baseUrlPlaceholder: null,
+    baseUrlHint: null,
   },
   {
     type: "secureworks_taegis",
@@ -349,17 +349,26 @@ function ConnectorConfigForm({ catalog, config, onChange, index }) {
         </>
       )}
 
-      {/* ── OpenVAS: GMP host:port, not an HTTP URL ── */}
+      {/* ── OpenVAS: separate Host + Port fields, GMP protocol ── */}
       {isOpenvas && (
         <>
-          <FormField
-            label="GMP Host : Port"
-            hint={catalog.baseUrlHint}
-          >
+          <div style={{ padding: ".5rem .75rem", marginBottom: ".75rem", borderRadius: 6, background: "var(--surface-3)", fontSize: ".82rem", color: "var(--text-3)", borderLeft: "3px solid var(--accent)" }}>
+            Connects via <strong>Greenbone Management Protocol (GMP) over TLS</strong> — not HTTP/HTTPS.
+            Default port is 9392 for Greenbone Community Edition / Greenbone Enterprise.
+          </div>
+          <FormField label="Host" hint="Hostname or IP address of the OpenVAS / Greenbone scanner.">
             <FormInput
-              value={config.base_url || ""}
-              onChange={(v) => onChange(index, "base_url", v)}
-              placeholder={catalog.baseUrlPlaceholder}
+              value={config.openvas_host || ""}
+              onChange={(v) => onChange(index, "openvas_host", v)}
+              placeholder="192.168.1.10 or openvas.internal"
+            />
+          </FormField>
+          <FormField label="Port" hint="GMP port — default 9392 (Greenbone) or 9390 (older OpenVAS).">
+            <FormInput
+              type="number"
+              value={config.openvas_port !== undefined ? String(config.openvas_port) : "9392"}
+              onChange={(v) => onChange(index, "openvas_port", v)}
+              placeholder="9392"
             />
           </FormField>
           {field("username", "Username", "text",     "Greenbone / OpenVAS admin username.")}
@@ -516,17 +525,23 @@ export default function ClientCreatePage() {
     if (step === 5) {
       selectedConnectors.forEach((type, i) => {
         const cfg = getConfig(type);
-        if (!cfg.base_url) errs[`connector_${i}_base_url`] = "Base URL is required.";
-        const catalog = CONNECTOR_CATALOG.find((c) => c.type === type);
-        if (catalog?.fields.includes("username") && type !== "generic_rest_api" && !cfg.username)
-          errs[`connector_${i}_username`] = "Username is required.";
-        if (catalog?.fields.includes("password") && type !== "generic_rest_api" && !cfg.password)
-          errs[`connector_${i}_password`] = "Password is required.";
-        if (type === "fortinet_fortigate" && !cfg.api_key)
-          errs[`connector_${i}_api_key`] = "API key is required.";
-        if (type === "secureworks_taegis") {
+        if (type === "openvas_greenbone") {
+          if (!cfg.openvas_host?.trim()) errs[`connector_${i}_openvas_host`] = "Host is required.";
+          if (!cfg.username)             errs[`connector_${i}_username`]     = "Username is required.";
+          if (!cfg.password)             errs[`connector_${i}_password`]     = "Password is required.";
+        } else if (type === "secureworks_taegis") {
           if (!cfg.client_id)     errs[`connector_${i}_client_id`]     = "Client ID is required.";
           if (!cfg.client_secret) errs[`connector_${i}_client_secret`] = "Client secret is required.";
+        } else if (type === "fortinet_fortigate") {
+          if (!cfg.base_url) errs[`connector_${i}_base_url`] = "Base URL is required.";
+          if (!cfg.api_key)  errs[`connector_${i}_api_key`]  = "API key is required.";
+        } else {
+          if (!cfg.base_url) errs[`connector_${i}_base_url`] = "Base URL is required.";
+          const catalog = CONNECTOR_CATALOG.find((c) => c.type === type);
+          if (catalog?.fields.includes("username") && type !== "generic_rest_api" && !cfg.username)
+            errs[`connector_${i}_username`] = "Username is required.";
+          if (catalog?.fields.includes("password") && type !== "generic_rest_api" && !cfg.password)
+            errs[`connector_${i}_password`] = "Password is required.";
         }
       });
     }
@@ -538,8 +553,18 @@ export default function ClientCreatePage() {
     const cfg     = getConfig(type);
     const catalog = CONNECTOR_CATALOG.find((c) => c.type === type);
 
-    // For Secureworks: derive base_url from selected region if not manually overridden
     let base_url = cfg.base_url || "";
+
+    // OpenVAS: combine separate host + port fields into "host:port"
+    if (type === "openvas_greenbone") {
+      const host = (cfg.openvas_host || "").trim();
+      const port = (cfg.openvas_port !== undefined && String(cfg.openvas_port).trim())
+        ? String(cfg.openvas_port).trim()
+        : "9392";
+      base_url = host ? `${host}:${port}` : "";
+    }
+
+    // Secureworks: derive base_url from selected region if not manually overridden
     if (type === "secureworks_taegis" && !base_url) {
       const region = cfg.region || "US1";
       const entry  = SECUREWORKS_REGIONS.find((r) => r.value === region);
