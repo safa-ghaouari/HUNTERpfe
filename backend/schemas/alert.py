@@ -18,7 +18,6 @@ class AlertResponse(BaseModel):
     description: str | None = None
     raw_log_ref: str | None = None
     mitre_technique_id: str | None = None
-    thehive_case_id: str | None = None
     validated_by: UUID | None = None
     validated_at: datetime | None = None
     created_at: datetime

@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.auth.rbac import require_admin_soc
-from backend.db.database import get_session
+from backend.db.database import get_db_session
 from backend.models.audit_log import AuditLog
 from backend.models.user import User
 from backend.schemas.audit import AuditLogRead
@@ -80,7 +80,7 @@ async def list_audit_logs(
     date_to: datetime | None = None,
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_db_session),
     _: User = Depends(require_admin_soc),
 ) -> list[AuditLogRead]:
     return await _list_audit_logs(
@@ -108,7 +108,7 @@ async def list_audit_logs_legacy(
     date_to: datetime | None = None,
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_db_session),
     _: User = Depends(require_admin_soc),
 ) -> list[AuditLogRead]:
     return await _list_audit_logs(

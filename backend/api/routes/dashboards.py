@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
@@ -10,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.auth.jwt import get_current_user
 from backend.auth.rbac import require_admin_soc
-from backend.db.database import get_session
+from backend.db.database import get_db_session
 from backend.models.alert import Alert
 from backend.models.correlation import CorrelationFinding
 from backend.models.enums import AlertStatus, Severity
@@ -25,18 +26,19 @@ router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
 @router.get("/soc")
 async def soc_dashboard(
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_db_session),
     current_user: User = Depends(require_admin_soc),
 ):
-    # Total alerts by severity
-    severity_counts = {}
+    # Severity counts — scalar query, no relationship loading
+    sev_rows = (await session.execute(
+        select(Alert.severity, func.count()).group_by(Alert.severity)
+    )).all()
+    severity_counts = {row[0].value: row[1] for row in sev_rows}
+    # Fill zeros for missing severities
     for sev in Severity:
-        count = (await session.execute(
-            select(func.count()).select_from(Alert).where(Alert.severity == sev)
-        )).scalar_one()
-        severity_counts[sev.value] = count
+        severity_counts.setdefault(sev.value, 0)
 
-    # Open alerts
+    # Open alerts count
     open_alerts = (await session.execute(
         select(func.count()).select_from(Alert).where(Alert.status == AlertStatus.OPEN)
     )).scalar_one()
@@ -47,24 +49,26 @@ async def soc_dashboard(
     # Total correlation findings
     total_findings = (await session.execute(select(func.count()).select_from(CorrelationFinding))).scalar_one()
 
-    # Recent hunting jobs
-    recent_jobs_stmt = (
-        select(HuntingJob)
+    # Recent hunting jobs — scalar columns only, no relationship joins
+    job_rows = (await session.execute(
+        select(
+            HuntingJob.id, HuntingJob.type, HuntingJob.status,
+            HuntingJob.created_at, HuntingJob.started_at, HuntingJob.finished_at,
+            HuntingJob.result_summary,
+        )
         .order_by(HuntingJob.created_at.desc())
-        .limit(5)
-    )
-    recent_jobs = (await session.execute(recent_jobs_stmt)).scalars().all()
+        .limit(10)
+    )).all()
 
-    # Secureworks alerts
+    # Secureworks alert count
     sw_alerts = (await session.execute(select(func.count()).select_from(SecureworksAlert))).scalar_one()
 
-    # Recent alerts
-    recent_alerts_stmt = (
-        select(Alert)
+    # Recent alerts — scalar columns only, no relationship joins
+    alert_rows = (await session.execute(
+        select(Alert.id, Alert.title, Alert.severity, Alert.status, Alert.created_at)
         .order_by(Alert.created_at.desc())
         .limit(10)
-    )
-    recent_alerts = (await session.execute(recent_alerts_stmt)).scalars().all()
+    )).all()
 
     return {
         "severity_counts": severity_counts,
@@ -74,29 +78,36 @@ async def soc_dashboard(
         "secureworks_alerts": sw_alerts,
         "recent_jobs": [
             {
-                "id": str(j.id),
-                "type": j.type.value,
-                "status": j.status.value,
-                "created_at": j.created_at.isoformat(),
+                "id": str(r.id),
+                "type": r.type.value,
+                "status": r.status.value,
+                "created_at": r.created_at.isoformat(),
+                "started_at": r.started_at.isoformat() if r.started_at else None,
+                "finished_at": r.finished_at.isoformat() if r.finished_at else None,
+                "nlp_ran": bool(
+                    r.result_summary
+                    and isinstance(r.result_summary.get("nlp"), dict)
+                    and not r.result_summary["nlp"].get("error")
+                ),
             }
-            for j in recent_jobs
+            for r in job_rows
         ],
         "recent_alerts": [
             {
-                "id": str(a.id),
-                "title": a.title,
-                "severity": a.severity.value,
-                "status": a.status.value,
-                "created_at": a.created_at.isoformat(),
+                "id": str(r.id),
+                "title": r.title,
+                "severity": r.severity.value,
+                "status": r.status.value,
+                "created_at": r.created_at.isoformat(),
             }
-            for a in recent_alerts
+            for r in alert_rows
         ],
     }
 
 
 @router.get("/client")
 async def client_dashboard(
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_db_session),
     current_user: User = Depends(get_current_user),
 ):
     if current_user.role == UserRole.CLIENT:
@@ -109,15 +120,15 @@ async def client_dashboard(
     else:
         return {"error": "Unauthorized"}
 
-    # Client-specific metrics
-    severity_counts = {}
+    # Client-specific metrics — scalar queries, no relationship loading
+    sev_rows = (await session.execute(
+        select(Alert.severity, func.count())
+        .where(Alert.client_id == client_id)
+        .group_by(Alert.severity)
+    )).all()
+    severity_counts = {row[0].value: row[1] for row in sev_rows}
     for sev in Severity:
-        count = (await session.execute(
-            select(func.count()).select_from(Alert).where(
-                Alert.client_id == client_id, Alert.severity == sev
-            )
-        )).scalar_one()
-        severity_counts[sev.value] = count
+        severity_counts.setdefault(sev.value, 0)
 
     open_alerts = (await session.execute(
         select(func.count()).select_from(Alert).where(
@@ -141,12 +152,12 @@ async def client_dashboard(
         .limit(1)
     )).scalar_one_or_none()
 
-    recent_alerts = (await session.execute(
-        select(Alert)
+    alert_rows = (await session.execute(
+        select(Alert.id, Alert.title, Alert.severity, Alert.status, Alert.created_at)
         .where(Alert.client_id == client_id)
         .order_by(Alert.created_at.desc())
         .limit(5)
-    )).scalars().all()
+    )).all()
 
     return {
         "client_id": str(client_id),
@@ -157,12 +168,64 @@ async def client_dashboard(
         "top_risk_severity": top_finding.severity if top_finding else "low",
         "recent_alerts": [
             {
-                "id": str(a.id),
-                "title": a.title,
-                "severity": a.severity.value,
-                "status": a.status.value,
-                "created_at": a.created_at.isoformat(),
+                "id": str(r.id),
+                "title": r.title,
+                "severity": r.severity.value,
+                "status": r.status.value,
+                "created_at": r.created_at.isoformat(),
             }
-            for a in recent_alerts
+            for r in alert_rows
         ],
+    }
+
+
+@router.get("/ioc-stats")
+async def ioc_stats(
+    session: AsyncSession = Depends(get_db_session),
+    current_user: User = Depends(require_admin_soc),
+):
+    """IoC breakdown by type, source, severity, and 7-day collection trend."""
+
+    # Count by IoC type
+    type_rows = (await session.execute(
+        select(IoC.type, func.count()).group_by(IoC.type)
+    )).all()
+    by_type = {row[0].value.lower(): row[1] for row in type_rows}
+
+    # Count by source_type
+    source_rows = (await session.execute(
+        select(IoC.source_type, func.count()).group_by(IoC.source_type)
+    )).all()
+    by_source = dict(sorted(
+        {row[0]: row[1] for row in source_rows}.items(),
+        key=lambda kv: kv[1], reverse=True
+    ))
+
+    # Count by severity (IoC severity, not alert severity)
+    sev_rows = (await session.execute(
+        select(IoC.severity, func.count()).group_by(IoC.severity)
+    )).all()
+    by_severity = {row[0].value.lower(): row[1] for row in sev_rows}
+
+    # Daily collection trend — last 7 days
+    now = datetime.now(timezone.utc)
+    daily_trend = []
+    for i in range(6, -1, -1):
+        day_start = (now - timedelta(days=i)).replace(
+            hour=0, minute=0, second=0, microsecond=0
+        )
+        day_end = day_start + timedelta(days=1)
+        count = (await session.execute(
+            select(func.count()).select_from(IoC).where(
+                IoC.first_seen_at >= day_start,
+                IoC.first_seen_at < day_end,
+            )
+        )).scalar_one()
+        daily_trend.append({"date": day_start.strftime("%-d/%m"), "count": count})
+
+    return {
+        "by_type": by_type,
+        "by_source": by_source,
+        "by_severity": by_severity,
+        "daily_trend": daily_trend,
     }

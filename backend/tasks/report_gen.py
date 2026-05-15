@@ -122,11 +122,11 @@ def _build_recommendations(
 
     recs.append({
         "priority": 3,
-        "title": "Synchronise IoCs with MISP and OpenCTI",
+        "title": "Share indicators with trusted communities",
         "body": (
-            "Extracted indicators have been automatically pushed to the MISP instance and OpenCTI graph. "
-            "Verify the sync completed successfully and share relevant IoCs with trusted communities "
-            "under the applicable TLP level."
+            "Extracted indicators should be reviewed for TLP classification before sharing. "
+            "Export the IoC list from this report and distribute through applicable threat-sharing channels "
+            "(ISACs, partner feeds, or direct peer exchange) under the appropriate TLP level."
         ),
     })
 

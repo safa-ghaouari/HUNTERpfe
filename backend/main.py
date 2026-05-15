@@ -2,11 +2,11 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from prometheus_fastapi_instrumentator import Instrumentator
 from sqlalchemy import select
 
 from backend.api.routes.alerts import router as alerts_router
 from backend.api.routes.alert_triage import router as alert_triage_router
+from backend.api.routes.triage_rules import router as triage_rules_router
 from backend.api.routes.audit_logs import router as audit_logs_router
 from backend.api.routes.auth import router as auth_router
 from backend.api.routes.correlation import router as correlation_router
@@ -22,6 +22,7 @@ from backend.api.routes.clients import router as clients_router
 from backend.api.routes.collections import router as collections_router
 from backend.api.routes.connectors import router as connectors_router
 from backend.api.routes.hunting import hunts_router, router as hunting_router
+from backend.api.routes.hypothesis import router as hypothesis_router, hunt_hypotheses_router
 from backend.api.routes.notifications import router as notifications_router
 from backend.api.routes.openvas import router as openvas_router
 from backend.api.routes.platform import client_router as client_platform_router
@@ -51,6 +52,7 @@ from backend.services.default_sources import DEFAULT_INTELLIGENCE_SOURCES, build
 from backend.services.connector_templates import ensure_builtin_connector_templates
 from backend.services.enrichment_service import ensure_default_enrichment_providers
 from backend.services.mitre_mapping import ensure_default_mitre_techniques
+from backend.services.hypothesis_library import ensure_builtins as ensure_builtin_hypotheses
 from backend.storage.minio_client import init_bucket
 
 
@@ -208,6 +210,8 @@ async def lifespan(_: FastAPI):
     await _ensure_builtin_connector_templates()
     await _ensure_default_mitre_techniques()
     await _ensure_default_enrichment_providers()
+    async with AsyncSessionLocal() as session:
+        await ensure_builtin_hypotheses(session)
     yield
 
 
@@ -231,10 +235,13 @@ app.include_router(collections_router)
 app.include_router(connectors_router)
 app.include_router(hunting_router)
 app.include_router(hunts_router)
+app.include_router(hypothesis_router)
+app.include_router(hunt_hypotheses_router)
 app.include_router(platform_router)
 app.include_router(client_platform_router)
 app.include_router(alerts_router)
 app.include_router(alert_triage_router)
+app.include_router(triage_rules_router)
 app.include_router(iocs_router)
 app.include_router(ingestion_router)
 app.include_router(reports_router)
@@ -259,5 +266,3 @@ app.include_router(client_assets_router)
 app.include_router(retention_router)
 app.include_router(client_integrations_router)
 app.include_router(agent_config_router)
-
-Instrumentator().instrument(app).expose(app, include_in_schema=False, endpoint="/metrics")

@@ -85,6 +85,16 @@ class HuntingJob(Base):
         nullable=True,
         comment="Specific source targeted by a collection job — null for full_hunt",
     )
+    # hypothesis_id links this job to a structured attack pattern. When set,
+    # the pipeline uses the hypothesis theme, keywords, and MITRE technique
+    # instead of free-text seed_text/theme.
+    hypothesis_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("hunt_hypotheses.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+        comment="Structured attack hypothesis that seeded this hunt — null for manual hunts",
+    )
     initiated_by: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("users.id", ondelete="RESTRICT"),
@@ -132,6 +142,9 @@ class HuntingJob(Base):
     # ------------------------------------------------------------------
     # Relationships
     # ------------------------------------------------------------------
+    hypothesis: Mapped["HuntHypothesis | None"] = relationship(  # noqa: F821
+        "HuntHypothesis", back_populates="hunting_jobs", lazy="joined"
+    )
     client: Mapped["Client"] = relationship(  # noqa: F821
         "Client", foreign_keys=[client_id], lazy="joined"
     )

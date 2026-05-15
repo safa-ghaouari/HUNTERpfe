@@ -189,8 +189,8 @@ describe("notifications service", () => {
 // ---------------------------------------------------------------------------
 
 describe("platform service", () => {
-  test("exports health, observability, status", () => {
-    expectMethods(platform, ["health", "observability", "status"]);
+  test("exports health, status", () => {
+    expectMethods(platform, ["health", "status"]);
   });
 });
 

@@ -20,6 +20,9 @@ celery_app = Celery(
         "backend.tasks.report_gen",
         "backend.tasks.cisa_kev_tasks",
         "backend.tasks.retention_tasks",
+        "backend.tasks.mitre_sync_tasks",
+        "backend.tasks.vt_enrichment_tasks",
+        "backend.tasks.triage_rule_tasks",
     ],
 )
 
@@ -31,6 +34,11 @@ celery_app.conf.update(
     enable_utc=True,
     task_track_started=True,
     broker_connection_retry_on_startup=True,
+    task_routes={
+        # VT enrichment is best-effort and rate-limited — keep it out of the
+        # main queue so it can never starve collection or hunting jobs.
+        "backend.tasks.enrich_ioc_vt": {"queue": "enrichment"},
+    },
     beat_schedule={
         "dispatch-due-collection-jobs": {
             "task": "backend.tasks.dispatch_due_collection_jobs",
@@ -59,6 +67,14 @@ celery_app.conf.update(
         "refresh-cisa-kev-cache": {
             "task": "backend.tasks.refresh_cisa_kev_cache",
             "schedule": crontab(hour=3, minute=0),  # daily at 03:00 UTC
+        },
+        "sync-mitre-attack": {
+            "task": "backend.tasks.sync_mitre_attack",
+            "schedule": crontab(hour=4, minute=0, day_of_week=1),  # weekly Monday 04:00 UTC
+        },
+        "evaluate-alert-triage-rules": {
+            "task": "backend.tasks.evaluate_alert_triage_rules",
+            "schedule": crontab(minute="*/2"),  # every 2 minutes
         },
     },
 )

@@ -38,6 +38,7 @@ from backend.models.user import User, UserRole
 
 # ── Group 2: Pipeline (no FK to IoC / Alert yet) ──────────────────────────
 from backend.models.source import Source
+from backend.models.hunt_hypothesis import HuntHypothesis
 from backend.models.hunting_job import HuntingJob
 
 # ── Group 3: Threat Intelligence ──────────────────────────────────────────
@@ -98,6 +99,9 @@ from backend.models.redirection import RedirectionRecommendation
 # ── Group 12: Client self-service integrations ─────────────────────────────
 from backend.models.client_integration import ClientIntegration
 
+# ── Group 13: Alert auto-hunt trigger ──────────────────────────────────────
+from backend.models.alert_triage_rule import AlertTriageRule
+
 __all__ = [
     # Base
     "Base",
@@ -141,6 +145,7 @@ __all__ = [
     "CorrelationMitreMapping",
     "EnrichmentProvider",
     "EnrichmentResult",
+    "HuntHypothesis",
     "HuntingJob",
     "ClientIntegration",
     "HuntSchedule",
@@ -168,4 +173,5 @@ __all__ = [
     "VPNConnection",
     "VPNHealthCheck",
     "VPNPeer",
+    "AlertTriageRule",
 ]

@@ -69,7 +69,6 @@ class AlertAdminRead(BaseModel):
     description: str | None = None
     raw_log_ref: str | None = None
     mitre_technique_id: str | None = None
-    thehive_case_id: str | None = None
     # Legacy validation fields
     validated_by: UUID | None = None
     validated_at: datetime | None = None
@@ -117,7 +116,7 @@ class AlertNoteCreate(BaseModel):
 
 
 class AlertEscalateRequest(BaseModel):
-    case_id: str = Field(..., min_length=1, description="External case ID (TheHive, JIRA, etc.)")
+    case_id: str = Field(..., min_length=1, description="External case ID (JIRA, ServiceNow, etc.)")
     note: str | None = None
 
 

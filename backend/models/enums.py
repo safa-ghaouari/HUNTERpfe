@@ -14,12 +14,12 @@ from enum import Enum
 class SourceType(str, Enum):
     """Type of external data source feeding the collection pipeline."""
     RSS        = "rss"          # Feedparser — CERT-FR, SANS-ISC, BleepingComputer…
-    MISP_FEED  = "misp_feed"    # MISP curated feed (AlienVault OTX, Abuse.ch, CIRCL)
     OTX        = "otx"          # AlienVault OTX API
     ABUSE_CH   = "abuse_ch"     # Abuse.ch (URLhaus, Feodo, MalwareBazaar)
-    CIRCL      = "circl"        # CIRCL MISP feeds
+    CIRCL      = "circl"        # CIRCL OSINT feeds
     SECUREWORKS = "secureworks" # Secureworks Taegis XDR (client environment)
     MANUAL     = "manual"       # Manually added by SOC analyst
+    NVD        = "nvd"          # NIST National Vulnerability Database CVE feed
 
 
 # ---------------------------------------------------------------------------
@@ -28,9 +28,9 @@ class SourceType(str, Enum):
 
 class JobType(str, Enum):
     """The kind of async task a HuntingJob represents."""
-    COLLECTION  = "collection"   # Feedparser + Newspaper3k + MISP import
+    COLLECTION  = "collection"   # Feedparser + Newspaper3k + feed import
     NLP         = "nlp"          # spaCy + iocextract + SecBERT + sklearn
-    CORRELATION = "correlation"  # MISP IoC ↔ Elasticsearch client logs
+    CORRELATION = "correlation"  # IoC ↔ Elasticsearch client logs
     REPORT_GEN  = "report_gen"   # WeasyPrint PDF generation
     FULL_HUNT   = "full_hunt"    # End-to-end: collection → NLP → correlation → report
 
@@ -49,7 +49,7 @@ class JobStatus(str, Enum):
 # ---------------------------------------------------------------------------
 
 class IocType(str, Enum):
-    """Indicator of Compromise category as defined by MISP / OpenCTI standards."""
+    """Indicator of Compromise category (STIX 2.1 aligned)."""
     IP       = "ip"        # IPv4 / IPv6 address
     DOMAIN   = "domain"    # Fully qualified domain name
     URL      = "url"       # Full URL (including path / query string)
@@ -205,4 +205,4 @@ class ReportType(str, Enum):
     THREAT_HUNT        = "threat_hunt"        # Full technical hunt report
     EXECUTIVE_SUMMARY  = "executive_summary"  # Management-level summary
     IOC_REPORT         = "ioc_report"         # Raw IoC list with context
-    INCIDENT           = "incident"           # Post-incident report linked to a TheHive case
+    INCIDENT           = "incident"           # Post-incident report

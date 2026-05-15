@@ -5,7 +5,7 @@ as a sentence encoder.  Classification is performed via cosine similarity
 between the input embedding and pre-computed embeddings of each threat
 category's canonical description — a standard zero-shot approach.
 
-Threat categories (aligned with hunter.md / MISP taxonomy):
+Threat categories:
   ransomware, malware, phishing, vulnerability, apt,
   botnet, data_breach, supply_chain, web_attack, other
 

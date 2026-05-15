@@ -1,8 +1,7 @@
 """IoC model — Couche 3 (Stockage & Corrélation).
 
 An Indicator of Compromise is the core data artefact produced by the NLP
-pipeline and stored in both PostgreSQL (for the API) and MISP (for the
-correlation engine).
+pipeline and stored in PostgreSQL.
 
 Extraction flow:
   collection task → raw article text
@@ -19,7 +18,6 @@ Each IoC carries:
   - its raw value  (e.g. "192[.]168.1.1" as extracted)
   - a normalised value (e.g. "192.168.1.1" after defanging)
   - TLP classification for sharing decisions
-  - MISP event ID and OpenCTI ID for round-trip sync
   - confidence score produced by the NLP pipeline (0–100)
 """
 
@@ -95,15 +93,7 @@ class IoC(Base):
     # ------------------------------------------------------------------
     source_type: Mapped[str] = mapped_column(
         String(100), nullable=False,
-        comment="Which collection module produced this IoC (misp / otx / rss / manual…)",
-    )
-    misp_event_id: Mapped[str | None] = mapped_column(
-        String(255), nullable=True,
-        comment="MISP event UUID — allows round-trip sync with the MISP instance",
-    )
-    opencti_id: Mapped[str | None] = mapped_column(
-        String(255), nullable=True,
-        comment="OpenCTI observable STIX ID — used by the OpenCTI connector",
+        comment="Which collection module produced this IoC (otx / rss / circl / manual…)",
     )
     description: Mapped[str | None] = mapped_column(
         Text, nullable=True,

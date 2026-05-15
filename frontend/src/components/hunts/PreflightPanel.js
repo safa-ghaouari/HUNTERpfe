@@ -57,8 +57,7 @@ function IssueList({ items, label, bgColor, textColor }) {
 }
 
 const COMPONENT_KEYS = [
-  "celery", "redis", "vault", "elasticsearch", "logstash",
-  "misp", "opencti", "thehive", "cortex", "shuffle", "ollama", "vpn",
+  "celery", "redis", "vault", "elasticsearch", "logstash", "ollama", "vpn",
 ];
 
 function ComponentsGrid({ components }) {

@@ -11,6 +11,7 @@ class HuntingJobCreateRequest(BaseModel):
     type: JobType = JobType.FULL_HUNT
     client_id: UUID | None = None
     source_id: UUID | None = None
+    hypothesis_id: UUID | None = None
     theme: str | None = Field(default=None, min_length=1, max_length=255)
     period_days: int | None = Field(default=None, ge=1, le=365)
     seed_text: str | None = Field(default=None, min_length=1, max_length=20000)
@@ -24,6 +25,7 @@ class HuntingJobResponse(BaseModel):
     status: JobStatus
     client_id: UUID | None = None
     source_id: UUID | None = None
+    hypothesis_id: UUID | None = None
     initiated_by: UUID
     params: dict[str, Any]
     result_summary: dict[str, Any] | None = None

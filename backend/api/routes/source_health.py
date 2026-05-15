@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.auth.jwt import get_current_user
 from backend.auth.rbac import require_admin_soc
 from backend.config import settings
-from backend.db.database import get_session
+from backend.db.database import get_db_session
 from backend.models.secureworks import SecureworksConfig
 from backend.models.source import Source
 from backend.models.user import User
@@ -20,7 +20,7 @@ router = APIRouter(prefix="/source-health", tags=["source-health"])
 
 @router.get("")
 async def get_source_health(
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_db_session),
     current_user: User = Depends(require_admin_soc),
 ):
     sources_stmt = select(Source).where(Source.is_active == True)
@@ -61,9 +61,6 @@ async def get_source_health(
         {"source_name": "Elasticsearch", "source_type": "elasticsearch", "status": "enabled" if settings.elasticsearch_enabled else "disabled"},
         {"source_name": "Logstash", "source_type": "logstash", "status": "enabled" if settings.logstash_enabled else "disabled"},
         {"source_name": "Sigma Rules", "source_type": "sigma", "status": "enabled" if settings.sigma_enabled else "disabled"},
-        {"source_name": "TheHive", "source_type": "thehive", "status": "enabled" if settings.thehive_enabled else "disabled"},
-        {"source_name": "Cortex", "source_type": "cortex", "status": "enabled" if settings.cortex_enabled else "disabled"},
-        {"source_name": "Shuffle SOAR", "source_type": "shuffle", "status": "enabled" if settings.shuffle_enabled else "disabled"},
         {"source_name": "MinIO", "source_type": "minio", "status": "enabled"},
         {"source_name": "OpenVAS", "source_type": "openvas", "status": "enabled" if settings.openvas_enabled else "disabled"},
     ]

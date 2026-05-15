@@ -56,7 +56,7 @@ class TestCalculateRiskScoreBaseline:
     def test_score_never_exceeds_100(self):
         score, _, _ = calculate_risk_score(
             ioc_confidence=100,
-            source_name="misp",
+            source_name="cisa_kev",
             secureworks_severity="critical",
             openvas_cve="CVE-2021-44228",
             openvas_severity="critical",
@@ -116,9 +116,9 @@ class TestIocConfidenceFactor:
 
 class TestSourceReliabilityFactor:
     def test_high_reliability_source_outscores_low(self):
-        _, b_misp, _ = calculate_risk_score(source_name="misp")
+        _, b_high, _ = calculate_risk_score(source_name="abuse_ch")
         _, b_rss, _  = calculate_risk_score(source_name="rss")
-        assert b_misp["source_reliability"] > b_rss["source_reliability"]
+        assert b_high["source_reliability"] > b_rss["source_reliability"]
 
     def test_unknown_source_uses_default_reliability(self):
         _, b_unknown, _ = calculate_risk_score(source_name="totally_unknown")
@@ -131,7 +131,7 @@ class TestSourceReliabilityFactor:
         assert breakdown["source_reliability"] <= 20
 
     def test_known_sources_have_registered_weights(self):
-        for source in ("misp", "opencti", "abuse_ch", "secureworks", "otx", "rss", "manual"):
+        for source in ("cisa_kev", "abuse_ch", "secureworks", "otx", "rss", "manual", "circl"):
             assert source in SOURCE_RELIABILITY
 
 

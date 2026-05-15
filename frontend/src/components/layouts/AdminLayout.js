@@ -11,9 +11,11 @@ const ADMIN_NAV_ITEMS = [
   { key: "clients",      label: "Clients",         icon: "clients",    section: "operations" },
   { key: "hunts",        label: "Hunts",           icon: "jobs",       section: "operations" },
   { key: "connectors",   label: "Connectors",      icon: "sources",    section: "operations",    path: "/admin/connectors/templates" },
+  { key: "collections",  label: "Collections",     icon: "iocs",       section: "operations" },
   // Intelligence
   { key: "correlations", label: "Correlations",    icon: "jobs",       section: "intelligence" },
   { key: "alerts",       label: "Alerts",          icon: "alerts",     section: "intelligence" },
+  { key: "triage-rules", label: "Triage Rules",    icon: "alerts",     section: "intelligence",  path: "/admin/triage-rules" },
   { key: "enrichment",   label: "Enrichment",      icon: "sources",    section: "intelligence",  path: "/admin/enrichment/providers" },
   { key: "reports",      label: "Reports",         icon: "reports",    section: "intelligence" },
   { key: "iocs",         label: "IoC Center",      icon: "iocs",       section: "intelligence" },

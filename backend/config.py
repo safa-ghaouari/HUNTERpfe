@@ -42,20 +42,6 @@ class Settings(BaseSettings):
         alias="ALLOWED_ORIGINS",
     )
 
-    misp_url: str = Field(alias="MISP_URL")
-    misp_key: str = Field(alias="MISP_KEY")
-    misp_admin_email: str | None = Field(default=None, alias="MISP_ADMIN_EMAIL")
-    misp_admin_password: str | None = Field(default=None, alias="MISP_ADMIN_PASSWORD")
-
-    opencti_url: str = Field(alias="OPENCTI_URL")
-    opencti_token: str = Field(alias="OPENCTI_TOKEN")
-
-    thehive_url: str = Field(alias="THEHIVE_URL")
-    thehive_api_key: str | None = Field(default=None, alias="THEHIVE_API_KEY")
-    thehive_admin_login: str | None = Field(default=None, alias="THEHIVE_ADMIN_LOGIN")
-    thehive_admin_password: str | None = Field(default=None, alias="THEHIVE_ADMIN_PASSWORD")
-    thehive_organisation: str | None = Field(default=None, alias="THEHIVE_ORGANISATION")
-
     bootstrap_admin_email: str | None = Field(default=None, alias="BOOTSTRAP_ADMIN_EMAIL")
     bootstrap_admin_password: str | None = Field(default=None, alias="BOOTSTRAP_ADMIN_PASSWORD")
     bootstrap_client_name: str | None = Field(default=None, alias="BOOTSTRAP_CLIENT_NAME")
@@ -70,14 +56,6 @@ class Settings(BaseSettings):
     logstash_host: str = Field(default="10.13.13.1", alias="LOGSTASH_HOST")
     logstash_http_user: str = Field(default="logstash", alias="LOGSTASH_HTTP_USER")
     logstash_http_password: str | None = Field(default=None, alias="LOGSTASH_HTTP_PASSWORD")
-    kibana_url: str = Field(default="http://kibana:5601", alias="KIBANA_URL")
-    grafana_url: str = Field(default="http://grafana:3000", alias="GRAFANA_URL")
-    prometheus_url: str = Field(default="http://prometheus:9090", alias="PROMETHEUS_URL")
-    rabbitmq_url: str = Field(default="http://rabbitmq:15672", alias="RABBITMQ_URL")
-    cortex_url: str = Field(default="http://cortex:9001", alias="CORTEX_URL")
-    shuffle_url: str | None = Field(default=None, alias="SHUFFLE_URL")
-    shuffle_api_key: str | None = Field(default=None, alias="SHUFFLE_API_KEY")
-    mitre_navigator_url: str = Field(default="http://mitre-navigator:4200", alias="MITRE_NAVIGATOR_URL")
 
     virustotal_api_key: str | None = Field(default=None, alias="VIRUSTOTAL_API_KEY")
     shodan_api_key: str | None = Field(default=None, alias="SHODAN_API_KEY")
@@ -119,11 +97,6 @@ class Settings(BaseSettings):
     logstash_enabled: bool = Field(default=True, alias="LOGSTASH_ENABLED")
     elasticsearch_enabled: bool = Field(default=True, alias="ELASTICSEARCH_ENABLED")
     sigma_enabled: bool = Field(default=True, alias="SIGMA_ENABLED")
-
-    # ── Optional integration feature flags ──────────────────────────────
-    thehive_enabled: bool = Field(default=False, alias="THEHIVE_ENABLED")
-    cortex_enabled: bool = Field(default=False, alias="CORTEX_ENABLED")
-    shuffle_enabled: bool = Field(default=False, alias="SHUFFLE_ENABLED")
 
     # ── WireGuard VPN feature flags ──────────────────────────────────────
     wireguard_enabled: bool = Field(default=False, alias="WIREGUARD_ENABLED")

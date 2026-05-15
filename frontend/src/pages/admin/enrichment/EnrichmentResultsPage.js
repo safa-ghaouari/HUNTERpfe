@@ -26,7 +26,6 @@ const PROVIDER_OPTS = [
   { value: "urlhaus",      label: "URLhaus" },
   { value: "otx",          label: "OTX" },
   { value: "passivetotal", label: "PassiveTotal" },
-  { value: "cortex",       label: "Cortex" },
 ];
 
 const STATUS_OPTS = [

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import AdminLayout from "../../../components/layouts/AdminLayout";
 import { Panel, PortalPageHeader } from "../../../components/PortalShell";
 import { health } from "../../../services/healthApi";
+import api from "../../../services/apiClient";
 
 // ── Status config ─────────────────────────────────────────────────────────────
 const STATUS = {
@@ -16,20 +17,18 @@ const STATUS = {
 
 // ── Category display config (order matters) ───────────────────────────────────
 const CATEGORIES = [
-  { key: "core",       label: "Core Platform",       icon: "🗄️" },
-  { key: "queue",      label: "Task Queue",           icon: "⚡" },
-  { key: "storage",    label: "Storage",              icon: "💾" },
-  { key: "secrets",    label: "Secrets & Vault",      icon: "🔐" },
-  { key: "cti",        label: "Threat Intelligence",  icon: "🔍" },
-  { key: "soc",        label: "SOC & Automation",     icon: "🛡️" },
-  { key: "search",     label: "Search",               icon: "🔎" },
-  { key: "logs",       label: "Logs",                 icon: "📋" },
-  { key: "monitoring", label: "Monitoring",           icon: "📊" },
-  { key: "ai",         label: "AI & NLP",             icon: "🤖" },
-  { key: "connectors", label: "Connectors",           icon: "🔌" },
-  { key: "vpn",        label: "VPN",                  icon: "🌐" },
-  { key: "reports",    label: "Reports",              icon: "📄" },
-  { key: "retention",  label: "Data Retention",       icon: "🗂️" },
+  { key: "core",        label: "Core Platform",    icon: "🗄️" },
+  { key: "queue",       label: "Task Queue",        icon: "⚡" },
+  { key: "storage",     label: "Storage",           icon: "💾" },
+  { key: "secrets",     label: "Secrets & Vault",   icon: "🔐" },
+  { key: "search",      label: "Search & Logs",     icon: "🔎" },
+  { key: "logs",        label: "Logs",              icon: "📋" },
+  { key: "ai",          label: "AI & NLP",          icon: "🤖" },
+  { key: "connectors",  label: "Connectors",        icon: "🔌" },
+  { key: "vpn",         label: "VPN",               icon: "🌐" },
+  { key: "reports",     label: "Reports",           icon: "📄" },
+  { key: "retention",   label: "Data Retention",    icon: "🗂️" },
+  { key: "configuration", label: "Configuration",   icon: "⚙️" },
 ];
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -44,19 +43,19 @@ function groupByCategory(components) {
 }
 
 function sectionStatus(services) {
-  const statuses = services.map((s) => s.status);
-  if (statuses.some((s) => ["unavailable", "error"].includes(s))) return "error";
-  if (statuses.some((s) => ["degraded", "misconfigured"].includes(s))) return "degraded";
-  if (statuses.every((s) => s === "ok")) return "ok";
-  if (statuses.some((s) => s === "ok")) return "degraded";
+  if (services.some((s) => s.required && ["unavailable", "error"].includes(s.status))) return "error";
+  if (services.some((s) => ["degraded", "misconfigured"].includes(s.status))) return "degraded";
+  if (services.some((s) => !s.required && ["unavailable", "error"].includes(s.status))) return "degraded";
+  if (services.every((s) => s.status === "ok" || s.status === "disabled")) return "ok";
+  if (services.some((s) => s.status === "ok")) return "degraded";
   return "unknown";
 }
 
 function overallStatus(components) {
-  const all = Object.values(components).map((c) => c.status);
-  if (all.some((s) => ["unavailable", "error"].includes(s))) return "error";
-  if (all.some((s) => ["degraded", "misconfigured"].includes(s))) return "degraded";
-  if (all.every((s) => s === "ok")) return "ok";
+  const all = Object.values(components);
+  if (all.some((c) => c.required && ["unavailable", "error"].includes(c.status))) return "error";
+  if (all.some((c) => ["degraded", "misconfigured", "unavailable"].includes(c.status))) return "degraded";
+  if (all.every((c) => c.status === "ok" || c.status === "disabled")) return "ok";
   return "degraded";
 }
 
@@ -208,6 +207,99 @@ function SummaryBanner({ components, version, lastChecked }) {
   );
 }
 
+// ── MITRE Sync Panel ──────────────────────────────────────────────────────────
+function MitreSyncPanel() {
+  const [stats,     setStats]     = useState(null);
+  const [syncing,   setSyncing]   = useState(false);
+  const [syncMsg,   setSyncMsg]   = useState("");
+  const [syncError, setSyncError] = useState("");
+
+  useEffect(() => {
+    api.get("/admin/mitre/stats")
+      .then((r) => setStats(r.data))
+      .catch(() => {});
+  }, []);
+
+  async function handleSync() {
+    setSyncing(true);
+    setSyncMsg("");
+    setSyncError("");
+    try {
+      const r = await api.post("/admin/mitre/sync");
+      setSyncMsg(`Sync queued (task ${r.data.task_id?.slice(0, 8)}…). The catalog will update in the background.`);
+    } catch (e) {
+      setSyncError(e.response?.data?.detail || "Failed to queue sync.");
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  const lastUpdated = stats?.last_updated
+    ? new Date(stats.last_updated).toLocaleString()
+    : "—";
+
+  return (
+    <Panel
+      title={
+        <span style={{ display: "flex", alignItems: "center", gap: ".45rem" }}>
+          <span style={{ fontSize: "1rem" }}>🛡️</span>
+          <span>MITRE ATT&amp;CK Catalog</span>
+        </span>
+      }
+      actions={
+        <span style={{
+          fontSize: ".72rem", fontWeight: 600, padding: ".18rem .55rem", borderRadius: 999,
+          background: "#dbeafe", color: "#1e3a5f",
+        }}>
+          {stats ? `${stats.technique_count} techniques` : "Loading…"}
+        </span>
+      }
+    >
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "1rem" }}>
+        <div>
+          <div style={{ fontSize: ".85rem", color: "var(--text-1)", fontWeight: 600, marginBottom: ".2rem" }}>
+            Official MITRE ATT&amp;CK Enterprise technique catalog
+          </div>
+          <div style={{ fontSize: ".78rem", color: "var(--text-2)", lineHeight: 1.5 }}>
+            Synced weekly from{" "}
+            <a href="https://github.com/mitre/cti" target="_blank" rel="noreferrer"
+              style={{ color: "var(--accent)" }}>
+              github.com/mitre/cti
+            </a>
+            {" "}· Last updated: <strong style={{ color: "var(--text-1)" }}>{lastUpdated}</strong>
+          </div>
+        </div>
+        <button
+          className="portal-button portal-button--secondary"
+          onClick={handleSync}
+          disabled={syncing}
+        >
+          {syncing ? "Queuing…" : "↻ Sync now"}
+        </button>
+      </div>
+
+      {syncMsg && (
+        <div style={{
+          marginTop: ".85rem", padding: ".6rem .9rem", borderRadius: 7,
+          background: "#d1fae5", border: "1px solid #10b98133",
+          fontSize: ".78rem", color: "#065f46",
+        }}>
+          ✓ {syncMsg}
+        </div>
+      )}
+      {syncError && (
+        <div style={{
+          marginTop: ".85rem", padding: ".6rem .9rem", borderRadius: 7,
+          background: "#fee2e2", border: "1px solid #ef444433",
+          fontSize: ".78rem", color: "#7f1d1d",
+        }}>
+          ✕ {syncError}
+        </div>
+      )}
+    </Panel>
+  );
+}
+
 // ── Page ──────────────────────────────────────────────────────────────────────
 export default function PlatformHealthPage() {
   const [components,  setComponents]  = useState(null);
@@ -289,6 +381,8 @@ export default function PlatformHealthPage() {
             {orderedCats.map((catDef) => (
               <Section key={catDef.key} catDef={catDef} services={groups[catDef.key]} />
             ))}
+
+            <MitreSyncPanel />
           </>
         )}
       </div>

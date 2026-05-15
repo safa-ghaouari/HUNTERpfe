@@ -17,7 +17,6 @@ const PROVIDER_TYPE_OPTS = [
   { value: "urlhaus",       label: "URLhaus" },
   { value: "otx",           label: "OTX (AlienVault)" },
   { value: "passivetotal",  label: "PassiveTotal" },
-  { value: "cortex",        label: "Cortex" },
 ];
 
 function ProviderModal({ open, existing, onClose, onSaved }) {

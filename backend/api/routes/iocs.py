@@ -67,6 +67,8 @@ async def list_iocs(
     ioc_type: IocType | None = Query(default=None, alias="type"),
     severity: Severity | None = None,
     is_active: bool | None = None,
+    source_type: str | None = Query(default=None),
+    search: str | None = Query(default=None, max_length=200),
     limit: int = Query(default=50, le=200),
     offset: int = 0,
 ) -> list[IoCResponse]:
@@ -77,9 +79,13 @@ async def list_iocs(
         stmt = stmt.where(IoC.severity == severity)
     if is_active is not None:
         stmt = stmt.where(IoC.is_active == is_active)
+    if source_type is not None:
+        stmt = stmt.where(IoC.source_type == source_type)
+    if search is not None and search.strip():
+        stmt = stmt.where(IoC.value_normalized.ilike(f"%{search.strip()}%"))
     stmt = stmt.order_by(IoC.created_at.desc()).limit(limit).offset(offset)
-    iocs = (await session.execute(stmt)).scalars().all()
-    return [IoCResponse.model_validate(ioc) for ioc in iocs]
+    result = (await session.execute(stmt)).scalars().all()
+    return [IoCResponse.model_validate(ioc) for ioc in result]
 
 
 @router.get("/admin/iocs/{ioc_id}", response_model=IoCResponse, status_code=status.HTTP_200_OK)

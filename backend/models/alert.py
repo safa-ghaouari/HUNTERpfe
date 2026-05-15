@@ -11,10 +11,7 @@ Correlation flow:
        b. alert_iocs rows link the triggering IoCs
        c. Asset is looked up by hostname / IP → alert.asset_id set
        d. Threat is inherited from the IoC's threat grouping
-  3. The Shuffle SOAR playbook is triggered:
-       a. Cortex enriches the IoCs (VirusTotal, Shodan, AbuseIPDB)
-       b. TheHive v4 case is created → thehive_case_id stored here
-       c. SOC analyst is notified
+  3. SOC analyst is notified via the notification service
 
 Analyst workflow (AlertStatus transitions):
   open → investigating  (analyst picks up the alert)
@@ -28,7 +25,7 @@ so the Navigator heatmap reflects real detections, not just IoC mappings.
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, Enum as SqlEnum, ForeignKey, Integer, String, Text, func
+from sqlalchemy import Boolean, DateTime, Enum as SqlEnum, ForeignKey, Integer, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import Uuid
@@ -115,7 +112,7 @@ class Alert(Base):
     )
     raw_log_ref: Mapped[str | None] = mapped_column(
         Text, nullable=True,
-        comment="Elasticsearch document _id or Kibana deep-link for the matching log entry",
+        comment="Elasticsearch document _id for the matching log entry",
     )
 
     # ------------------------------------------------------------------
@@ -128,14 +125,6 @@ class Alert(Base):
             "e.g. 'T1566.001' (Spearphishing Attachment). "
             "Feeds the Navigator heatmap to show real detection coverage."
         ),
-    )
-
-    # ------------------------------------------------------------------
-    # External case management (TheHive)
-    # ------------------------------------------------------------------
-    thehive_case_id: Mapped[str | None] = mapped_column(
-        String(255), nullable=True,
-        comment="TheHive v4 case ID created by the Shuffle SOAR playbook",
     )
 
     # ------------------------------------------------------------------
@@ -186,7 +175,7 @@ class Alert(Base):
     )
     escalated_to_case_id: Mapped[str | None] = mapped_column(
         String(255), nullable=True,
-        comment="TheHive or external case ID for escalated alerts",
+        comment="External case ID for escalated alerts",
     )
     evidence_summary: Mapped[dict | None] = mapped_column(
         JSONB, nullable=True,
@@ -197,6 +186,20 @@ class Alert(Base):
         nullable=True,
         index=True,
         comment="Application-level dedup fingerprint for correlation-created alerts.",
+    )
+
+    # ── Auto-hunt trigger tracking ─────────────────────────────────────────
+    auto_hunt_evaluated: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+        comment="True once the alert has been evaluated against all triage rules",
+    )
+    triggered_rule_id: Mapped[str | None] = mapped_column(
+        String(36), nullable=True,
+        comment="ID of the AlertTriageRule that fired for this alert",
+    )
+    triggered_hunt_id: Mapped[str | None] = mapped_column(
+        String(36), nullable=True,
+        comment="ID of the HuntingJob auto-dispatched by the triggered rule",
     )
 
     # ------------------------------------------------------------------

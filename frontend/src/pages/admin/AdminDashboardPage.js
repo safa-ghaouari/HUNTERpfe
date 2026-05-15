@@ -1,5 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import {
+  PieChart, Pie, Cell, Tooltip, ResponsiveContainer,
+  BarChart, Bar, XAxis, YAxis, CartesianGrid,
+  AreaChart, Area,
+} from "recharts";
 import AdminLayout from "../../components/layouts/AdminLayout";
 import {
   DataTable, EmptyState, ErrorState, Icon, LoadingState,
@@ -69,20 +74,19 @@ function riskClass(score) {
 }
 // ── Sub-component: Hunting Pipeline ─────────────────────────────────────────
 const PIPELINE_STAGES = [
-  { id: "collection",   label: "Collection",       icon: "collections", sub: "articles ingested" },
-  { id: "nlp",          label: "NLP Analysis",     icon: "search",      sub: "docs classified" },
-  { id: "ioc",          label: "IoC Extraction",   icon: "iocs",        sub: "indicators stored" },
-  { id: "structuring",  label: "Threat Structuring",icon: "sources",    sub: "threat entities" },
-  { id: "integration",  label: "Client Integration",icon: "clients",    sub: "tenants connected" },
-  { id: "correlation",  label: "Correlation",      icon: "jobs",        sub: "IoC ↔ log matches" },
-  { id: "restitution",  label: "Restitution",      icon: "reports",     sub: "reports generated" },
+  { id: "collection",   label: "Collection",        icon: "collections", sub: "articles ingested" },
+  { id: "nlp",          label: "NLP Analysis",      icon: "search",      sub: "docs classified" },
+  { id: "ioc",          label: "IoC Extraction",    icon: "iocs",        sub: "indicators stored" },
+  { id: "integration",  label: "Client Integration",icon: "clients",     sub: "tenants connected" },
+  { id: "correlation",  label: "Correlation",       icon: "jobs",        sub: "IoC ↔ log matches" },
+  { id: "restitution",  label: "Restitution",       icon: "reports",     sub: "reports generated" },
 ];
 
 function HuntingPipeline({ jobs, totalIocs, totalFindings, clientList, reportList }) {
   const j = jobs || [];
 
   const collJobs   = j.filter((x) => x.type === "collection" && within24h(x.created_at));
-  const nlpJobs    = j.filter((x) => x.type === "nlp" && x.status === "success" && within24h(x.created_at));
+  const nlpJobs    = j.filter((x) => x.status === "success" && within24h(x.created_at) && (x.type === "nlp" || x.nlp_ran));
   const huntJobs   = j.filter((x) => x.type === "full_hunt" && within24h(x.created_at));
   const activeClients = (clientList || []).filter((c) => c.is_active && c.connection_type);
   const readyReports  = (reportList || []).filter(
@@ -93,7 +97,6 @@ function HuntingPipeline({ jobs, totalIocs, totalFindings, clientList, reportLis
     collJobs.length,
     nlpJobs.length,
     totalIocs != null ? totalIocs : 0,
-    huntJobs.filter((x) => x.status === "success").length,
     activeClients.length,
     totalFindings != null ? totalFindings : 0,
     readyReports.length,
@@ -103,7 +106,6 @@ function HuntingPipeline({ jobs, totalIocs, totalFindings, clientList, reportLis
     collJobs.some((x) => withinHours(x.created_at, 0.083)),
     nlpJobs.some((x) => withinHours(x.created_at, 0.083)),
     totalIocs > 0,
-    huntJobs.some((x) => withinHours(x.created_at, 0.083)),
     activeClients.length > 0,
     totalFindings > 0,
     readyReports.length > 0,
@@ -167,6 +169,177 @@ function SeverityChart({ counts }) {
   );
 }
 
+// ── IoC chart colours ────────────────────────────────────────────────────────
+const IOC_TYPE_COLORS = {
+  ip:       "#00d4aa",
+  domain:   "#4a9eff",
+  url:      "#f59e0b",
+  cve:      "#ef4444",
+  md5:      "#a855f7",
+  sha1:     "#7c3aed",
+  sha256:   "#6366f1",
+  email:    "#22c55e",
+  filename: "#64748b",
+};
+const IOC_TYPE_LABELS = {
+  ip: "IP", domain: "Domain", url: "URL", cve: "CVE",
+  md5: "MD5", sha1: "SHA-1", sha256: "SHA-256", email: "Email", filename: "Filename",
+};
+const SOURCE_LABELS = {
+  rss: "RSS Feeds", otx: "AlienVault OTX", nvd: "NVD / CVEs",
+  circl: "CIRCL", abuse_ch: "Abuse.ch", manual: "Manual",
+  secureworks: "Secureworks", wazuh: "Wazuh",
+};
+const IOC_SEV_COLORS = {
+  critical: "#ef4444", high: "#f59e0b", medium: "#4a9eff", low: "#00d4aa", info: "#64748b",
+};
+
+const CHART_TOOLTIP_STYLE = {
+  backgroundColor: "var(--bg-card, #1a2332)",
+  border: "1px solid var(--border, #2a3a4a)",
+  borderRadius: "8px",
+  color: "var(--text-1, #e2e8f0)",
+  fontSize: "12px",
+  padding: "8px 12px",
+};
+
+// ── IoC by Type donut ────────────────────────────────────────────────────────
+function IocTypeDonut({ byType }) {
+  if (!byType || !Object.keys(byType).length) return <EmptyState label="No IoC data yet." />;
+  const total = Object.values(byType).reduce((s, v) => s + v, 0);
+  const data = Object.entries(byType)
+    .filter(([, v]) => v > 0)
+    .sort(([, a], [, b]) => b - a)
+    .map(([k, v]) => ({ name: IOC_TYPE_LABELS[k] || k.toUpperCase(), value: v, key: k }));
+
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: "1.5rem" }}>
+      <div style={{ flexShrink: 0, width: 160, height: 160 }}>
+        <ResponsiveContainer width="100%" height="100%">
+          <PieChart>
+            <Pie
+              data={data}
+              cx="50%" cy="50%"
+              innerRadius={48} outerRadius={72}
+              paddingAngle={2}
+              dataKey="value"
+              strokeWidth={0}
+            >
+              {data.map((entry) => (
+                <Cell key={entry.key} fill={IOC_TYPE_COLORS[entry.key] || "#64748b"} />
+              ))}
+            </Pie>
+            <Tooltip
+              contentStyle={CHART_TOOLTIP_STYLE}
+              formatter={(v, name) => [`${v} (${Math.round((v / total) * 100)}%)`, name]}
+            />
+          </PieChart>
+        </ResponsiveContainer>
+      </div>
+      <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: ".45rem" }}>
+        {data.map((entry) => {
+          const pct = Math.round((entry.value / total) * 100);
+          return (
+            <div key={entry.key} style={{ display: "flex", alignItems: "center", gap: ".5rem" }}>
+              <div style={{ width: 8, height: 8, borderRadius: "50%", background: IOC_TYPE_COLORS[entry.key] || "#64748b", flexShrink: 0 }} />
+              <div style={{ width: 52, fontSize: ".7rem", fontWeight: 700, color: "var(--text-1)", letterSpacing: ".04em" }}>
+                {IOC_TYPE_LABELS[entry.key] || entry.key.toUpperCase()}
+              </div>
+              <div style={{ flex: 1, height: 4, background: "var(--bg-input, #0d1824)", borderRadius: 2, overflow: "hidden" }}>
+                <div style={{ height: "100%", width: `${pct}%`, background: IOC_TYPE_COLORS[entry.key] || "#64748b", borderRadius: 2, transition: "width .4s" }} />
+              </div>
+              <div style={{ width: 36, textAlign: "right", fontSize: ".72rem", fontWeight: 700, color: "var(--text-1)", flexShrink: 0 }}>{entry.value}</div>
+              <div style={{ width: 32, textAlign: "right", fontSize: ".68rem", color: "var(--text-3)", flexShrink: 0 }}>{pct}%</div>
+            </div>
+          );
+        })}
+        <div style={{ borderTop: "1px solid var(--border)", marginTop: ".2rem", paddingTop: ".4rem", display: "flex", justifyContent: "space-between", fontSize: ".7rem", color: "var(--text-3)" }}>
+          <span>Total IoCs</span>
+          <span style={{ fontWeight: 700, color: "var(--text-1)" }}>{total.toLocaleString()}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── IoC Severity breakdown (for IoCs, not alerts) ────────────────────────────
+function IocSeverityBars({ bySeverity }) {
+  if (!bySeverity) return <EmptyState label="No severity data." />;
+  const order = ["critical", "high", "medium", "low", "info"];
+  const total = order.reduce((s, k) => s + (bySeverity[k] || 0), 0);
+  if (total === 0) return <EmptyState label="No IoCs with severity ratings yet." />;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: ".55rem" }}>
+      {order.map((sev) => {
+        const val = bySeverity[sev] || 0;
+        const pct = total > 0 ? Math.round((val / total) * 100) : 0;
+        return (
+          <div key={sev} style={{ display: "flex", alignItems: "center", gap: ".65rem" }}>
+            <div style={{ width: 56, fontSize: ".7rem", fontWeight: 700, color: IOC_SEV_COLORS[sev], textTransform: "uppercase", letterSpacing: ".06em", flexShrink: 0 }}>{sev}</div>
+            <div style={{ flex: 1, height: 6, background: "var(--bg-input, #0d1824)", borderRadius: 3, overflow: "hidden" }}>
+              <div style={{ height: "100%", width: `${pct}%`, background: IOC_SEV_COLORS[sev], borderRadius: 3, transition: "width .5s" }} />
+            </div>
+            <div style={{ width: 38, textAlign: "right", fontSize: ".75rem", fontWeight: 700, color: "var(--text-1)", flexShrink: 0 }}>{val}</div>
+            <div style={{ width: 32, textAlign: "right", fontSize: ".68rem", color: "var(--text-3)", flexShrink: 0 }}>{pct}%</div>
+          </div>
+        );
+      })}
+      <div style={{ borderTop: "1px solid var(--border)", marginTop: ".2rem", paddingTop: ".4rem", display: "flex", justifyContent: "space-between", fontSize: ".7rem", color: "var(--text-3)" }}>
+        <span>Total rated</span>
+        <span style={{ fontWeight: 700, color: "var(--text-1)" }}>{total.toLocaleString()}</span>
+      </div>
+    </div>
+  );
+}
+
+// ── CTI Source feed bars ─────────────────────────────────────────────────────
+function SourceFeedBars({ bySource }) {
+  if (!bySource || !Object.keys(bySource).length) return <EmptyState label="No source data yet." />;
+  const entries = Object.entries(bySource).sort(([, a], [, b]) => b - a).slice(0, 8);
+  const max = entries[0]?.[1] || 1;
+  const colors = ["#00d4aa", "#4a9eff", "#a855f7", "#f59e0b", "#ef4444", "#22c55e", "#6366f1", "#64748b"];
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: ".5rem" }}>
+      {entries.map(([src, count], i) => {
+        const pct = Math.round((count / max) * 100);
+        return (
+          <div key={src} style={{ display: "flex", alignItems: "center", gap: ".65rem" }}>
+            <div style={{ width: 96, fontSize: ".7rem", fontWeight: 600, color: "var(--text-2, #94a3b8)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flexShrink: 0 }}>
+              {SOURCE_LABELS[src] || src}
+            </div>
+            <div style={{ flex: 1, height: 6, background: "var(--bg-input, #0d1824)", borderRadius: 3, overflow: "hidden" }}>
+              <div style={{ height: "100%", width: `${pct}%`, background: colors[i % colors.length], borderRadius: 3, transition: "width .5s" }} />
+            </div>
+            <div style={{ width: 44, textAlign: "right", fontSize: ".75rem", fontWeight: 700, color: "var(--text-1)", flexShrink: 0 }}>{count.toLocaleString()}</div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// ── Daily IoC trend area chart ────────────────────────────────────────────────
+function IocTrendChart({ dailyTrend }) {
+  if (!dailyTrend?.length) return <EmptyState label="No trend data." />;
+  return (
+    <ResponsiveContainer width="100%" height={110}>
+      <AreaChart data={dailyTrend} margin={{ top: 4, right: 4, left: -20, bottom: 0 }}>
+        <defs>
+          <linearGradient id="tealGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="5%" stopColor="#00d4aa" stopOpacity={0.35} />
+            <stop offset="95%" stopColor="#00d4aa" stopOpacity={0} />
+          </linearGradient>
+        </defs>
+        <CartesianGrid strokeDasharray="3 3" stroke="var(--border, #2a3a4a)" vertical={false} />
+        <XAxis dataKey="date" tick={{ fontSize: 10, fill: "var(--text-3, #64748b)" }} axisLine={false} tickLine={false} />
+        <YAxis tick={{ fontSize: 10, fill: "var(--text-3, #64748b)" }} axisLine={false} tickLine={false} />
+        <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(v) => [v, "IoCs collected"]} />
+        <Area type="monotone" dataKey="count" stroke="#00d4aa" strokeWidth={2} fill="url(#tealGrad)" dot={false} activeDot={{ r: 4, fill: "#00d4aa" }} />
+      </AreaChart>
+    </ResponsiveContainer>
+  );
+}
+
 // ── Main Page ─────────────────────────────────────────────────────────────────
 export default function AdminDashboardPage() {
   const navigate = useNavigate();
@@ -194,7 +367,7 @@ export default function AdminDashboardPage() {
         return null;
       });
 
-    const [soc, oa, rh, cl, rp, hl, ic, co] = await Promise.all([
+    const [soc, oa, rh, cl, rp, hl, ic, co, is_] = await Promise.all([
       safe(dashboards.soc(),                   "soc"),
       safe(alerts.list({ status: "open" }),    "alerts"),
       safe(hunting.list({ status: "running" }),"runningHunts"),
@@ -203,11 +376,12 @@ export default function AdminDashboardPage() {
       safe(health.deep(),                      "health"),
       safe(iocs.list({ limit: 6 }),            "iocs"),
       safe(correlations.list({ limit: 6 }),    "corr"),
+      safe(dashboards.iocStats(),              "iocStats"),
     ]);
 
     clearTimeout(slowTimer.current);
     setData({ soc, openAlerts: oa, runningHunts: rh, clients: cl, reports: rp,
-              health: hl, iocs: ic, corr: co });
+              health: hl, iocs: ic, corr: co, iocStats: is_ });
     setLastAt(Date.now());
     setLoading(false);
     setSlowLoad(false);
@@ -234,7 +408,7 @@ export default function AdminDashboardPage() {
 
   // ── Derived values ──────────────────────────────────────────────────────
   const { soc, openAlerts, runningHunts, clients: cl, reports: rp,
-          health: hl, iocs: ic, corr } = data;
+          health: hl, iocs: ic, corr, iocStats } = data;
 
   const totalClients    = cl ? cl.length : null;
   const activeClients   = cl ? cl.filter((c) => c.is_active).length : 0;
@@ -384,7 +558,51 @@ export default function AdminDashboardPage() {
           )}
         </Panel>
 
-        {/* 4. Severity chart + Active hunts */}
+        {/* 4. IoC Intelligence — type donut + severity + sources + trend */}
+        <div style={{ marginBottom: ".25rem" }}>
+          <div style={{ fontSize: ".65rem", fontWeight: 700, letterSpacing: ".12em", textTransform: "uppercase", color: "var(--text-3)", marginBottom: ".75rem" }}>
+            IoC &amp; Feed Analysis
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "1rem" }}>
+
+            <Panel title="IoC by Type" subtitle="Distribution across all sources">
+              {loading && !iocStats
+                ? <LoadingState />
+                : errors.iocStats
+                  ? <ErrorState label="Could not load IoC stats." detail={errors.iocStats} onRetry={load} />
+                  : <IocTypeDonut byType={iocStats?.by_type} />}
+            </Panel>
+
+            <Panel title="Severity Breakdown" subtitle="IoC risk levels in DB">
+              {loading && !iocStats
+                ? <LoadingState />
+                : errors.iocStats
+                  ? <ErrorState label="Could not load severity data." detail={errors.iocStats} onRetry={load} />
+                  : <IocSeverityBars bySeverity={iocStats?.by_severity} />}
+            </Panel>
+
+            <Panel title="CTI Source Feeds" subtitle="IoCs ingested per feed">
+              {loading && !iocStats
+                ? <LoadingState />
+                : errors.iocStats
+                  ? <ErrorState label="Could not load source data." detail={errors.iocStats} onRetry={load} />
+                  : <SourceFeedBars bySource={iocStats?.by_source} />}
+            </Panel>
+
+          </div>
+
+          <div style={{ marginTop: "1rem" }}>
+            <Panel title="IoC Collection Trend" subtitle="New indicators ingested per day — last 7 days">
+              {loading && !iocStats
+                ? <LoadingState />
+                : errors.iocStats
+                  ? <ErrorState label="Could not load trend." detail={errors.iocStats} onRetry={load} />
+                  : <IocTrendChart dailyTrend={iocStats?.daily_trend} />}
+            </Panel>
+          </div>
+        </div>
+
+        {/* 6. Severity chart + Active hunts */}
         <div className="dashboard-grid">
           <Panel title="Alerts by Severity" subtitle="Open alerts across all tenants">
             {loading && !soc ? <LoadingState /> :

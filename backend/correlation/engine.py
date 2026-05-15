@@ -180,6 +180,48 @@ async def correlate_for_client(
                     )
                     findings_created += c; findings_updated += u
 
+        elif ioc_type == "url":
+            norm_url = _normalize_url(value)
+            for url_key, sw_alert in sw_alert_map.get("urls", {}).items():
+                if _normalize_url(url_key) == norm_url:
+                    match = _sw_alert_to_match(value, "url", sw_alert, session, client_id)
+                    c, u = await _process_match(
+                        session, client_id=client_id, ioc=ioc, match=match,
+                        source_external=source_name, hunt_id=hunting_job_id,
+                        investigation_linked=bool(sw_investigations),
+                    )
+                    findings_created += c; findings_updated += u
+
+            for url_key, event in telemetry_map.get("urls", {}).items():
+                if _normalize_url(url_key) == norm_url:
+                    match = _telemetry_to_match(value, "url", event)
+                    c, u = await _process_match(
+                        session, client_id=client_id, ioc=ioc, match=match,
+                        source_external=source_name, hunt_id=hunting_job_id,
+                    )
+                    findings_created += c; findings_updated += u
+
+        elif ioc_type == "email":
+            norm_email = _normalize_email(value)
+            for email_key, sw_alert in sw_alert_map.get("emails", {}).items():
+                if _normalize_email(email_key) == norm_email:
+                    match = _sw_alert_to_match(value, "email", sw_alert, session, client_id)
+                    c, u = await _process_match(
+                        session, client_id=client_id, ioc=ioc, match=match,
+                        source_external=source_name, hunt_id=hunting_job_id,
+                        investigation_linked=bool(sw_investigations),
+                    )
+                    findings_created += c; findings_updated += u
+
+            for email_key, event in telemetry_map.get("emails", {}).items():
+                if _normalize_email(email_key) == norm_email:
+                    match = _telemetry_to_match(value, "email", event)
+                    c, u = await _process_match(
+                        session, client_id=client_id, ioc=ioc, match=match,
+                        source_external=source_name, hunt_id=hunting_job_id,
+                    )
+                    findings_created += c; findings_updated += u
+
         # --- 3. CVE / vulnerability matches ---
         elif ioc_type == "cve":
             try:
@@ -201,6 +243,17 @@ async def correlate_for_client(
                     is_cisa_kev=is_kev, investigation_linked=inv_linked,
                 )
                 findings_created += c; findings_updated += u
+
+            # Also match CVEs observed directly in telemetry events (from alert descriptions)
+            for cve_key, event in telemetry_map.get("cves", {}).items():
+                if cve_key == value:  # both are already .upper()
+                    match = _telemetry_to_match(value, "cve", event)
+                    c, u = await _process_match(
+                        session, client_id=client_id, ioc=ioc, match=match,
+                        source_external=source_name, hunt_id=hunting_job_id,
+                        is_cisa_kev=is_kev, investigation_linked=inv_linked,
+                    )
+                    findings_created += c; findings_updated += u
 
     # --- 4. Sigma detections (source-independent, not per-IoC) ---
     sigma_matches = await match_sigma_vs_logs(session, client_id=client_id)
@@ -597,12 +650,23 @@ def _normalize_hash(h: str | None) -> str | None:
     return h.strip().lower() if h else None
 
 
+def _normalize_url(url: str | None) -> str | None:
+    return url.strip().lower().rstrip("/") if url else None
+
+
+def _normalize_email(email: str | None) -> str | None:
+    return email.strip().lower() if email else None
+
+
 def _build_sw_alert_map(sw_alerts: list[SecureworksAlert]) -> dict[str, dict]:
-    result: dict[str, dict] = {"ips": {}, "domains": {}, "hashes": {}}
+    result: dict[str, dict] = {"ips": {}, "domains": {}, "hashes": {}, "urls": {}, "emails": {}}
     for alert in sw_alerts:
         raw = alert.raw_data or {}
         for event in raw.get("events") or []:
             for entity in event.get("entities") or []:
+                etype = entity.get("__typename", "")
+
+                # IPs — from endpoint ipAddresses list and network traffic fields
                 for ip in (entity.get("ipAddresses") or []):
                     if ip:
                         result["ips"][ip] = alert
@@ -610,18 +674,36 @@ def _build_sw_alert_map(sw_alerts: list[SecureworksAlert]) -> dict[str, dict]:
                     ip = entity.get(field_name)
                     if ip:
                         result["ips"][ip] = alert
-                domain = entity.get("name")
-                if domain:
-                    result["domains"][domain] = alert
+
+                # Domains — ONLY AlertEntityDomain; prevents process names leaking in
+                if etype == "AlertEntityDomain":
+                    domain = entity.get("name")
+                    if domain:
+                        result["domains"][domain] = alert
+
+                # File hashes
                 for h_field in ("sha256", "sha1", "md5"):
                     h = entity.get(h_field)
                     if h:
                         result["hashes"][h] = alert
+
+                # URLs
+                if etype == "AlertEntityUrl":
+                    url = entity.get("url")
+                    if url:
+                        result["urls"][url] = alert
+
+                # Email addresses from user entities
+                if etype == "AlertEntityUser":
+                    email = entity.get("emailAddress")
+                    if email:
+                        result["emails"][email.lower()] = alert
+
     return result
 
 
 def _build_telemetry_map(events: list[InternalTelemetryEvent]) -> dict[str, dict]:
-    result: dict[str, dict] = {"ips": {}, "domains": {}, "hashes": {}}
+    result: dict[str, dict] = {"ips": {}, "domains": {}, "hashes": {}, "urls": {}, "cves": {}, "emails": {}}
     for ev in events:
         if ev.src_ip:
             result["ips"][ev.src_ip] = ev
@@ -631,6 +713,13 @@ def _build_telemetry_map(events: list[InternalTelemetryEvent]) -> dict[str, dict
             result["domains"][ev.domain] = ev
         if ev.file_hash:
             result["hashes"][ev.file_hash] = ev
+        if ev.url:
+            result["urls"][ev.url] = ev
+        if ev.cve_id:
+            result["cves"][ev.cve_id.upper()] = ev
+        # username field stores emailAddress when source is Secureworks
+        if ev.username and "@" in ev.username:
+            result["emails"][ev.username.lower()] = ev
     return result
 
 

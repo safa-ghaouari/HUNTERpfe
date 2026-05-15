@@ -53,14 +53,14 @@ DEFAULT_INTELLIGENCE_SOURCES: tuple[DefaultSource, ...] = (
         description="CVE disclosures, APT activity, and breach analysis.",
     ),
     DefaultSource(
-        name="CIRCL MISP Feed",
+        name="CIRCL OSINT Feed",
         type=SourceType.CIRCL,
         url=os.environ.get(
             "CIRCL_FEED_URL",
             "https://www.circl.lu/doc/misp/feed-osint/manifest.json",
         ),
         polling_interval_minutes=240,
-        description="CIRCL public MISP OSINT feed manifest.",
+        description="CIRCL public OSINT feed manifest.",
     ),
     DefaultSource(
         name="AlienVault OTX",
@@ -72,16 +72,29 @@ DEFAULT_INTELLIGENCE_SOURCES: tuple[DefaultSource, ...] = (
         requires_api_key=True,
     ),
     DefaultSource(
+        name="NIST NVD CVE Feed",
+        type=SourceType.NVD,
+        url="https://services.nvd.nist.gov/rest/json/cves/2.0",
+        polling_interval_minutes=360,
+        description="NIST National Vulnerability Database — structured CVE feed with CVSS scores and affected products.",
+        api_key_env="NVD_API_KEY",
+        requires_api_key=False,  # public access available; key increases rate limits
+    ),
+    DefaultSource(
         name="Abuse.ch URLhaus",
         type=SourceType.ABUSE_CH,
+        # Use the authenticated export URL when an auth key is available; fall back
+        # to the public no-auth CSV feed so the source works out-of-the-box.
         url=os.environ.get(
             "ABUSE_CH_URL",
-            "https://urlhaus-api.abuse.ch/v2/files/exports/{auth_key}/recent.csv",
+            "https://urlhaus-api.abuse.ch/v2/files/exports/{auth_key}/recent.csv"
+            if os.environ.get("ABUSE_CH_AUTH_KEY", "").strip()
+            else "https://urlhaus.abuse.ch/downloads/csv_recent/",
         ),
         polling_interval_minutes=120,
-        description="Abuse.ch URLhaus malware URL dataset. Requires ABUSE_CH_AUTH_KEY.",
+        description="Abuse.ch URLhaus malware URL dataset. Uses public feed if no ABUSE_CH_AUTH_KEY is set.",
         api_key_env="ABUSE_CH_AUTH_KEY",
-        requires_api_key=True,
+        requires_api_key=False,  # public feed is available without credentials
     ),
 )
 

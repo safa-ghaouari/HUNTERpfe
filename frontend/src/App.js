@@ -24,11 +24,14 @@ import ConnectorDetailPage    from "./pages/admin/connectors/ConnectorDetailPage
 import ConnectorWizardPage    from "./pages/admin/connectors/ConnectorWizardPage";
 
 // Phase F4 — hunts
-import HuntsPage       from "./pages/admin/hunts/HuntsPage";
-import HuntCreatePage  from "./pages/admin/hunts/HuntCreatePage";
-import HuntDetailPage  from "./pages/admin/hunts/HuntDetailPage";
+import HuntsPage              from "./pages/admin/hunts/HuntsPage";
+import HuntCreatePage         from "./pages/admin/hunts/HuntCreatePage";
+import HuntDetailPage         from "./pages/admin/hunts/HuntDetailPage";
+import HypothesisLibraryPage       from "./pages/admin/hunts/HypothesisLibraryPage";
+import HuntHypothesisCreatePage   from "./pages/admin/hunts/HuntHypothesisCreatePage";
 
 // Phase F5 — correlations & alerts
+import TriageRulesPage       from "./pages/admin/alerts/TriageRulesPage";
 import CorrelationsPage      from "./pages/admin/correlations/CorrelationsPage";
 import CorrelationDetailPage from "./pages/admin/correlations/CorrelationDetailPage";
 import AlertsPage            from "./pages/admin/alerts/AlertsPage";
@@ -45,6 +48,12 @@ import ClientReportDetailPage from "./pages/client/ClientReportDetailPage";
 // Phase F6 — Enrichment
 import EnrichmentProvidersPage   from "./pages/admin/enrichment/EnrichmentProvidersPage";
 import EnrichmentResultsPage     from "./pages/admin/enrichment/EnrichmentResultsPage";
+
+// Collections
+import CollectionsPage           from "./pages/admin/collections/CollectionsPage";
+
+// Launch Center
+import HuntLaunchPage            from "./pages/admin/HuntLaunchPage";
 
 // Phase F8 — Platform health, client features
 import PlatformHealthPage        from "./pages/admin/platform/PlatformHealthPage";
@@ -115,7 +124,18 @@ export default function App() {
             element={<AdminRoute><EnvironmentDetailPage /></AdminRoute>}
           />
 
+          {/* Launch Center */}
+          <Route path="/admin/launch"
+            element={<AdminRoute><HuntLaunchPage /></AdminRoute>}
+          />
+
           {/* F4 — Hunts (literal "new" beats :huntId in RRv6) */}
+          <Route path="/admin/hunts/hypotheses"
+            element={<AdminRoute><HypothesisLibraryPage /></AdminRoute>}
+          />
+          <Route path="/admin/hunts/hypotheses/new"
+            element={<AdminRoute><HuntHypothesisCreatePage /></AdminRoute>}
+          />
           <Route path="/admin/hunts/new"
             element={<AdminRoute><HuntCreatePage /></AdminRoute>}
           />
@@ -140,6 +160,11 @@ export default function App() {
           />
           <Route path="/admin/alerts"
             element={<AdminRoute><AlertsPage /></AdminRoute>}
+          />
+
+          {/* Gap 2 — Alert triage rules (auto-hunt trigger) */}
+          <Route path="/admin/triage-rules"
+            element={<AdminRoute><TriageRulesPage /></AdminRoute>}
           />
 
           {/* F7 — Reports (detail before list; both before /:section catch-all) */}
@@ -179,6 +204,11 @@ export default function App() {
           {/* Settings */}
           <Route path="/admin/settings"
             element={<AdminRoute><SettingsPage /></AdminRoute>}
+          />
+
+          {/* Collections */}
+          <Route path="/admin/collections"
+            element={<AdminRoute><CollectionsPage /></AdminRoute>}
           />
 
           {/* Legacy catch-all — AdminPortal handles all remaining /admin/* sections */}

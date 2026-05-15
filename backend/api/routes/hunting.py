@@ -72,6 +72,8 @@ def _build_job_params(payload: HuntingJobCreateRequest) -> dict:
         params.setdefault("client_id", str(payload.client_id))
     if payload.source_id is not None:
         params.setdefault("source_id", str(payload.source_id))
+    if payload.hypothesis_id is not None:
+        params["hypothesis_id"] = str(payload.hypothesis_id)
     return params
 
 
@@ -133,6 +135,7 @@ async def create_hunting_job(
         status=JobStatus.PENDING,
         client_id=payload.client_id,
         source_id=payload.source_id,
+        hypothesis_id=payload.hypothesis_id,
         initiated_by=current_user.id,
         params=params,
     )

@@ -82,9 +82,6 @@ _put() {
 [ -n "$VIRUSTOTAL_API_KEY" ] && _put "enrichment/virustotal"  "api_key=$VIRUSTOTAL_API_KEY"
 [ -n "$SHODAN_API_KEY" ]     && _put "enrichment/shodan"      "api_key=$SHODAN_API_KEY"
 [ -n "$ABUSEIPDB_API_KEY" ]  && _put "enrichment/abuseipdb"   "api_key=$ABUSEIPDB_API_KEY"
-[ -n "$MISP_KEY" ]           && _put "integrations/misp"       "api_key=$MISP_KEY"
-[ -n "$THEHIVE_API_KEY" ]    && _put "integrations/thehive"    "api_key=$THEHIVE_API_KEY"
-[ -n "$OPENCTI_TOKEN" ]      && _put "integrations/opencti"    "api_key=$OPENCTI_TOKEN"
 
 echo "[vault] Ready."
 

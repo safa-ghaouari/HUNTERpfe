@@ -34,32 +34,23 @@ PROFILE_WEIGHTS: dict[str, str] = {
     "core": "light",
     "worker": "light",
     "search": "heavy",
-    "cti": "very_heavy",
-    "soc": "very_heavy",
     "ai": "very_heavy",
-    "monitoring": "medium",
     "vpn": "light",
     "proxy": "light",
 }
 
 PROFILE_SERVICES: dict[str, list[str]] = {
     "worker": ["celery-worker", "celery-beat"],
-    "search": ["elasticsearch", "logstash", "kibana"],
-    "cti": ["misp", "misp_db", "opencti", "connector-misp", "rabbitmq"],
-    "soc": ["thehive", "cortex", "cassandra", "shuffle-opensearch", "shuffle-backend", "shuffle-orborus", "shuffle-frontend"],
+    "search": ["elasticsearch", "logstash"],
     "ai": ["ollama"],
-    "monitoring": ["prometheus", "grafana", "postgres-exporter", "redis-exporter", "elasticsearch-exporter", "cadvisor", "node-exporter"],
     "vpn": ["wireguard"],
     "proxy": ["nginx"],
 }
 
 PROFILE_LOCAL_TOOLS: dict[str, list[str]] = {
     "worker": ["Celery worker", "Celery beat"],
-    "search": ["Elasticsearch", "Logstash", "Kibana"],
-    "cti": ["MISP", "OpenCTI"],
-    "soc": ["TheHive", "Cortex", "Shuffle"],
+    "search": ["Elasticsearch", "Logstash"],
     "ai": ["Ollama"],
-    "monitoring": ["Prometheus", "Grafana"],
     "vpn": ["WireGuard"],
     "proxy": ["Reverse proxy"],
 }
@@ -67,22 +58,17 @@ PROFILE_LOCAL_TOOLS: dict[str, list[str]] = {
 PROFILE_HEALTH_COMPONENTS: dict[str, list[str]] = {
     "worker": ["celery", "redis"],
     "search": ["elasticsearch", "logstash"],
-    "cti": ["misp", "opencti"],
-    "soc": ["thehive", "cortex", "shuffle"],
     "ai": ["ollama"],
     "vpn": ["vpn"],
-    "monitoring": ["prometheus", "grafana"],
 }
 
 HEAVY_PROFILE_WARNINGS: dict[str, str] = {
     "search": "Search profile is memory-heavy.",
-    "cti": "CTI profile is very heavy and may overload weak VMs.",
-    "soc": "SOC profile is very heavy and may overload weak VMs.",
     "ai": "AI profile is very heavy and may require significant RAM/CPU.",
 }
 
 WEIGHT_ORDER = {"light": 0, "medium": 1, "heavy": 2, "very_heavy": 3}
-OPTIONAL_DEGRADED_PROFILES = {"search", "cti", "soc", "ai", "monitoring"}
+OPTIONAL_DEGRADED_PROFILES = {"search", "ai"}
 LOCAL_VPN_MODES = {"API_VIA_VPN", "VPN"}
 NO_AUTH_TEMPLATE_KEYS = {"generic_json_upload", "json_upload", "generic_syslog", "syslog"}
 
@@ -218,20 +204,6 @@ def _profile_sets_from_options(params: dict[str, Any], job_type: JobType) -> tup
     if _bool_param(params, "ai_summary", "enable_ai_summary", "use_ai", "use_ollama", "ollama_summary"):
         required.add("ai")
         reasons.append("AI/Ollama summary was requested.")
-
-    cti_sources = {_key(str(item)) for item in _list_param(params, "cti_sources", "local_cti_sources")}
-    if _bool_param(params, "use_local_cti", "enable_local_cti", "use_misp", "use_opencti") or {"misp", "opencti"} & cti_sources:
-        required.add("cti")
-        reasons.append("Local CTI platform usage was requested.")
-
-    enrichment_providers = {_key(str(item)) for item in _list_param(params, "enrichment_providers", "providers")}
-    if _bool_param(params, "use_thehive", "use_cortex", "use_shuffle", "enable_soc_tools") or {"cortex", "thehive", "shuffle"} & enrichment_providers:
-        required.add("soc")
-        reasons.append("SOC tool integration was requested.")
-
-    if _bool_param(params, "enable_monitoring", "use_monitoring"):
-        optional.add("monitoring")
-        reasons.append("Monitoring profile is useful for observing this hunt but is not required.")
 
     if job_type == JobType.CORRELATION:
         reasons.append("Correlation can run on normalized data already stored in PostgreSQL.")
@@ -527,7 +499,7 @@ async def build_hunt_preflight(session: AsyncSession, hunt_id: UUID) -> dict[str
             "components": {
                 key: value
                 for key, value in (health.get("components") or {}).items()
-                if key in {"configuration", "celery", "redis", "vault", "elasticsearch", "logstash", "misp", "opencti", "thehive", "cortex", "shuffle", "ollama", "vpn"}
+                if key in {"configuration", "celery", "redis", "vault", "elasticsearch", "logstash", "ollama", "vpn"}
             },
         }
     )

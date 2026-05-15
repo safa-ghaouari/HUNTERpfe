@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.auth.jwt import get_current_user
-from backend.db.database import get_session
+from backend.db.database import get_db_session
 from backend.models.notification import Notification
 from backend.models.user import User
 
@@ -19,7 +19,7 @@ router = APIRouter(prefix="/notifications", tags=["notifications"])
 @router.get("")
 async def list_notifications(
     limit: int = 50,
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_db_session),
     current_user: User = Depends(get_current_user),
 ):
     stmt = (
@@ -34,7 +34,7 @@ async def list_notifications(
 
 @router.get("/unread-count")
 async def unread_count(
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_db_session),
     current_user: User = Depends(get_current_user),
 ):
     count = (await session.execute(
@@ -49,7 +49,7 @@ async def unread_count(
 @router.post("/{notification_id}/read")
 async def mark_read(
     notification_id: UUID,
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_db_session),
     current_user: User = Depends(get_current_user),
 ):
     notification = await session.get(Notification, notification_id)
@@ -62,7 +62,7 @@ async def mark_read(
 
 @router.post("/read-all")
 async def mark_all_read(
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_db_session),
     current_user: User = Depends(get_current_user),
 ):
     stmt = select(Notification).where(

@@ -156,113 +156,10 @@ function sortNewest(items) {
   return [...items].sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
 }
 
-function formatMetricValue(metric) {
-  if (!metric || metric.value == null) return "No data";
-  if (metric.unit === "boolean") return Number(metric.value) > 0 ? "Up" : "Down";
-  if (metric.unit === "req/s") return `${Number(metric.value).toFixed(3)} req/s`;
-  if (metric.unit === "ms") return `${Number(metric.value).toFixed(1)} ms`;
-  if (metric.unit === "%") return `${Number(metric.value).toFixed(1)}%`;
-  if (metric.unit === "cores") return `${Number(metric.value).toFixed(3)} cores`;
-  if (metric.unit === "bytes") return fsize(Number(metric.value));
-  return `${metric.value}${metric.unit ? ` ${metric.unit}` : ""}`;
-}
-
-function metricPillTone(status) {
-  return { ok: "success", warn: "warning", err: "critical" }[status] || "neutral";
-}
-
-function metricCardTone(status, index) {
-  if (status === "err") return "red";
-  if (status === "warn") return "amber";
-  return ["teal", "ice", "purple", "teal"][index % 4];
-}
-
-function grafanaPublicUrl(grafana) {
-  return grafana?.url || "/grafana/d/hunter-platform-ops";
-}
-
 // ─── Dashboard ────────────────────────────────────────────────────────────────
-function GrafanaOperationsPanel({ observability, loading, error, compact = false }) {
-  const metrics = observability?.metrics || [];
-  const targets = observability?.targets || [];
-  const slowHandlers = observability?.latency_by_handler || [];
-  const grafanaHref = grafanaPublicUrl(observability?.grafana);
-  const grafanaEmbedUrl = observability?.grafana?.embed_url;
-
-  return (
-    <Panel
-      title="Grafana Operations"
-      subtitle="Live stats from the provisioned Grafana dashboard and its Prometheus datasource."
-      actions={<a className="portal-button portal-button--secondary" href={grafanaHref} target="_blank" rel="noreferrer">Open Grafana</a>}
-    >
-      {loading ? <LoadingState label="Loading Grafana metrics..." /> : (
-        <div className="grafana-ops">
-          {error ? <div className="config-note config-note--warn">{error}</div> : null}
-          {observability?.errors?.length ? (
-            <div className="config-note config-note--warn">
-              Some Prometheus queries did not return data: {observability.errors.join(", ")}
-            </div>
-          ) : null}
-          <div className="grafana-metrics-grid">
-            {metrics.map((metric, index) => (
-              <StatCard
-                key={metric.key}
-                label={metric.label}
-                value={formatMetricValue(metric)}
-                tone={metricCardTone(metric.status, index)}
-                detail={metric.detail}
-              />
-            ))}
-          </div>
-          {grafanaEmbedUrl ? (
-            <iframe
-              className="grafana-panel-frame"
-              title="Grafana API request rate"
-              src={grafanaEmbedUrl}
-            />
-          ) : null}
-          {!compact ? (
-            <div className="grafana-detail-grid">
-              <div className="grafana-detail-block">
-                <div className="grafana-detail-title">Scrape Targets</div>
-                {targets.length === 0 ? <EmptyState label="No Prometheus targets returned." /> : (
-                  <div className="grafana-target-list">
-                    {targets.map((target) => (
-                      <div className="grafana-target-row" key={target.job}>
-                        <span>{target.job}</span>
-                        <StatusPill tone={metricPillTone(target.status)}>{target.status === "ok" ? "Up" : "Down"}</StatusPill>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-              <div className="grafana-detail-block">
-                <div className="grafana-detail-title">Slowest Handlers</div>
-                {slowHandlers.length === 0 ? <EmptyState label="No latency series yet." /> : (
-                  <div className="grafana-target-list">
-                    {slowHandlers.map((handler) => (
-                      <div className="grafana-target-row" key={handler.handler}>
-                        <span>{handler.handler}</span>
-                        <code>{Number(handler.latency_p95_ms).toFixed(1)} ms</code>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          ) : null}
-        </div>
-      )}
-    </Panel>
-  );
-}
-
 function AdminDashboardView({ navTo }) {
   const [data, setData] = useState({ clients: [], sources: [], jobs: [], alerts: [], iocs: [], reports: [] });
   const [loading, setLoading] = useState(true);
-  const [observability, setObservability] = useState(null);
-  const [observabilityLoading, setObservabilityLoading] = useState(true);
-  const [observabilityError, setObservabilityError] = useState("");
 
   useEffect(() => {
     Promise.all([
@@ -270,14 +167,6 @@ function AdminDashboardView({ navTo }) {
     ]).then(([c, s, j, a, i, r]) => {
       setData({ clients: c.data, sources: s.data, jobs: j.data, alerts: a.data, iocs: i.data, reports: r.data });
     }).finally(() => setLoading(false));
-
-    platform.observability()
-      .then((response) => {
-        setObservability(response.data);
-        setObservabilityError("");
-      })
-      .catch((error) => setObservabilityError(error.response?.data?.detail || "Could not load Grafana metrics."))
-      .finally(() => setObservabilityLoading(false));
   }, []);
 
   const stats = useMemo(() => ({
@@ -310,13 +199,6 @@ function AdminDashboardView({ navTo }) {
         <StatCard label="Running Jobs" value={stats.runningJobs} tone="amber" detail="Collection & hunt execution" />
         <StatCard label="Open Alerts" value={stats.openAlerts} tone="red" detail={`${stats.criticalAlerts} critical`} />
       </div>
-
-      <GrafanaOperationsPanel
-        observability={observability}
-        loading={observabilityLoading}
-        error={observabilityError}
-        compact
-      />
 
       {/* Live Hunt Execution Pipeline — replaces Threat Flow Constellation */}
       <HuntExecutionPipeline />
@@ -592,7 +474,7 @@ function AdminClientsView() {
 
 // ─── Sources ──────────────────────────────────────────────────────────────────
 const SOURCE_TYPES = [
-  { value: "rss", label: "RSS" }, { value: "misp_feed", label: "MISP Feed" },
+  { value: "rss", label: "RSS" },
   { value: "otx", label: "AlienVault OTX" }, { value: "abuse_ch", label: "Abuse.ch" },
   { value: "circl", label: "CIRCL" }, { value: "secureworks", label: "Secureworks" },
   { value: "manual", label: "Manual" },
@@ -761,26 +643,73 @@ function AdminSourcesView() {
 }
 
 // ─── Collections ──────────────────────────────────────────────────────────────
+const _COL_SOURCE_TONE = { rss: "info", otx: "warning", circl: "success", abuse_ch: "critical", manual: "neutral", secureworks: "critical" };
+const _COL_SOURCE_LABEL = { rss: "RSS", otx: "OTX", circl: "CIRCL", abuse_ch: "Abuse.ch", manual: "Manual", secureworks: "Secureworks" };
+const _COL_IOC_LABEL = { ip: "IP", domain: "Domain", url: "URL", md5: "MD5", sha1: "SHA1", sha256: "SHA256", email: "Email", cve: "CVE", filename: "Filename", mutex: "Mutex", other: "Other" };
+
 function AdminCollectionsView() {
   const toast = useToast();
-  const [data, setData] = useState([]);
-  const [sourceList, setSourceList] = useState([]);
+
+  // IoC list state
+  const [iocData, setIocData] = useState([]);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [statusFilter, setStatusFilter] = useState(null);
+  const [page, setPage] = useState(1);
+
+  // Filters
+  const [sourceFilter, setSourceFilter] = useState(null);
+  const [typeFilter, setTypeFilter] = useState(null);
+  const [severityFilter, setSeverityFilter] = useState(null);
+  const [search, setSearch] = useState("");
+
+  // Supporting data
+  const [sourceList, setSourceList] = useState([]);
+  const [history, setHistory] = useState([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+
+  // UI state
   const [detail, setDetail] = useState(null);
   const [showTrigger, setShowTrigger] = useState(false);
   const [triggerForm, setTriggerForm] = useState({ source_id: "", seed_text: "" });
   const [submitting, setSubmitting] = useState(false);
 
-  const load = useCallback(() => {
+  const loadIocs = useCallback((pg = 1) => {
     setLoading(true);
-    Promise.all([collections.list(), sources.list()]).then(([c, s]) => {
-      setData(c.data); setSourceList(s.data); setError("");
-    }).catch((e) => setError(e.response?.data?.detail || "Failed")).finally(() => setLoading(false));
+    const params = { limit: PER_PAGE, offset: (pg - 1) * PER_PAGE };
+    if (sourceFilter) params.source_type = sourceFilter;
+    if (typeFilter) params.type = typeFilter;
+    if (severityFilter) params.severity = severityFilter;
+    if (search.trim()) params.search = search.trim();
+    iocs.list(params)
+      .then((r) => {
+        setIocData(r.data);
+        setTotal(r.data.length < PER_PAGE ? (pg - 1) * PER_PAGE + r.data.length : pg * PER_PAGE + 1);
+        setError("");
+      })
+      .catch((e) => setError(e.response?.data?.detail || "Failed"))
+      .finally(() => setLoading(false));
+  }, [sourceFilter, typeFilter, severityFilter, search]);
+
+  useEffect(() => { setPage(1); loadIocs(1); }, [loadIocs]);
+
+  useEffect(() => {
+    sources.list().then((r) => setSourceList(r.data)).catch(() => {});
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  const loadHistory = useCallback(() => {
+    setHistoryLoading(true);
+    collections.list()
+      .then((r) => setHistory(r.data.slice(0, 10)))
+      .catch(() => {})
+      .finally(() => setHistoryLoading(false));
+  }, []);
+
+  const toggleHistory = () => {
+    if (!showHistory) loadHistory();
+    setShowHistory((v) => !v);
+  };
 
   const handleTrigger = async (e) => {
     e.preventDefault();
@@ -789,40 +718,91 @@ function AdminCollectionsView() {
       await collections.create({ source_id: triggerForm.source_id || undefined, seed_text: triggerForm.seed_text || undefined });
       toast("Collection job queued", "success");
       setShowTrigger(false);
-      load();
+      loadIocs(page);
     } catch (err) { toast(err.response?.data?.detail || "Failed", "error"); }
     finally { setSubmitting(false); }
   };
 
-  const STATUS_OPTIONS = [
-    { value: "pending", label: "Pending" }, { value: "running", label: "Running" },
-    { value: "success", label: "Success" }, { value: "failed", label: "Failed" },
+  const SOURCE_OPTS = [
+    { value: "rss", label: "RSS Feeds" },
+    { value: "otx", label: "AlienVault OTX" },
+    { value: "circl", label: "CIRCL" },
+    { value: "abuse_ch", label: "Abuse.ch" },
+    { value: "manual", label: "Manual" },
+    { value: "secureworks", label: "Secureworks" },
   ];
+  const TYPE_OPTS = Object.entries(_COL_IOC_LABEL).map(([v, l]) => ({ value: v, label: l }));
+  const SEV_OPTS = ["critical", "high", "medium", "low", "info"].map((v) => ({ value: v, label: tc(v) }));
 
-  const filtered = data.filter((c) => !statusFilter || c.status === statusFilter);
+  const sourceName = (id) => sourceList.find((s) => s.id === id)?.name || (id ? String(id).slice(0, 8) : "All sources");
 
   return (
     <div className="portal-page-grid">
-      <PortalPageHeader eyebrow="Admin" title="Collections" subtitle="Feed ingestion job history." />
+      <PortalPageHeader
+        eyebrow="Intelligence"
+        title="Collections"
+        subtitle="Indicators of compromise gathered from threat intelligence feeds."
+      />
+
       <Panel
-        title={`${filtered.length} run${filtered.length !== 1 ? "s" : ""}`}
+        title={`Indicators · ${total} total`}
         actions={
           <div className="panel-actions-row">
-            <FilterSelect value={statusFilter} onChange={setStatusFilter} options={STATUS_OPTIONS} placeholder="All statuses" />
-            <button className="portal-button portal-button--primary" onClick={() => setShowTrigger(true)}>+ Trigger collection</button>
-            <button className="portal-button portal-button--secondary" onClick={load}>Refresh</button>
+            <SearchBar value={search} onChange={(v) => { setSearch(v); setPage(1); }} placeholder="Search indicator value…" />
+            <FilterSelect value={sourceFilter} onChange={(v) => { setSourceFilter(v); setPage(1); }} options={SOURCE_OPTS} placeholder="All sources" />
+            <FilterSelect value={typeFilter} onChange={(v) => { setTypeFilter(v); setPage(1); }} options={TYPE_OPTS} placeholder="All types" />
+            <FilterSelect value={severityFilter} onChange={(v) => { setSeverityFilter(v); setPage(1); }} options={SEV_OPTS} placeholder="All severities" />
+            <button className="portal-button portal-button--primary" onClick={() => setShowTrigger(true)}>+ Collect</button>
+            <button className="portal-button portal-button--secondary" onClick={() => loadIocs(page)}>Refresh</button>
           </div>
         }
       >
-        {loading ? <LoadingState /> : error ? <ErrorState label="Could not load." detail={error} onRetry={load} /> :
-          filtered.length === 0 ? <EmptyState label="No collection jobs." /> : (
-            <DataTable rowKey="id" rows={filtered} onRowClick={setDetail} columns={[
+        {loading ? <LoadingState /> : error ? <ErrorState label="Could not load indicators." detail={error} onRetry={() => loadIocs(page)} /> :
+          iocData.length === 0 ? <EmptyState label="No indicators match your filters." /> : (
+            <>
+              <DataTable rowKey="id" rows={iocData} onRowClick={setDetail} columns={[
+                { key: "source_type", label: "Source", render: (v) => (
+                  <StatusPill tone={_COL_SOURCE_TONE[v] || "neutral"}>{_COL_SOURCE_LABEL[v] || tc(v)}</StatusPill>
+                )},
+                { key: "type", label: "Category", render: (v) => (
+                  <span className="type-badge">{_COL_IOC_LABEL[v] || v.toUpperCase()}</span>
+                )},
+                { key: "value", label: "Indicator", render: (v) => (
+                  <code className="ioc-value" title={v}>{v.length > 55 ? v.slice(0, 52) + "…" : v}</code>
+                )},
+                { key: "severity", label: "Severity", render: (v) => <StatusPill tone={severityTone(v)}>{tc(v)}</StatusPill> },
+                { key: "confidence", label: "Confidence", render: (v) => (
+                  <div className="confidence-bar">
+                    <div className="confidence-bar__fill" style={{ width: `${v}%` }} />
+                    <span>{v}%</span>
+                  </div>
+                )},
+                { key: "first_seen_at", label: "First Seen", render: fdt },
+              ]} />
+              <Pagination total={total} page={page} perPage={PER_PAGE} onChange={(p) => { setPage(p); loadIocs(p); }} />
+            </>
+          )}
+      </Panel>
+
+      <Panel
+        title="Collection Run History"
+        actions={
+          <button className="portal-button portal-button--secondary" onClick={toggleHistory}>
+            {showHistory ? "Hide" : "Show last 10 runs"}
+          </button>
+        }
+      >
+        {!showHistory ? (
+          <EmptyState label="Click 'Show last 10 runs' to view recent collection activity." />
+        ) : historyLoading ? <LoadingState /> :
+          history.length === 0 ? <EmptyState label="No collection runs recorded yet." /> : (
+            <DataTable rowKey="id" rows={history} columns={[
               { key: "id", label: "Run ID", render: (v) => <code>{String(v).slice(0, 8)}</code> },
-              { key: "source_id", label: "Source", render: (v) => v ? <code>{String(v).slice(0, 8)}</code> : "All sources" },
+              { key: "source_id", label: "Source", render: (v) => sourceName(v) },
               { key: "status", label: "Status", render: (v) => <StatusPill tone={statusTone(v)}>{tc(v)}</StatusPill> },
               { key: "started_at", label: "Started", render: fdt },
-              { key: "finished_at", label: "Finished", render: fdt },
-              { key: "error_message", label: "Error", render: (v) => v ? <span className="error-text">{v.slice(0, 60)}{v.length > 60 ? "…" : ""}</span> : "—" },
+              { key: "result_summary", label: "New IoCs", render: (v) => v?.iocs_extracted != null ? `+${v.iocs_extracted}` : "—" },
+              { key: "result_summary", label: "Updated", render: (v) => v?.iocs_seen_before != null ? `${v.iocs_seen_before}` : "—" },
             ]} />
           )}
       </Panel>
@@ -847,20 +827,22 @@ function AdminCollectionsView() {
       )}
 
       {detail && (
-        <Drawer title={`Collection — ${String(detail.id).slice(0, 8)}`} onClose={() => setDetail(null)}>
+        <Drawer title={`${_COL_IOC_LABEL[detail.type] || detail.type.toUpperCase()} — Indicator`} onClose={() => setDetail(null)}>
           <div className="detail-section">
-            <DetailRow label="Status" value={<StatusPill tone={statusTone(detail.status)}>{tc(detail.status)}</StatusPill>} />
-            <DetailRow label="Source" value={detail.source_id || "All sources"} mono />
-            <DetailRow label="Started" value={fdt(detail.started_at)} />
-            <DetailRow label="Finished" value={fdt(detail.finished_at)} />
-            <DetailRow label="Duration" value={fdur(detail.started_at, detail.finished_at)} />
-            {detail.error_message && (
-              <div className="detail-error-box">{detail.error_message}</div>
-            )}
-            {detail.result_summary && (
+            <div className="ioc-value-display">{detail.value}</div>
+            <DetailRow label="Type" value={<span className="type-badge">{_COL_IOC_LABEL[detail.type] || detail.type.toUpperCase()}</span>} />
+            <DetailRow label="Source" value={<StatusPill tone={_COL_SOURCE_TONE[detail.source_type] || "neutral"}>{_COL_SOURCE_LABEL[detail.source_type] || tc(detail.source_type)}</StatusPill>} />
+            <DetailRow label="Severity" value={<StatusPill tone={severityTone(detail.severity)}>{tc(detail.severity)}</StatusPill>} />
+            <DetailRow label="Confidence" value={`${detail.confidence}%`} />
+            <DetailRow label="TLP" value={<span className={`tlp-badge tlp-badge--${detail.tlp}`}>{detail.tlp.toUpperCase()}</span>} />
+            <DetailRow label="Active" value={detail.is_active ? "Yes" : "No"} />
+            <DetailRow label="First seen" value={fdt(detail.first_seen_at)} />
+            <DetailRow label="Last seen" value={fdt(detail.last_seen_at)} />
+            {detail.description && <div className="detail-description">{detail.description}</div>}
+            {detail.enrichment && (
               <div className="detail-json">
-                <div className="detail-json__label">Result summary</div>
-                <pre>{JSON.stringify(detail.result_summary, null, 2)}</pre>
+                <div className="detail-json__label">Enrichment data</div>
+                <pre>{JSON.stringify(detail.enrichment, null, 2)}</pre>
               </div>
             )}
           </div>
@@ -1588,7 +1570,6 @@ function AdminAlertsView() {
             <DetailRow label="Status" value={<StatusPill tone={statusTone(detail.status)}>{tc(detail.status)}</StatusPill>} />
             <DetailRow label="Client" value={detail.client_id} mono />
             <DetailRow label="MITRE technique" value={detail.mitre_technique_id} mono />
-            <DetailRow label="TheHive case" value={detail.thehive_case_id} mono />
             <DetailRow label="Created" value={fdt(detail.created_at)} />
             <DetailRow label="Updated" value={fdt(detail.updated_at)} />
             <DetailRow label="Validated by" value={detail.validated_by} mono />
@@ -1734,9 +1715,6 @@ function IntegCard({ name, url, status, detail, linkHref }) {
 function AdminPlatformView() {
   const [serviceHealth, setServiceHealth] = useState([]);
   const [healthError, setHealthError] = useState("");
-  const [observability, setObservability] = useState(null);
-  const [observabilityLoading, setObservabilityLoading] = useState(true);
-  const [observabilityError, setObservabilityError] = useState("");
   useEffect(() => {
     platform.health()
       .then((response) => {
@@ -1744,14 +1722,6 @@ function AdminPlatformView() {
         setHealthError("");
       })
       .catch((error) => setHealthError(error.response?.data?.detail || "Could not load platform health."));
-
-    platform.observability()
-      .then((response) => {
-        setObservability(response.data);
-        setObservabilityError("");
-      })
-      .catch((error) => setObservabilityError(error.response?.data?.detail || "Could not load Grafana metrics."))
-      .finally(() => setObservabilityLoading(false));
   }, []);
 
   const host = window.location.hostname;
@@ -1762,49 +1732,20 @@ function AdminPlatformView() {
     <div className="portal-page-grid">
       <PortalPageHeader eyebrow="Admin" title="Platform" subtitle="Integration status and external service links." />
 
-      <GrafanaOperationsPanel
-        observability={observability}
-        loading={observabilityLoading}
-        error={observabilityError}
-      />
-
       <div className="integr-grid">
         {healthError ? <div className="config-note config-note--warn">{healthError}</div> : null}
         <IntegCard name="Backend API" status={service("Backend API", "Checking").status} detail={service("Backend API", "Checking").detail} />
         <IntegCard name="PostgreSQL" status={service("PostgreSQL", "Checking").status} detail={service("PostgreSQL", "Checking").detail} />
         <IntegCard name="Elasticsearch" status={service("Elasticsearch", "Checking").status} detail={service("Elasticsearch", "Checking").detail} />
-        <IntegCard name="Kibana" status={service("Kibana", "Checking").status} detail={service("Kibana", "Checking").detail} linkHref={`http://${host}:5601`} />
         <IntegCard name="Logstash" status={service("Logstash", "Checking").status} detail={service("Logstash", "Checking").detail} />
-        <IntegCard name="MISP" status={service("MISP", "Checking").status} detail={service("MISP", "Checking").detail} linkHref={`http://${host}:8081`} />
-        <IntegCard name="OpenCTI" status={service("OpenCTI", "Checking").status} detail={service("OpenCTI", "Checking").detail} linkHref={`http://${host}:8080`} />
-        <IntegCard name="TheHive" status={service("TheHive", "Checking").status} detail={service("TheHive", "Checking").detail} linkHref={`http://${host}:9002`} />
-        <IntegCard name="Cortex" status={service("Cortex", "Checking").status} detail={service("Cortex", "Checking").detail} linkHref={`http://${host}:9001`} />
-        <IntegCard name="Grafana" status={service("Grafana", "Checking").status} detail={service("Grafana", "Checking").detail} linkHref={`http://${host}:3001`} />
-        <IntegCard name="Prometheus" status={service("Prometheus", "Checking").status} detail={service("Prometheus", "Checking").detail} linkHref={`http://${host}:9090`} />
-        <IntegCard name="Postgres Exporter" status={service("Postgres Exporter", "Checking").status} detail={service("Postgres Exporter", "Checking").detail} />
-        <IntegCard name="Redis Exporter" status={service("Redis Exporter", "Checking").status} detail={service("Redis Exporter", "Checking").detail} />
-        <IntegCard name="RabbitMQ Metrics" status={service("RabbitMQ Metrics", "Checking").status} detail={service("RabbitMQ Metrics", "Checking").detail} />
-        <IntegCard name="Elasticsearch Exporter" status={service("Elasticsearch Exporter", "Checking").status} detail={service("Elasticsearch Exporter", "Checking").detail} />
-        <IntegCard name="Container Metrics" status={service("Container Metrics", "Checking").status} detail={service("Container Metrics", "Checking").detail} />
-        <IntegCard name="Host Metrics" status={service("Host Metrics", "Checking").status} detail={service("Host Metrics", "Checking").detail} />
         <IntegCard name="MinIO" status={service("MinIO", "Checking").status} detail={service("MinIO", "Checking").detail} linkHref={`http://${host}:9101`} />
-        <IntegCard name="RabbitMQ" status={service("RabbitMQ", "Checking").status} detail={service("RabbitMQ", "Checking").detail} linkHref={`http://${host}:15672`} />
         <IntegCard name="Ollama" status={service("Ollama", "Checking").status} detail={service("Ollama", "Checking").detail} />
         <IntegCard name="Vault" status={service("Vault", "Checking").status} detail={service("Vault", "Checking").detail} linkHref={`http://${host}:8200`} />
-        <IntegCard name="Shuffle SOAR" status={service("Shuffle SOAR", "Not configured").status} detail={service("Shuffle SOAR", "Not configured").detail} linkHref={`http://${host}:3003`} />
         <IntegCard name="WireGuard VPN" status={service("WireGuard VPN", "Profile not running").status} detail={service("WireGuard VPN", "Profile not running").detail} />
-        <IntegCard name="MITRE Navigator" status={service("MITRE Navigator", "Checking").status} detail={service("MITRE Navigator", "Checking").detail} linkHref={`http://${host}:8082`} />
-        <IntegCard name="TheHive License" status={service("TheHive License", "Checking").status} detail={service("TheHive License", "Checking").detail} />
       </div>
 
       <Panel title="Configuration notes" subtitle="Items requiring manual configuration">
         <div className="config-notes">
-          <div className="config-note config-note--warn">
-            <strong>MISP API key</strong> — Set <code>MISP_KEY</code> in <code>.env</code> with a valid MISP automation key to enable MISP intelligence sync.
-          </div>
-          <div className="config-note config-note--warn">
-            <strong>OpenCTI token</strong> — Set <code>OPENCTI_TOKEN</code> to a valid admin token to enable OpenCTI synchronization.
-          </div>
           <div className="config-note config-note--info">
             <strong>OTX / Abuse.ch keys</strong> — Set <code>OTX_API_KEY</code> and <code>ABUSE_CH_AUTH_KEY</code> to enable those feeds.
           </div>
@@ -1941,6 +1882,7 @@ export default function AdminPortal() {
     iocs: <AdminIoCsView />,
     correlation: <AdminCorrelationView />,
     alerts: <AdminAlertsView />,
+    reports: <AdminReportsView />,
     platform: <AdminPlatformView />,
   };
 

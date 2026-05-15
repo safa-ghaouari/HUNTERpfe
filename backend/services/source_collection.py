@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import logging
 from pathlib import Path
 from urllib.parse import urlparse, urlunparse
 
@@ -11,11 +12,18 @@ import requests
 from bs4 import BeautifulSoup
 
 from backend.integrations.vault_client import read_secret
-from backend.models.enums import SourceType
+from backend.models.enums import IocType, Severity, SourceType, TlpLevel
 from backend.models.source import Source
+from backend.services.ioc_extraction import confidence_for_type, severity_for_type
 
-_COLLECTION_ITEM_LIMIT = 20
-_ARTICLE_TEXT_LIMIT = 12000
+logger = logging.getLogger(__name__)
+
+_RSS_ITEM_LIMIT = 20
+_ABUSE_CH_ITEM_LIMIT = 500   # URLhaus CSV has thousands of rows; take the freshest 500
+_STRUCTURED_IOC_LIMIT = 500  # per collection run for OTX / CIRCL structured extraction
+_CIRCL_EVENTS_TO_FETCH = 5  # most-recent MISP events to download from the CIRCL manifest
+_ARTICLE_TEXT_LIMIT = 12_000
+
 DEFAULT_ABUSE_CH_DATASET_URL = "https://urlhaus-api.abuse.ch/v2/files/exports/{auth_key}/recent.csv"
 PUBLIC_ABUSE_CH_RECENT_CSV_URL = "https://urlhaus.abuse.ch/downloads/csv_recent/"
 _ABUSE_CH_AUTH_KEY_PLACEHOLDER = "{auth_key}"
@@ -28,9 +36,60 @@ _ABUSE_CH_PUBLIC_RECENT_CSV_URLS = {
     "https://urlhaus.abuse.ch/downloads/csv_recent/",
 }
 
-# newspaper4k (the maintained Newspaper3k successor) is used for full article
-# extraction.  It is optional at import time so the collector degrades
-# gracefully to BeautifulSoup if the library is absent or fails to import.
+# OTX indicator type → IocType (None = skip that indicator type)
+_OTX_TYPE_MAP: dict[str, IocType | None] = {
+    "IPv4": IocType.IP,
+    "IPv6": IocType.IP,
+    "domain": IocType.DOMAIN,
+    "hostname": IocType.DOMAIN,
+    "FQDN": IocType.DOMAIN,
+    "URL": IocType.URL,
+    "URI": IocType.URL,
+    "email": IocType.EMAIL,
+    "FileHash-MD5": IocType.MD5,
+    "FileHash-SHA1": IocType.SHA1,
+    "FileHash-SHA256": IocType.SHA256,
+    "MD5": IocType.MD5,
+    "SHA1": IocType.SHA1,
+    "SHA256": IocType.SHA256,
+    "CVE": IocType.CVE,
+    "Mutex": IocType.MUTEX,
+    "CIDR": None,        # IP range — not a single indicator
+    "BitcoinAddress": None,
+    "JA3": None,
+    "imphash": None,
+}
+
+# CIRCL / MISP attribute type → IocType (None = skip)
+_CIRCL_TYPE_MAP: dict[str, IocType | None] = {
+    "ip-dst": IocType.IP,
+    "ip-src": IocType.IP,
+    "ip-dst|port": None,
+    "ip-src|port": None,
+    "domain": IocType.DOMAIN,
+    "hostname": IocType.DOMAIN,
+    "url": IocType.URL,
+    "uri": IocType.URL,
+    "email-src": IocType.EMAIL,
+    "email-dst": IocType.EMAIL,
+    "email-reply-to": IocType.EMAIL,
+    "md5": IocType.MD5,
+    "sha1": IocType.SHA1,
+    "sha256": IocType.SHA256,
+    "filename|md5": IocType.MD5,
+    "filename|sha1": IocType.SHA1,
+    "filename|sha256": IocType.SHA256,
+    "filename": IocType.FILENAME,
+    "vulnerability": IocType.CVE,
+    "mutex": IocType.MUTEX,
+    "regkey": None,
+    "pattern-in-file": None,
+    "text": None,
+    "comment": None,
+    "other": None,
+}
+
+# newspaper4k is optional — degrades to BeautifulSoup if unavailable
 try:
     from newspaper import Article as _NewspaperArticle  # type: ignore[import-untyped]
     _NEWSPAPER_AVAILABLE = True
@@ -38,11 +97,14 @@ except ImportError:
     _NEWSPAPER_AVAILABLE = False
 
 
+# ---------------------------------------------------------------------------
+# Shared HTTP helpers
+# ---------------------------------------------------------------------------
+
 def _source_headers(source: Source) -> dict[str, str]:
-    headers = {"User-Agent": "HUNTER-Collector/0.2"}
+    headers = {"User-Agent": "HUNTER-Collector/0.3"}
     if not source.api_key_vault_path:
         return headers
-
     try:
         secret = read_secret(source.api_key_vault_path)
     except Exception:
@@ -61,6 +123,13 @@ def _source_headers(source: Source) -> dict[str, str]:
     return headers
 
 
+def _http_get(url: str, headers: dict[str, str], timeout: int = 60) -> str:
+    """Authenticated HTTP(S) GET with SSL verification enabled."""
+    response = requests.get(url, headers=headers, timeout=timeout, allow_redirects=True, verify=True)
+    response.raise_for_status()
+    return response.text
+
+
 def _read_text_from_url(url: str, headers: dict[str, str]) -> str:
     parsed = urlparse(url)
     if parsed.scheme == "file":
@@ -69,41 +138,65 @@ def _read_text_from_url(url: str, headers: dict[str, str]) -> str:
             file_path = f"/{parsed.netloc}{parsed.path}"
         return Path(file_path).read_text(encoding="utf-8")
     if parsed.scheme in {"http", "https"}:
-        response = requests.get(url, headers=headers, timeout=60, allow_redirects=True, verify=False)
-        response.raise_for_status()
-        return response.text
+        return _http_get(url, headers)
     raise ValueError(f"Unsupported source URL scheme '{parsed.scheme or 'missing'}'.")
 
 
-def _scrape_article_with_newspaper(url: str) -> tuple[str, str]:
-    """Use newspaper4k (Newspaper3k successor) for full article extraction.
+# ---------------------------------------------------------------------------
+# Structured IoC dict builder (used by OTX and CIRCL parsers)
+# ---------------------------------------------------------------------------
 
-    Returns (title, body) where body is limited to _ARTICLE_TEXT_LIMIT chars.
-    Raises any exception on failure so the caller can fall back to BeautifulSoup.
-    """
+def _make_ioc_dict(ioc_type: IocType, value: str, description: str = "") -> dict | None:
+    """Return a structured IoC dict ready for direct DB insertion, or None if value is unusable."""
+    value = value.strip()
+    if not value or len(value) > 2048:
+        return None
+
+    # Normalise value by type
+    if ioc_type in {IocType.MD5, IocType.SHA1, IocType.SHA256}:
+        normalized = value.lower()
+    elif ioc_type == IocType.CVE:
+        normalized = value.upper()
+    elif ioc_type in {IocType.DOMAIN, IocType.EMAIL}:
+        normalized = value.lower()
+    elif ioc_type == IocType.IP:
+        normalized = value
+    else:
+        normalized = value
+
+    return {
+        "type": ioc_type,
+        "value": value,
+        "value_normalized": normalized,
+        "severity": severity_for_type(ioc_type),
+        "confidence": confidence_for_type(ioc_type),
+        "description": description,
+    }
+
+
+# ---------------------------------------------------------------------------
+# RSS collection
+# ---------------------------------------------------------------------------
+
+def _scrape_article_with_newspaper(url: str) -> tuple[str, str]:
     article = _NewspaperArticle(url, language="en", fetch_images=False)
     article.download()
     article.parse()
-    title = (article.title or "").strip()
-    body = (article.text or "").strip()
-    return title, body[:_ARTICLE_TEXT_LIMIT]
+    return (article.title or "").strip(), (article.text or "").strip()[:_ARTICLE_TEXT_LIMIT]
 
 
 def _scrape_article_with_bs4(url: str, headers: dict[str, str]) -> tuple[str, str]:
-    """BeautifulSoup fallback — used when newspaper4k is unavailable or fails."""
     html = _read_text_from_url(url, headers)
     soup = BeautifulSoup(html, "html.parser")
     title = (soup.title.get_text(" ", strip=True) if soup.title else "").strip()
     container = soup.find("article") or soup.find("main") or soup.body or soup
-    paragraphs = [node.get_text(" ", strip=True) for node in container.find_all(["p", "li", "h1", "h2", "h3"])]
-    body = " ".join(part for part in paragraphs if part).strip()
+    paragraphs = [n.get_text(" ", strip=True) for n in container.find_all(["p", "li", "h1", "h2", "h3"])]
+    body = " ".join(p for p in paragraphs if p).strip()
     return title, body[:_ARTICLE_TEXT_LIMIT]
 
 
 def _scrape_article_text(url: str, headers: dict[str, str]) -> tuple[str, str]:
-    """Try newspaper4k first; fall back to BeautifulSoup on any failure."""
     parsed = urlparse(url)
-    # newspaper4k only supports real HTTP(S) URLs — skip for local file:// fixtures.
     if _NEWSPAPER_AVAILABLE and parsed.scheme in {"http", "https"}:
         try:
             return _scrape_article_with_newspaper(url)
@@ -118,111 +211,56 @@ def _clean_html_text(value: str | None) -> str:
     return BeautifulSoup(value, "html.parser").get_text(" ", strip=True)
 
 
-def _collect_rss_entries(source: Source) -> tuple[list[dict[str, str]], list[str]]:
+def _collect_rss_entries(source: Source) -> tuple[list[dict], list[str]]:
     headers = _source_headers(source)
     payload = _read_text_from_url(source.url or "", headers)
     parsed_feed = feedparser.parse(payload)
     notes: list[str] = []
-    entries: list[dict[str, str]] = []
+    entries: list[dict] = []
 
-    for feed_entry in parsed_feed.entries[:_COLLECTION_ITEM_LIMIT]:
+    for feed_entry in parsed_feed.entries[:_RSS_ITEM_LIMIT]:
         title = str(feed_entry.get("title") or source.name).strip()
         link = str(feed_entry.get("link") or "").strip()
         summary = _clean_html_text(feed_entry.get("summary") or feed_entry.get("description"))
-        article_title = ""
-        article_body = ""
+        article_title, article_body = "", ""
         if link:
             try:
                 article_title, article_body = _scrape_article_text(link, headers)
             except Exception as exc:
                 notes.append(f"article scrape failed for '{link}': {exc}")
 
-        content_parts = [title, summary, article_title, article_body, link]
-        content = "\n".join(part for part in content_parts if part).strip()
+        content = "\n".join(p for p in [title, summary, article_title, article_body, link] if p).strip()
         if not content:
             continue
 
-        entries.append(
-            {
-                "source_name": source.name,
-                "source_type": source.type.value,
-                "title": article_title or title,
-                "link": link,
-                "content": content,
-            }
-        )
-
-    return entries, notes
-
-
-def _flatten_payload_records(payload: object) -> list[str]:
-    records: list[str] = []
-
-    def visit(value: object) -> None:
-        if isinstance(value, dict):
-            if "indicator" in value and isinstance(value["indicator"], str):
-                fields = [str(value.get(key, "")) for key in ("title", "description", "indicator", "type")]
-                records.append(" ".join(part for part in fields if part).strip())
-                return
-            scalar_parts = [str(item) for item in value.values() if isinstance(item, (str, int, float))]
-            if scalar_parts:
-                records.append(" ".join(part for part in scalar_parts if part).strip())
-            for nested in value.values():
-                if isinstance(nested, (dict, list)):
-                    visit(nested)
-            return
-
-        if isinstance(value, list):
-            for item in value:
-                visit(item)
-            return
-
-        if isinstance(value, (str, int, float)):
-            records.append(str(value))
-
-    visit(payload)
-    return [record for record in records if record][: _COLLECTION_ITEM_LIMIT]
-
-
-def _collect_generic_intel_entries(source: Source) -> tuple[list[dict[str, str]], list[str]]:
-    headers = _source_headers(source)
-    payload_text = _read_text_from_url(source.url or "", headers)
-    notes: list[str] = []
-    try:
-        payload = json.loads(payload_text)
-    except json.JSONDecodeError:
-        payload = payload_text
-
-    records = _flatten_payload_records(payload)
-    if not records:
-        return [], [f"source '{source.name}' returned no usable records"]
-
-    entries = [
-        {
+        entries.append({
             "source_name": source.name,
             "source_type": source.type.value,
-            "title": f"{source.name} record {index + 1}",
-            "link": source.url or "",
-            "content": record,
-        }
-        for index, record in enumerate(records)
-    ]
+            "title": article_title or title,
+            "link": link,
+            "content": content,
+        })
+
     return entries, notes
 
+
+# ---------------------------------------------------------------------------
+# Abuse.ch URLhaus (CSV)
+# ---------------------------------------------------------------------------
 
 _URLHAUS_CSV_COLUMNS = ("id", "date_added", "url", "url_status", "last_online", "threat", "tags", "urlhaus_link", "reporter")
 
 
 def _build_abuse_ch_dataset_url(url_template: str, auth_key: str) -> str:
     template = (url_template or "").strip() or DEFAULT_ABUSE_CH_DATASET_URL
-    if template.rstrip("/") in {item.rstrip("/") for item in _ABUSE_CH_LEGACY_RECENT_URLS}:
+    if template.rstrip("/") in {u.rstrip("/") for u in _ABUSE_CH_LEGACY_RECENT_URLS}:
         template = DEFAULT_ABUSE_CH_DATASET_URL
 
     if _ABUSE_CH_AUTH_KEY_PLACEHOLDER in template:
         return template.replace(_ABUSE_CH_AUTH_KEY_PLACEHOLDER, auth_key)
 
     parsed = urlparse(template)
-    path_parts = [part for part in parsed.path.split("/") if part]
+    path_parts = [p for p in parsed.path.split("/") if p]
     if path_parts[:3] != ["v2", "files", "exports"]:
         raise ValueError(
             "Abuse.ch URLhaus sources must use the v2 dataset download endpoint "
@@ -239,7 +277,7 @@ def _build_abuse_ch_dataset_url(url_template: str, auth_key: str) -> str:
 
 def _resolve_abuse_ch_dataset_url(source: Source) -> str:
     source_url = (source.url or "").strip()
-    if source_url.rstrip("/") in {item.rstrip("/") for item in _ABUSE_CH_PUBLIC_RECENT_CSV_URLS}:
+    if source_url.rstrip("/") in {u.rstrip("/") for u in _ABUSE_CH_PUBLIC_RECENT_CSV_URLS}:
         return source_url or PUBLIC_ABUSE_CH_RECENT_CSV_URL
 
     if not source.api_key_vault_path:
@@ -265,8 +303,7 @@ def _resolve_abuse_ch_dataset_url(source: Source) -> str:
     return _build_abuse_ch_dataset_url(source.url or DEFAULT_ABUSE_CH_DATASET_URL, auth_key)
 
 
-def _collect_abuse_ch_csv_entries(source: Source) -> tuple[list[dict[str, str]], list[str]]:
-    """Parse the Abuse.ch URLhaus authenticated CSV dataset download."""
+def _collect_abuse_ch_csv_entries(source: Source) -> tuple[list[dict], list[str]]:
     headers = _source_headers(source)
     payload_text = _read_text_from_url(_resolve_abuse_ch_dataset_url(source), headers)
 
@@ -275,26 +312,22 @@ def _collect_abuse_ch_csv_entries(source: Source) -> tuple[list[dict[str, str]],
         return [], [f"source '{source.name}' returned empty CSV"]
 
     reader = csv.DictReader(data_lines, fieldnames=_URLHAUS_CSV_COLUMNS)
-    entries: list[dict[str, str]] = []
+    entries: list[dict] = []
     for row in reader:
         url_value = (row.get("url") or "").strip()
-        if url_value.lower() == "url":
+        if not url_value or url_value.lower() == "url":
             continue
         threat = (row.get("threat") or "").strip()
         tags = (row.get("tags") or "").strip()
-        if not url_value:
-            continue
         content = f"Malicious URL: {url_value}. Threat: {threat}. Tags: {tags}."
-        entries.append(
-            {
-                "source_name": source.name,
-                "source_type": source.type.value,
-                "title": f"URLhaus: {threat or 'malware'} — {url_value[:80]}",
-                "link": row.get("urlhaus_link") or url_value,
-                "content": content,
-            }
-        )
-        if len(entries) >= _COLLECTION_ITEM_LIMIT:
+        entries.append({
+            "source_name": source.name,
+            "source_type": source.type.value,
+            "title": f"URLhaus: {threat or 'malware'} — {url_value[:80]}",
+            "link": row.get("urlhaus_link") or url_value,
+            "content": content,
+        })
+        if len(entries) >= _ABUSE_CH_ITEM_LIMIT:
             break
 
     if not entries:
@@ -302,11 +335,404 @@ def _collect_abuse_ch_csv_entries(source: Source) -> tuple[list[dict[str, str]],
     return entries, []
 
 
-def collect_source_entries(source: Source) -> tuple[list[dict[str, str]], list[str]]:
+# ---------------------------------------------------------------------------
+# OTX (AlienVault) — structured pulse/indicator parsing
+# ---------------------------------------------------------------------------
+
+def _collect_otx_entries(source: Source) -> tuple[list[dict], list[str]]:
+    """Parse AlienVault OTX subscribed pulses. Indicators are extracted directly
+    from the API response without regex, preserving their typed structure."""
+    headers = _source_headers(source)
+    notes: list[str] = []
+    entries: list[dict] = []
+    total_iocs = 0
+
+    try:
+        payload_text = _read_text_from_url(source.url or "", headers)
+        data = json.loads(payload_text)
+    except Exception as exc:
+        return [], [f"OTX fetch failed: {exc}"]
+
+    pulses = data.get("results") or []
+    if not pulses:
+        return [], ["OTX returned 0 pulses"]
+
+    for pulse in pulses:
+        pulse_name = str(pulse.get("name") or "OTX Pulse").strip()
+        pulse_id = str(pulse.get("id") or "").strip()
+        pulse_link = f"https://otx.alienvault.com/pulse/{pulse_id}" if pulse_id else ""
+        pulse_desc = str(pulse.get("description") or "").strip()
+
+        raw_iocs: list[dict] = []
+        for ind in pulse.get("indicators") or []:
+            ind_type_str = str(ind.get("type") or "").strip()
+            ind_value = str(ind.get("indicator") or "").strip()
+            ind_desc = str(ind.get("description") or ind.get("title") or "").strip()
+
+            if not ind_value:
+                continue
+
+            ioc_type = _OTX_TYPE_MAP.get(ind_type_str)
+            if ioc_type is None:
+                continue
+
+            # Compound values like "evil.exe|abcdef0123..." — take hash part
+            if "|" in ind_value and ioc_type in {IocType.MD5, IocType.SHA1, IocType.SHA256}:
+                ind_value = ind_value.split("|")[-1].strip()
+
+            ioc_dict = _make_ioc_dict(
+                ioc_type,
+                ind_value,
+                description=f"OTX/{pulse_name}: {ind_desc or ind_value[:80]}",
+            )
+            if ioc_dict:
+                raw_iocs.append(ioc_dict)
+
+            if total_iocs + len(raw_iocs) >= _STRUCTURED_IOC_LIMIT:
+                break
+
+        if raw_iocs:
+            entries.append({
+                "source_name": source.name,
+                "source_type": source.type.value,
+                "title": pulse_name,
+                "link": pulse_link,
+                "content": pulse_desc or pulse_name,
+                "raw_iocs": raw_iocs,
+            })
+            total_iocs += len(raw_iocs)
+
+        if total_iocs >= _STRUCTURED_IOC_LIMIT:
+            notes.append(f"OTX: reached {_STRUCTURED_IOC_LIMIT}-IoC limit; remaining pulses skipped")
+            break
+
+    notes.append(f"OTX: {len(pulses)} pulse(s), {total_iocs} structured IoC(s)")
+    return entries, notes
+
+
+# ---------------------------------------------------------------------------
+# CIRCL MISP feed — manifest → per-event JSON parsing
+# ---------------------------------------------------------------------------
+
+def _collect_circl_entries(source: Source) -> tuple[list[dict], list[str]]:
+    """Fetch CIRCL OSINT MISP feed. Downloads manifest.json to find the most
+    recent events, then fetches each event's JSON and extracts typed attributes."""
+    headers = _source_headers(source)
+    notes: list[str] = []
+
+    manifest_url = (source.url or "https://www.circl.lu/doc/misp/feed-osint/manifest.json").strip()
+    base_url = manifest_url.rsplit("/", 1)[0] + "/"
+
+    try:
+        manifest_text = _read_text_from_url(manifest_url, headers)
+        manifest = json.loads(manifest_text)
+    except Exception as exc:
+        return [], [f"CIRCL manifest fetch failed: {exc}"]
+
+    if not isinstance(manifest, dict):
+        return [], ["CIRCL manifest has unexpected format"]
+
+    # Sort event UUIDs by timestamp descending, take the N most recent
+    timestamped: list[tuple[int, str]] = []
+    for uuid_key, meta in manifest.items():
+        ts = 0
+        if isinstance(meta, dict):
+            ts = int(
+                meta.get("timestamp")
+                or (meta.get("Event") or {}).get("timestamp")
+                or 0
+            )
+        timestamped.append((ts, uuid_key))
+    timestamped.sort(reverse=True)
+    recent_uuids = [uuid for _, uuid in timestamped[:_CIRCL_EVENTS_TO_FETCH]]
+
+    entries: list[dict] = []
+    total_iocs = 0
+
+    for event_uuid in recent_uuids:
+        event_url = f"{base_url}{event_uuid}.json"
+        try:
+            event_text = _read_text_from_url(event_url, headers)
+            event_data = json.loads(event_text)
+        except Exception as exc:
+            notes.append(f"CIRCL event {event_uuid[:8]} fetch failed: {exc}")
+            continue
+
+        event_obj = event_data.get("Event") or event_data
+        event_info = str(event_obj.get("info") or "CIRCL MISP Event").strip()
+        attributes = event_obj.get("Attribute") or []
+
+        raw_iocs: list[dict] = []
+        for attr in attributes:
+            attr_type = str(attr.get("type") or "").strip().lower()
+            attr_value = str(attr.get("value") or "").strip()
+            attr_comment = str(attr.get("comment") or "").strip()
+
+            if not attr_value:
+                continue
+
+            mapped_type = _CIRCL_TYPE_MAP.get(attr_type)
+            if mapped_type is None:
+                continue
+
+            # Compound values — "evil.exe|<hash>" → take the relevant part
+            if "|" in attr_value:
+                parts = attr_value.split("|")
+                if any(attr_type.endswith(sfx) for sfx in ("|sha256", "|sha1", "|md5")):
+                    attr_value = parts[-1].strip()
+                else:
+                    attr_value = parts[0].strip()
+
+            ioc_dict = _make_ioc_dict(
+                mapped_type,
+                attr_value,
+                description=f"CIRCL/{event_info[:80]}: {attr_comment or attr_value[:80]}",
+            )
+            if ioc_dict:
+                raw_iocs.append(ioc_dict)
+
+        if raw_iocs:
+            entries.append({
+                "source_name": source.name,
+                "source_type": source.type.value,
+                "title": event_info,
+                "link": event_url,
+                "content": event_info,
+                "raw_iocs": raw_iocs,
+            })
+            total_iocs += len(raw_iocs)
+
+        if total_iocs >= _STRUCTURED_IOC_LIMIT:
+            notes.append(f"CIRCL: reached {_STRUCTURED_IOC_LIMIT}-IoC limit")
+            break
+
+    notes.append(f"CIRCL: {len(recent_uuids)} event(s) fetched, {total_iocs} structured IoC(s)")
+    return entries, notes
+
+
+# ---------------------------------------------------------------------------
+# Generic JSON fallback (unrecognised structured sources)
+# ---------------------------------------------------------------------------
+
+_GENERIC_ITEM_LIMIT = 20
+
+
+def _flatten_payload_records(payload: object) -> list[str]:
+    records: list[str] = []
+
+    def visit(value: object) -> None:
+        if isinstance(value, dict):
+            if "indicator" in value and isinstance(value["indicator"], str):
+                fields = [str(value.get(k, "")) for k in ("title", "description", "indicator", "type")]
+                records.append(" ".join(p for p in fields if p).strip())
+                return
+            scalar_parts = [str(v) for v in value.values() if isinstance(v, (str, int, float))]
+            if scalar_parts:
+                records.append(" ".join(p for p in scalar_parts if p).strip())
+            for nested in value.values():
+                if isinstance(nested, (dict, list)):
+                    visit(nested)
+            return
+        if isinstance(value, list):
+            for item in value:
+                visit(item)
+            return
+        if isinstance(value, (str, int, float)):
+            records.append(str(value))
+
+    visit(payload)
+    return [r for r in records if r][:_GENERIC_ITEM_LIMIT]
+
+
+def _collect_generic_intel_entries(source: Source) -> tuple[list[dict], list[str]]:
+    headers = _source_headers(source)
+    payload_text = _read_text_from_url(source.url or "", headers)
+    notes: list[str] = []
+    try:
+        payload = json.loads(payload_text)
+    except json.JSONDecodeError:
+        payload = payload_text
+
+    records = _flatten_payload_records(payload)
+    if not records:
+        return [], [f"source '{source.name}' returned no usable records"]
+
+    entries = [
+        {
+            "source_name": source.name,
+            "source_type": source.type.value,
+            "title": f"{source.name} record {i + 1}",
+            "link": source.url or "",
+            "content": record,
+        }
+        for i, record in enumerate(records)
+    ]
+    return entries, notes
+
+
+# ---------------------------------------------------------------------------
+# Public dispatcher
+# ---------------------------------------------------------------------------
+
+# ---------------------------------------------------------------------------
+# NVD CVE structured feed
+# ---------------------------------------------------------------------------
+
+_NVD_BASE_URL = "https://services.nvd.nist.gov/rest/json/cves/2.0"
+_NVD_RESULTS_PER_PAGE = 100   # keep well within rate limits (5 req/30s without key)
+_NVD_DEFAULT_LOOKBACK_HOURS = 6
+
+
+def _cvss_to_severity(base_score: float):
+    from backend.models.enums import Severity as _Sev
+    if base_score >= 9.0:
+        return _Sev.CRITICAL
+    if base_score >= 7.0:
+        return _Sev.HIGH
+    if base_score >= 4.0:
+        return _Sev.MEDIUM
+    if base_score > 0.0:
+        return _Sev.LOW
+    return _Sev.INFO
+
+
+def _collect_nvd_entries(source: Source) -> tuple[list[dict], list[str]]:
+    from datetime import datetime, timezone, timedelta
+
+    now = datetime.now(timezone.utc)
+    lookback = source.last_polled_at or (now - timedelta(hours=_NVD_DEFAULT_LOOKBACK_HOURS))
+
+    # NVD API key is optional — higher rate limit with key, 2000 req/day without
+    nvd_api_key: str | None = None
+    if source.api_key_vault_path:
+        try:
+            secret = read_secret(source.api_key_vault_path)
+            nvd_api_key = str(secret.get("api_key") or "").strip() or None
+        except Exception:
+            pass
+
+    params: dict = {
+        "pubStartDate": lookback.strftime("%Y-%m-%dT%H:%M:%S.000"),
+        "pubEndDate": now.strftime("%Y-%m-%dT%H:%M:%S.000"),
+        "resultsPerPage": _NVD_RESULTS_PER_PAGE,
+        "startIndex": 0,
+    }
+    if nvd_api_key:
+        params["apiKey"] = nvd_api_key
+
+    try:
+        response = requests.get(
+            _NVD_BASE_URL,
+            params=params,
+            headers={"User-Agent": "HUNTER-Collector/0.3"},
+            timeout=60,
+            verify=True,
+        )
+        response.raise_for_status()
+        data = response.json()
+    except Exception as exc:
+        return [], [f"NVD API request failed: {exc}"]
+
+    entries: list[dict] = []
+    errors: list[str] = []
+
+    for item in data.get("vulnerabilities", []):
+        cve = item.get("cve", {})
+        cve_id = cve.get("id", "").strip().upper()
+        if not cve_id:
+            continue
+
+        # English description
+        description = next(
+            (d["value"] for d in cve.get("descriptions", []) if d.get("lang") == "en"),
+            "",
+        )
+
+        # CVSS score — prefer v3.1, then v3.0, then v2
+        cvss_score = 0.0
+        cvss_vector = ""
+        cvss_severity_label = ""
+        metrics = cve.get("metrics", {})
+        for key in ("cvssMetricV31", "cvssMetricV30", "cvssMetricV2"):
+            metric_list = metrics.get(key, [])
+            if metric_list:
+                cvss_data = metric_list[0].get("cvssData", {})
+                cvss_score = float(cvss_data.get("baseScore") or 0.0)
+                cvss_vector = cvss_data.get("vectorString", "")
+                cvss_severity_label = cvss_data.get("baseSeverity", "")
+                break
+
+        # CWE identifiers
+        cwes: list[str] = []
+        for w in cve.get("weaknesses", []):
+            for d in w.get("description", []):
+                v = d.get("value", "")
+                if v.startswith("CWE-"):
+                    cwes.append(v)
+
+        # Top 5 references
+        refs = [r["url"] for r in cve.get("references", [])[:5] if r.get("url")]
+
+        # Affected products from CPE (vendor:product pairs)
+        affected: list[str] = []
+        for config in cve.get("configurations", [])[:3]:
+            for node in config.get("nodes", [])[:2]:
+                for cpe_match in node.get("cpeMatch", [])[:3]:
+                    cpe = cpe_match.get("criteria", "")
+                    parts = cpe.split(":")
+                    if len(parts) >= 5 and parts[3] not in ("*", "") and parts[4] not in ("*", ""):
+                        affected.append(f"{parts[3]}:{parts[4]}")
+        affected = list(dict.fromkeys(affected))[:10]
+
+        enrichment = {
+            "cvss_score": cvss_score,
+            "cvss_vector": cvss_vector,
+            "cvss_severity": cvss_severity_label,
+            "description": description[:500],
+            "cwes": cwes[:5],
+            "references": refs,
+            "affected_products": affected,
+            "published": cve.get("published", ""),
+            "last_modified": cve.get("lastModified", ""),
+            "source": "NVD",
+        }
+
+        ioc_dict = {
+            "type": IocType.CVE,
+            "value": cve_id,
+            "value_normalized": cve_id,
+            "severity": _cvss_to_severity(cvss_score),
+            "confidence": 99,
+            "description": f"NVD {cve_id}: {description[:200]}",
+            "enrichment": enrichment,
+        }
+
+        entries.append({
+            "source_name": source.name,
+            "source_type": source.type.value,
+            "title": cve_id,
+            "link": f"https://nvd.nist.gov/vuln/detail/{cve_id}",
+            "content": f"{cve_id}: {description}",
+            "raw_iocs": [ioc_dict],
+        })
+
+    logger.info("NVD: collected %d CVEs (window: %s → %s)", len(entries), lookback.isoformat(), now.isoformat())
+    return entries, errors
+
+
+# ---------------------------------------------------------------------------
+# Dispatcher
+# ---------------------------------------------------------------------------
+
+def collect_source_entries(source: Source) -> tuple[list[dict], list[str]]:
     if source.type == SourceType.RSS:
         return _collect_rss_entries(source)
     if source.type == SourceType.ABUSE_CH:
         return _collect_abuse_ch_csv_entries(source)
-    if source.type in {SourceType.MISP_FEED, SourceType.OTX, SourceType.CIRCL}:
-        return _collect_generic_intel_entries(source)
+    if source.type == SourceType.OTX:
+        return _collect_otx_entries(source)
+    if source.type == SourceType.CIRCL:
+        return _collect_circl_entries(source)
+    if source.type == SourceType.NVD:
+        return _collect_nvd_entries(source)
     raise ValueError(f"Unsupported source type '{source.type.value}' for threat-intelligence collection.")

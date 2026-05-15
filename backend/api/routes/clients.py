@@ -1,14 +1,12 @@
 import asyncio
-import re
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.auth.password import get_password_hash
 from backend.auth.rbac import get_current_user_with_rbac
-from backend.config import settings
 from backend.db.database import get_db_session
 from backend.integrations.vault_client import delete_secret, read_secret, write_secret
 from backend.models.client import Client
@@ -20,28 +18,6 @@ from backend.services.audit.service import audit_admin_action
 from backend.services.secrets import sanitize_error_message
 
 router = APIRouter(prefix="/admin/clients", tags=["clients"])
-
-
-def _thehive_org_name(client_name: str) -> str:
-    """Derive a safe TheHive org name from a client display name."""
-    slug = re.sub(r"[^a-zA-Z0-9_-]", "-", client_name).strip("-")
-    return slug[:64] or "unnamed"
-
-
-def _provision_thehive_org(client_name: str) -> None:
-    """Best-effort: create the matching TheHive org for a new client."""
-    import logging
-    logger = logging.getLogger(__name__)
-    try:
-        from backend.integrations.thehive_client import TheHiveClient
-        org_name = _thehive_org_name(client_name)
-        TheHiveClient().ensure_organisation(
-            org_name,
-            f"HUNTER MSSP client: {client_name}",
-        )
-        logger.info("TheHive org provisioned: %s", org_name)
-    except Exception as exc:
-        logger.warning("TheHive org provisioning failed for %r: %s", client_name, exc)
 
 
 async def _get_client_or_404(client_id: UUID, session: AsyncSession) -> Client:
@@ -95,7 +71,6 @@ async def list_clients(
 async def create_client(
     payload: ClientCreateRequest,
     request: Request,
-    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user_with_rbac("admin_soc")),
     session: AsyncSession = Depends(get_db_session),
 ) -> ClientResponse:
@@ -143,9 +118,6 @@ async def create_client(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="Failed to create client and persist the Vault secret.",
         ) from exc
-
-    if settings.thehive_enabled:
-        background_tasks.add_task(_provision_thehive_org, client.name)
 
     return ClientResponse.model_validate(client)
 

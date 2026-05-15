@@ -12,8 +12,6 @@ from typing import Any
 # Source reliability weights
 SOURCE_RELIABILITY: dict[str, int] = {
     "cisa_kev": 95,
-    "misp": 90,
-    "opencti": 90,
     "nvd": 85,
     "abuse_ch": 85,
     "urlhaus": 85,

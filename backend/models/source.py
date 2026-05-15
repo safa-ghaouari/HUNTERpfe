@@ -3,7 +3,6 @@
 A Source is a configured external data provider that the collection pipeline
 polls to ingest raw cyber-threat intelligence.  Examples:
   - RSS feed  → Feedparser pulls articles from CERT-FR, SANS-ISC…
-  - misp_feed → MISP imports AlienVault OTX / Abuse.ch / CIRCL feeds
   - otx       → direct AlienVault OTX API
   - secureworks → Taegis XDR API for a specific client environment
 

@@ -51,7 +51,6 @@ DEFAULT_ENRICHMENT_PROVIDERS: tuple[DefaultEnrichmentProvider, ...] = (
     DefaultEnrichmentProvider("URLhaus", "urlhaus", "Abuse.ch URLhaus URL malware intelligence.", False, "https://urlhaus-api.abuse.ch/v1"),
     DefaultEnrichmentProvider("AlienVault OTX", "otx", "AlienVault OTX observable pulses.", True, "https://otx.alienvault.com/api/v1"),
     DefaultEnrichmentProvider("PassiveTotal", "passivetotal", "PassiveTotal/RiskIQ context placeholder.", True, None),
-    DefaultEnrichmentProvider("Cortex", "cortex", "Cortex analyzer backend.", True, None),
 )
 
 
@@ -316,8 +315,6 @@ async def _run_provider(provider: EnrichmentProvider, observable_type: str, obse
             return await asyncio.to_thread(_enrich_urlhaus, provider, observable_type, observable_value)
         if provider_type == "otx":
             return await asyncio.to_thread(_enrich_otx, provider, observable_type, observable_value, api_key)
-        if provider_type == "cortex":
-            return _enrich_cortex(provider, api_key)
         if provider_type == "passivetotal":
             return _status("unsupported", "PassiveTotal enrichment adapter is not implemented yet.")
         return _status("unsupported", f"Unsupported enrichment provider type: {provider.provider_type}")
@@ -361,7 +358,6 @@ def _env_api_key(provider: EnrichmentProvider) -> str | None:
         "abuseipdb": settings.abuseipdb_api_key,
         "shodan": settings.shodan_api_key,
         "otx": settings.otx_api_key,
-        "cortex": settings.thehive_api_key,
     }.get(provider_type)
 
 
@@ -523,14 +519,6 @@ def _enrich_otx(provider: EnrichmentProvider, observable_type: str, value: str, 
         confidence=70 if pulses else 40,
         summary=f"OTX pulse count {len(pulses)}.",
     )
-
-
-def _enrich_cortex(provider: EnrichmentProvider, api_key: str | None) -> dict[str, Any]:
-    if not provider.base_url and not settings.cortex_url:
-        return _status("not_configured", "Cortex URL is not configured.")
-    if not api_key:
-        return _status("not_configured", "Cortex API key is not configured.")
-    return _status("unsupported", "Cortex analyzer selection is not configured for this provider.")
 
 
 def _success(

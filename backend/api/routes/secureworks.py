@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.auth.jwt import get_current_user
 from backend.auth.rbac import require_admin_soc
 from backend.config import settings
-from backend.db.database import get_session
+from backend.db.database import get_db_session
 from backend.integrations.vault_client import read_secret, write_secret
 from backend.models.client import Client
 from backend.models.secureworks import (
@@ -75,7 +75,7 @@ class SecureworksConfigOut(BaseModel):
 @router.get("/config/{client_id}", response_model=SecureworksConfigOut)
 async def get_secureworks_config(
     client_id: UUID,
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_db_session),
     current_user: User = Depends(require_admin_soc),
 ):
     stmt = select(SecureworksConfig).where(SecureworksConfig.client_id == client_id)
@@ -90,7 +90,7 @@ async def upsert_secureworks_config(
     client_id: UUID,
     body: SecureworksConfigIn,
     request: Request,
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_db_session),
     current_user: User = Depends(require_admin_soc),
 ):
     stmt = select(SecureworksConfig).where(SecureworksConfig.client_id == client_id)
@@ -151,7 +151,7 @@ async def upsert_secureworks_config(
 @router.post("/test/{client_id}")
 async def test_secureworks_connection(
     client_id: UUID,
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_db_session),
     current_user: User = Depends(require_admin_soc),
 ):
     stmt = select(SecureworksConfig).where(SecureworksConfig.client_id == client_id)
@@ -221,7 +221,7 @@ async def test_secureworks_connection(
 async def sync_secureworks(
     client_id: UUID,
     request: Request,
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_db_session),
     current_user: User = Depends(require_admin_soc),
 ):
     from backend.tasks.secureworks_tasks import sync_secureworks_all
@@ -244,7 +244,7 @@ async def sync_secureworks(
 @router.get("/health/{client_id}")
 async def get_secureworks_health(
     client_id: UUID,
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_db_session),
     current_user: User = Depends(require_admin_soc),
 ):
     stmt = select(SecureworksConfig).where(SecureworksConfig.client_id == client_id)
@@ -267,7 +267,7 @@ async def get_secureworks_health(
 async def list_secureworks_alerts(
     client_id: UUID,
     limit: int = 50,
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_db_session),
     current_user: User = Depends(require_admin_soc),
 ):
     stmt = (
@@ -284,7 +284,7 @@ async def list_secureworks_alerts(
 async def list_secureworks_investigations(
     client_id: UUID,
     limit: int = 20,
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_db_session),
     current_user: User = Depends(require_admin_soc),
 ):
     stmt = (

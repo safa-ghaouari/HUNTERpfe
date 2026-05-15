@@ -155,7 +155,6 @@ function ClientAlertsView() {
             <DetailRow label="Severity" value={<StatusPill tone={severityTone(detail.severity)}>{tc(detail.severity)}</StatusPill>} />
             <DetailRow label="Status" value={<StatusPill tone={statusTone(detail.status)}>{tc(detail.status)}</StatusPill>} />
             <DetailRow label="MITRE technique" value={detail.mitre_technique_id} mono />
-            <DetailRow label="TheHive case" value={detail.thehive_case_id} mono />
             <DetailRow label="Created" value={fdt(detail.created_at)} />
             <DetailRow label="Updated" value={fdt(detail.updated_at)} />
             {detail.description && (

@@ -9,7 +9,6 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from backend.integrations.elasticsearch_client import search_client_logs_by_ioc
 from backend.integrations.enrichment_client import enrich_ioc
-from backend.integrations.thehive_client import create_case_for_alert
 from backend.models.alert import Alert
 from backend.models.asset import Asset
 from backend.models.client import Client
@@ -271,25 +270,6 @@ async def correlate_iocs_for_client(
         created_alerts.append(alert)
 
     if created_alerts:
-        await session.flush()
-        for alert in created_alerts:
-            try:
-                case_result = await asyncio.to_thread(
-                    create_case_for_alert,
-                    title=alert.title,
-                    alert_description=alert.description,
-                    severity=alert.severity.value,
-                    client_name=client_name,
-                    matched_iocs=list(alert.iocs),
-                    tags=[f"client-{str(client_id)[:8]}"],
-                )
-            except Exception:
-                continue
-
-            alert.thehive_case_id = case_result["case_id"]
-            if alert.status == AlertStatus.OPEN:
-                alert.status = AlertStatus.INVESTIGATING
-
         await session.flush()
 
     return created_alerts

@@ -210,7 +210,7 @@ class TestRiskScoring:
         from backend.correlation.scoring import build_explanation, calculate_risk_score
 
         score, breakdown, severity = calculate_risk_score(
-            ioc_confidence=80, source_name="misp", is_cisa_kev=True
+            ioc_confidence=80, source_name="abuse_ch", is_cisa_kev=True
         )
         explanation = build_explanation(breakdown, score, severity)
         assert "Risk score:" in explanation

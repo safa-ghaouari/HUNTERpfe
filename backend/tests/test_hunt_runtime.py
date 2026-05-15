@@ -36,11 +36,11 @@ def test_ai_summary_requires_ai_profile():
 
 def test_multiple_heavy_profiles_warn_about_weak_vms():
     required, _optional, _reasons, warnings = _profile_sets_from_options(
-        {"enable_sigma": True, "use_opencti": True, "ai_summary": True},
+        {"enable_sigma": True, "ai_summary": True},
         JobType.FULL_HUNT,
     )
 
-    assert {"search", "cti", "ai"}.issubset(required)
+    assert {"search", "ai"}.issubset(required)
     assert "This hunt may overload a weak VM. Start only required profiles or run in stages." in warnings
 
 

@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.auth.jwt import get_current_user
 from backend.auth.rbac import require_admin_soc
 from backend.config import settings
-from backend.db.database import get_session
+from backend.db.database import get_db_session
 from backend.integrations.openvas_client import pull_scan_results_for_client
 from backend.models.client import Client
 from backend.models.openvas import OpenVASFinding
@@ -27,7 +27,7 @@ router = APIRouter(prefix="/admin/openvas", tags=["openvas"])
 async def import_openvas(
     client_id: UUID,
     request: Request,
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_db_session),
     current_user: User = Depends(require_admin_soc),
 ):
     await log_action(
@@ -83,7 +83,7 @@ async def list_openvas_findings(
     client_id: UUID,
     severity: str | None = None,
     limit: int = 50,
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_db_session),
     current_user: User = Depends(require_admin_soc),
 ):
     stmt = select(OpenVASFinding).where(OpenVASFinding.client_id == client_id)

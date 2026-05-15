@@ -213,7 +213,7 @@ export default function AlertTriagePanel({ alert, onUpdated, prefillSuggestion }
 
       {mode === "escalate" && (
         <>
-          <FormField label="External case ID" required hint="TheHive, JIRA, or other external reference">
+          <FormField label="External case ID" required hint="JIRA, ServiceNow, or other external reference">
             <FormInput value={caseId} onChange={setCaseId} placeholder="e.g. TH-1234 or JIRA-5678" />
           </FormField>
           <FormField label="Escalation note">

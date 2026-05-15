@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.auth.rbac import require_admin_soc
-from backend.db.database import get_session
+from backend.db.database import get_db_session
 from backend.models.user import User
 from backend.schemas.retention import RetentionPolicyRead, RetentionRunRequest, RetentionRunSummary
 from backend.services.audit.service import audit_admin_action
@@ -35,7 +35,7 @@ async def update_policy(
 @router.post("/dry-run", response_model=RetentionRunSummary, status_code=status.HTTP_200_OK)
 async def retention_dry_run(
     request: Request,
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_db_session),
     current_user: User = Depends(require_admin_soc),
 ) -> RetentionRunSummary:
     summary = await dry_run_retention(session)
@@ -59,7 +59,7 @@ async def retention_dry_run(
 async def run_retention(
     payload: RetentionRunRequest,
     request: Request,
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_db_session),
     current_user: User = Depends(require_admin_soc),
 ) -> RetentionRunSummary:
     try:

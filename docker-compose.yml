@@ -1,23 +1,17 @@
-# HUNTER Docker Compose profile guide
+# HUNTER Docker Compose
 #
-# Default lightweight dev stack:
-#   docker compose up
-#
-# Backend API only with core dependencies:
-#   docker compose up postgres redis minio vault backend
+# Default stack (core services):
+#   docker compose up -d
 #
 # Optional profiles:
-#   Worker tasks:        docker compose --profile worker up
-#   Search/log demo:     docker compose --profile search up
-#   CTI demo:            docker compose --profile cti up
-#   SOC demo:            docker compose --profile soc up
-#   AI/NLP demo:         docker compose --profile ai up
-#   Monitoring demo:     docker compose --profile monitoring up
-#   VPN demo:            docker compose --profile vpn up
-#   Reverse proxy demo:  docker compose --profile proxy up
+#   Worker tasks:        docker compose --profile worker up -d
+#   Search/log pipeline: docker compose --profile search up -d
+#   VPN:                 docker compose --profile vpn up -d
+#   AI/NLP (GPU):        docker compose --profile ai up -d
+#   Reverse proxy:       docker compose --profile proxy up -d
 #
-# The default profile intentionally starts only:
-# postgres, redis, minio, vault, backend, frontend.
+# The default profile starts only:
+# postgres, redis, minio, vault, backend, frontend, postgres-backup
 
 services:
   postgres:
@@ -33,11 +27,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test:
-        [
-          "CMD-SHELL",
-          "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}",
-        ]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -68,8 +58,6 @@ services:
     container_name: hunter-elasticsearch
     profiles:
       - search
-      - cti
-      - soc
     restart: unless-stopped
     environment:
       discovery.type: single-node
@@ -90,24 +78,6 @@ services:
       timeout: 10s
       retries: 10
       start_period: 60s
-    networks:
-      - hunter_net
-
-  kibana:
-    image: kibana:8.13.0
-    container_name: hunter-kibana
-    profiles:
-      - search
-    restart: unless-stopped
-    environment:
-      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
-      ELASTICSEARCH_USERNAME: ${ELASTICSEARCH_USERNAME:-elastic}
-      ELASTICSEARCH_PASSWORD: ${ELASTIC_PASSWORD}
-    depends_on:
-      elasticsearch:
-        condition: service_healthy
-    ports:
-      - "127.0.0.1:5601:5601"
     networks:
       - hunter_net
 
@@ -133,433 +103,16 @@ services:
       - ./logstash/pipelines:/usr/share/logstash/pipeline:ro
       - logstash_data:/usr/share/logstash/data
     ports:
-      - "10.9.21.53:5044:5044"       # Beats (Filebeat / Winlogbeat / Auditbeat)
-      - "10.9.21.53:5514:5514/udp"   # Syslog UDP
-      - "10.9.21.53:5514:5514/tcp"   # Syslog TCP
-      - "10.9.21.53:8088:8088"       # HTTP JSON push (protected by basic auth)
+      - "10.9.21.53:5044:5044"
+      - "10.9.21.53:5514:5514/udp"
+      - "10.9.21.53:5514:5514/tcp"
+      - "10.9.21.53:8088:8088"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:9600/_node/stats >/dev/null"]
       interval: 30s
       timeout: 10s
       retries: 5
       start_period: 90s
-    networks:
-      - hunter_net
-
-  rabbitmq:
-    image: rabbitmq:3.13-management
-    container_name: hunter-rabbitmq
-    profiles:
-      - cti
-    restart: unless-stopped
-    environment:
-      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER}
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASSWORD}
-    command: sh -c "rabbitmq-plugins enable --offline rabbitmq_prometheus && rabbitmq-server"
-    ports:
-      - "127.0.0.1:5672:5672"
-      - "127.0.0.1:15672:15672"
-    volumes:
-      - rabbitmq_data:/var/lib/rabbitmq
-    healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
-      interval: 20s
-      timeout: 10s
-      retries: 10
-      start_period: 30s
-    networks:
-      - hunter_net
-
-  misp_db:
-    image: mariadb:11
-    container_name: hunter-misp-db
-    profiles:
-      - cti
-    restart: unless-stopped
-    environment:
-      MYSQL_ROOT_PASSWORD: ${MISP_DB_ROOT_PASSWORD}
-      MYSQL_DATABASE: ${MISP_DB_NAME}
-      MYSQL_USER: ${MISP_DB_USER}
-      MYSQL_PASSWORD: ${MISP_DB_PASSWORD}
-    volumes:
-      - misp_db_data:/var/lib/mysql
-    healthcheck:
-      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 30s
-    networks:
-      - hunter_net
-
-  misp:
-    image: ghcr.io/misp/misp-docker/misp-core:latest
-    container_name: hunter-misp
-    profiles:
-      - cti
-    restart: unless-stopped
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      misp_db:
-        condition: service_healthy
-    environment:
-      ADMIN_EMAIL: ${MISP_ADMIN_EMAIL}
-      ADMIN_PASSWORD: ${MISP_ADMIN_PASSWORD}
-      GPG_PASSPHRASE: ${MISP_ADMIN_PASSPHRASE}
-      BASE_URL: ${MISP_BASE_URL}
-      MYSQL_HOST: misp_db
-      MYSQL_PORT: 3306
-      MYSQL_DATABASE: ${MISP_DB_NAME}
-      MYSQL_USER: ${MISP_DB_USER}
-      MYSQL_PASSWORD: ${MISP_DB_PASSWORD}
-      REDIS_HOST: redis
-      REDIS_PORT: 6379
-      MISP_ADMIN_EMAIL: ${MISP_ADMIN_EMAIL}
-      MISP_ADMIN_PASSPHRASE: ${MISP_ADMIN_PASSPHRASE}
-      DISABLE_SSL_REDIRECT: "true"
-    ports:
-      - "127.0.0.1:8081:80"
-      - "10.9.21.53:8443:443"
-    volumes:
-      - misp_config:/var/www/MISP/app/Config
-      - misp_files:/var/www/MISP/app/files
-      - misp_gpg:/var/www/MISP/.gnupg
-      - ./misp/nginx/includes/misp:/etc/nginx/includes/misp:ro
-    networks:
-      - hunter_net
-
-  opencti:
-    image: opencti/platform:latest
-    container_name: hunter-opencti
-    profiles:
-      - cti
-    restart: unless-stopped
-    depends_on:
-      elasticsearch:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      rabbitmq:
-        condition: service_healthy
-      minio:
-        condition: service_healthy
-    environment:
-      APP__PORT: 8080
-      APP__BASE_URL: ${OPENCTI_BASE_URL}
-      APP__ADMIN__EMAIL: ${OPENCTI_ADMIN_EMAIL}
-      APP__ADMIN__PASSWORD: ${OPENCTI_ADMIN_PASSWORD}
-      APP__ADMIN__TOKEN: ${OPENCTI_ADMIN_TOKEN}
-      APP__HEALTH_ACCESS_KEY: ${OPENCTI_HEALTH_ACCESS_KEY}
-      APP__ENCRYPTION_KEY: ${OPENCTI_ENCRYPTION_KEY}
-      REDIS__HOSTNAME: redis
-      REDIS__PORT: 6379
-      REDIS__USE_SSL: "false"
-      REDIS__PASSWORD: ${REDIS_PASSWORD}
-      ELASTICSEARCH__URL: http://elasticsearch:9200
-      MINIO__ENDPOINT: minio
-      MINIO__PORT: 9000
-      MINIO__USE_SSL: "false"
-      MINIO__ACCESS_KEY: ${MINIO_ROOT_USER}
-      MINIO__SECRET_KEY: ${MINIO_ROOT_PASSWORD}
-      RABBITMQ__HOSTNAME: rabbitmq
-      RABBITMQ__PORT: 5672
-      RABBITMQ__USERNAME: ${RABBITMQ_DEFAULT_USER}
-      RABBITMQ__PASSWORD: ${RABBITMQ_DEFAULT_PASSWORD}
-    ports:
-      - "127.0.0.1:8080:8080"
-    networks:
-      - hunter_net
-
-  connector-misp:
-    image: opencti/connector-misp:latest
-    container_name: hunter-connector-misp
-    profiles:
-      - cti
-    restart: unless-stopped
-    depends_on:
-      - opencti
-    environment:
-      OPENCTI_URL: http://opencti:8080
-      OPENCTI_TOKEN: ${OPENCTI_TOKEN}
-      CONNECTOR_ID: 2ff8e9cd-b0cd-4daf-b372-6d18adeaf9ae
-      CONNECTOR_TYPE: EXTERNAL_IMPORT
-      CONNECTOR_NAME: MISP
-      CONNECTOR_SCOPE: misp-galaxy,misp-attribute
-      CONNECTOR_LOG_LEVEL: error
-      CONNECTOR_EXPOSE_METRICS: "false"
-      MISP_URL: https://misp
-      MISP_REFERENCE_URL: ${MISP_BASE_URL}
-      MISP_KEY: ${MISP_KEY}
-      MISP_SSL: "false"
-      MISP_DATETIME_ATTRIBUTE: timestamp
-      MISP_CREATE_REPORTS: "true"
-      MISP_CREATE_INDICATORS: "true"
-      MISP_CREATE_OBSERVABLES: "true"
-      MISP_CREATE_OBJECT_OBSERVABLES: "true"
-      MISP_REPORT_CLASS: MISP Event
-      MISP_IMPORT_FROM_DATE: "2024-01-01"
-      MISP_IMPORT_TAGS: "tlp:white,tlp:green,tlp:amber"
-      MISP_IMPORT_TAGS_NOT: ""
-      MISP_IMPORT_CREATOR_ORGS: ""
-      MISP_IMPORT_OWNER_ORGS: ""
-      MISP_IMPORT_DISTRIBUTION_LEVELS: "0,1,2,3"
-      MISP_IMPORT_THREAT_LEVELS: "1,2,3,4"
-      MISP_IMPORT_ONLY_PUBLISHED: "false"
-      MISP_IMPORT_TO_IDS_NO_SCORE: 40
-      MISP_IMPORT_UNSUPPORTED_OBSERVABLES_AS_TEXT: "false"
-      MISP_IMPORT_UNSUPPORTED_OBSERVABLES_AS_TEXT_HASH: "false"
-      MISP_INTERVAL: 5
-    networks:
-      - hunter_net
-
-  cassandra:
-    image: cassandra:4.1
-    container_name: hunter-cassandra
-    profiles:
-      - soc
-    restart: unless-stopped
-    environment:
-      CASSANDRA_CLUSTER_NAME: hunter
-      MAX_HEAP_SIZE: 512M
-      HEAP_NEWSIZE: 100M
-    ports:
-      - "127.0.0.1:9042:9042"
-    volumes:
-      - cassandra_data:/var/lib/cassandra
-    healthcheck:
-      test: ["CMD-SHELL", "nodetool status | grep -q '^UN'"]
-      interval: 30s
-      timeout: 15s
-      retries: 10
-      start_period: 90s
-    networks:
-      - hunter_net
-
-  thehive:
-    image: strangebee/thehive:5.4.11-1
-    container_name: hunter-thehive
-    profiles:
-      - soc
-    restart: unless-stopped
-    depends_on:
-      elasticsearch:
-        condition: service_healthy
-      cassandra:
-        condition: service_healthy
-    command:
-      [
-        "--secret",
-        "${TH_SECRET}",
-        "--index-backend",
-        "elasticsearch",
-        "--es-hostnames",
-        "elasticsearch",
-        "--cql-hostnames",
-        "cassandra",
-        "--storage-directory",
-        "/data/files",
-      ]
-    ports:
-      - "127.0.0.1:9002:9000"
-    volumes:
-      - thehive_data:/data
-    networks:
-      - hunter_net
-
-  docker-socket-proxy:
-    image: tecnativa/docker-socket-proxy:latest
-    container_name: hunter-docker-socket-proxy
-    profiles:
-      - soc
-      - soar
-    restart: unless-stopped
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-    environment:
-      CONTAINERS: 1
-      IMAGES: 1
-      NETWORKS: 1
-      POST: 1
-      DELETE: 1
-      EXEC: 1
-      INFO: 1
-      VERSION: 1
-    networks:
-      - hunter_net
-
-  cortex:
-    image: thehiveproject/cortex:4.0.1-1
-    container_name: hunter-cortex
-    profiles:
-      - soc
-    restart: unless-stopped
-    depends_on:
-      elasticsearch:
-        condition: service_healthy
-      docker-socket-proxy:
-        condition: service_started
-    command:
-      [
-        "--es-uri",
-        "http://elasticsearch:9200",
-        "--secret",
-        "${TH_SECRET}",
-        "--job-directory",
-        "/tmp/cortex-jobs",
-        "--docker-job-directory",
-        "/tmp/cortex-jobs",
-      ]
-    environment:
-      DOCKER_HOST: tcp://docker-socket-proxy:2375
-    ports:
-      - "127.0.0.1:9001:9001"
-    volumes:
-      - cortex_jobs:/tmp/cortex-jobs
-      - ./cortex/application.conf:/opt/cortex/conf/application.conf:ro
-    networks:
-      - hunter_net
-
-  mitre-navigator:
-    image: ghcr.io/mitre-attack/attack-navigator:v5.2.0
-    container_name: hunter-mitre-navigator
-    profiles:
-      - soc
-    restart: unless-stopped
-    ports:
-      - "127.0.0.1:8082:4200"
-    networks:
-      - hunter_net
-
-  shuffle-opensearch:
-    image: opensearchproject/opensearch:3.2.0
-    container_name: hunter-shuffle-opensearch
-    profiles:
-      - soc
-      - soar
-    restart: unless-stopped
-    environment:
-      OPENSEARCH_JAVA_OPTS: -Xms1024m -Xmx1024m
-      bootstrap.memory_lock: "true"
-      DISABLE_PERFORMANCE_ANALYZER_AGENT_CLI: "true"
-      cluster.initial_master_nodes: shuffle-opensearch
-      cluster.name: shuffle-cluster
-      node.name: shuffle-opensearch
-      node.store.allow_mmap: "false"
-      discovery.seed_hosts: shuffle-opensearch
-      OPENSEARCH_INITIAL_ADMIN_PASSWORD: ${SHUFFLE_OPENSEARCH_PASSWORD}
-    ulimits:
-      memlock:
-        soft: -1
-        hard: -1
-      nofile:
-        soft: 65536
-        hard: 65536
-    volumes:
-      - shuffle_opensearch_data:/usr/share/opensearch/data
-    ports:
-      - "127.0.0.1:9202:9200"
-    networks:
-      - hunter_net
-
-  shuffle-backend:
-    image: ghcr.io/shuffle/shuffle-backend:latest
-    container_name: hunter-shuffle-backend
-    hostname: shuffle-backend
-    profiles:
-      - soc
-      - soar
-    restart: unless-stopped
-    depends_on:
-      - shuffle-opensearch
-      - docker-socket-proxy
-    environment:
-      SHUFFLE_APP_HOTLOAD_FOLDER: /shuffle-apps
-      SHUFFLE_FILE_LOCATION: /shuffle-files
-      BACKEND_HOSTNAME: shuffle-backend
-      OPENSEARCH_HOST: https://shuffle-opensearch:9200
-      SHUFFLE_OPENSEARCH_URL: https://shuffle-opensearch:9200
-      SHUFFLE_OPENSEARCH_USERNAME: admin
-      SHUFFLE_OPENSEARCH_PASSWORD: ${SHUFFLE_OPENSEARCH_PASSWORD}
-      SHUFFLE_OPENSEARCH_SKIPSSL_VERIFY: "true"
-      DOCKER_HOST: tcp://docker-socket-proxy:2375
-    volumes:
-      - ./shuffle/apps:/shuffle-apps
-      - ./shuffle/files:/shuffle-files
-    ports:
-      - "127.0.0.1:5001:5001"
-    networks:
-      - hunter_net
-
-  shuffle-orborus:
-    image: ghcr.io/shuffle/shuffle-orborus:latest
-    container_name: hunter-shuffle-orborus
-    profiles:
-      - soc
-      - soar
-    restart: unless-stopped
-    depends_on:
-      - shuffle-backend
-      - docker-socket-proxy
-    environment:
-      SHUFFLE_APP_SDK_TIMEOUT: 300
-      ENVIRONMENT_NAME: HUNTER
-      ORG_ID: HUNTER
-      BASE_URL: http://shuffle-backend:5001
-      DOCKER_API_VERSION: "1.40"
-      SHUFFLE_WORKER_IMAGE: ghcr.io/shuffle/shuffle-worker:latest
-      SHUFFLE_STATS_DISABLED: "true"
-      SHUFFLE_LOGS_DISABLED: "true"
-      SHUFFLE_SWARM_CONFIG: run
-      CLEANUP: "false"
-      DOCKER_HOST: tcp://docker-socket-proxy:2375
-    networks:
-      - hunter_net
-
-  shuffle-frontend:
-    image: ghcr.io/shuffle/shuffle-frontend:latest
-    container_name: hunter-shuffle-frontend
-    profiles:
-      - soc
-      - soar
-    restart: unless-stopped
-    depends_on:
-      - shuffle-backend
-    environment:
-      BACKEND_HOSTNAME: shuffle-backend
-    ports:
-      - "127.0.0.1:3003:80"
-    networks:
-      - hunter_net
-
-  wireguard:
-    image: lscr.io/linuxserver/wireguard:latest
-    container_name: hunter-wireguard
-    profiles:
-      - vpn
-    restart: unless-stopped
-    cap_add:
-      - NET_ADMIN
-      - SYS_MODULE
-    environment:
-      PUID: 1000
-      PGID: 1000
-      TZ: ${TZ:-Europe/Paris}
-      SERVERURL: ${WIREGUARD_SERVER_URL:-localhost}
-      SERVERPORT: ${WIREGUARD_SERVER_PORT:-51820}
-      PEERS: ${WIREGUARD_PEERS:-client1}
-      PEERDNS: auto
-      INTERNAL_SUBNET: ${WIREGUARD_INTERNAL_SUBNET:-10.13.13.0}
-      ALLOWEDIPS: ${WIREGUARD_ALLOWED_IPS:-0.0.0.0/0}
-    volumes:
-      - wireguard_config:/config
-      - /lib/modules:/lib/modules:ro
-    ports:
-      - "10.9.21.53:51820:51820/udp"
-    sysctls:
-      net.ipv4.conf.all.src_valid_mark: 1
     networks:
       - hunter_net
 
@@ -577,11 +130,7 @@ services:
     volumes:
       - minio_data:/data
     healthcheck:
-      test:
-        [
-          "CMD-SHELL",
-          "curl -fsS http://localhost:9000/minio/health/live >/dev/null",
-        ]
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9000/minio/health/live >/dev/null"]
       interval: 20s
       timeout: 10s
       retries: 5
@@ -612,150 +161,6 @@ services:
       timeout: 5s
       retries: 15
       start_period: 60s
-    networks:
-      - hunter_net
-
-  ollama:
-    image: ollama/ollama:latest
-    container_name: hunter-ollama
-    profiles:
-      - ai
-    restart: unless-stopped
-    entrypoint: ["/bin/sh", "-c", "ollama serve & sleep 10 && ollama pull llama3.2 && wait"]
-    volumes:
-      - ollama_data:/root/.ollama
-    healthcheck:
-      test: ["CMD", "ollama", "list"]
-      interval: 30s
-      timeout: 10s
-      retries: 5
-      start_period: 30s
-    networks:
-      - hunter_net
-
-  postgres-exporter:
-    image: prometheuscommunity/postgres-exporter:latest
-    container_name: hunter-postgres-exporter
-    profiles:
-      - monitoring
-    restart: unless-stopped
-    environment:
-      DATA_SOURCE_NAME: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable
-    depends_on:
-      postgres:
-        condition: service_healthy
-    networks:
-      - hunter_net
-
-  redis-exporter:
-    image: oliver006/redis_exporter:latest
-    container_name: hunter-redis-exporter
-    profiles:
-      - monitoring
-    restart: unless-stopped
-    environment:
-      REDIS_ADDR: redis://redis:6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD}
-    depends_on:
-      redis:
-        condition: service_healthy
-    networks:
-      - hunter_net
-
-  elasticsearch-exporter:
-    image: prometheuscommunity/elasticsearch-exporter:latest
-    container_name: hunter-elasticsearch-exporter
-    profiles:
-      - monitoring-search
-    restart: unless-stopped
-    command:
-      - --es.uri=http://elasticsearch:9200
-      - --es.username=${ELASTICSEARCH_USERNAME:-elastic}
-      - --es.password=${ELASTIC_PASSWORD}
-    networks:
-      - hunter_net
-
-  cadvisor:
-    image: gcr.io/cadvisor/cadvisor:latest
-    container_name: hunter-cadvisor
-    profiles:
-      - monitoring
-    restart: unless-stopped
-    privileged: true
-    devices:
-      - /dev/kmsg:/dev/kmsg
-    volumes:
-      - /:/rootfs:ro
-      - /var/run:/var/run:ro
-      - /sys:/sys:ro
-      - /var/lib/docker:/var/lib/docker:ro
-      - /dev/disk:/dev/disk:ro
-    networks:
-      - hunter_net
-
-  node-exporter:
-    image: prom/node-exporter:latest
-    container_name: hunter-node-exporter
-    profiles:
-      - monitoring
-    restart: unless-stopped
-    command:
-      - --path.rootfs=/host
-    pid: host
-    volumes:
-      - /:/host:ro
-    networks:
-      - hunter_net
-
-  prometheus:
-    image: prom/prometheus:latest
-    container_name: hunter-prometheus
-    profiles:
-      - monitoring
-    restart: unless-stopped
-    depends_on:
-      backend:
-        condition: service_started
-      postgres-exporter:
-        condition: service_started
-      redis-exporter:
-        condition: service_started
-      cadvisor:
-        condition: service_started
-      node-exporter:
-        condition: service_started
-    command:
-      - --config.file=/etc/prometheus/prometheus.yml
-    ports:
-      - "127.0.0.1:9090:9090"
-    volumes:
-      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-      - prometheus_data:/prometheus
-    networks:
-      - hunter_net
-
-  grafana:
-    image: grafana/grafana:latest
-    container_name: hunter-grafana
-    profiles:
-      - monitoring
-    restart: unless-stopped
-    depends_on:
-      prometheus:
-        condition: service_started
-    environment:
-      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER}
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
-      GF_SECURITY_ALLOW_EMBEDDING: "true"
-      GF_AUTH_ANONYMOUS_ENABLED: "false"
-      GF_SERVER_ROOT_URL: "%(protocol)s://%(domain)s/grafana/"
-      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
-    ports:
-      - "127.0.0.1:3001:3000"
-    volumes:
-      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
-      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
-      - grafana_data:/var/lib/grafana
     networks:
       - hunter_net
 
@@ -793,7 +198,36 @@ services:
     restart: unless-stopped
     env_file:
       - .env
-    command: celery -A backend.tasks.celery_app.celery_app worker --loglevel=INFO --pool=solo
+    command: celery -A backend.tasks.celery_app.celery_app worker --loglevel=INFO --pool=solo -Q celery
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      vault:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    networks:
+      - hunter_net
+
+  celery-worker-enrichment:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: hunter-celery-enrichment
+    profiles:
+      - worker
+    restart: unless-stopped
+    env_file:
+      - .env
+    command: celery -A backend.tasks.celery_app.celery_app worker --loglevel=INFO --pool=solo -Q enrichment -n enrichment@%h
+    healthcheck:
+      disable: true
     depends_on:
       postgres:
         condition: service_healthy
@@ -868,6 +302,53 @@ services:
     networks:
       - hunter_net
 
+  wireguard:
+    image: lscr.io/linuxserver/wireguard:latest
+    container_name: hunter-wireguard
+    profiles:
+      - vpn
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN
+      - SYS_MODULE
+    environment:
+      PUID: 1000
+      PGID: 1000
+      TZ: ${TZ:-Europe/Paris}
+      SERVERURL: ${WIREGUARD_SERVER_URL:-localhost}
+      SERVERPORT: ${WIREGUARD_SERVER_PORT:-51820}
+      PEERS: ${WIREGUARD_PEERS:-client1}
+      PEERDNS: auto
+      INTERNAL_SUBNET: ${WIREGUARD_INTERNAL_SUBNET:-10.13.13.0}
+      ALLOWEDIPS: ${WIREGUARD_ALLOWED_IPS:-0.0.0.0/0}
+    volumes:
+      - wireguard_config:/config
+      - /lib/modules:/lib/modules:ro
+    ports:
+      - "10.9.21.53:51820:51820/udp"
+    sysctls:
+      net.ipv4.conf.all.src_valid_mark: 1
+    networks:
+      - hunter_net
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: hunter-ollama
+    profiles:
+      - ai
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "-c", "ollama serve & sleep 10 && ollama pull llama3.2 && wait"]
+    volumes:
+      - ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    networks:
+      - hunter_net
+
   postgres-backup:
     image: prodrigestivill/postgres-backup-local:16
     container_name: hunter-postgres-backup
@@ -899,20 +380,9 @@ volumes:
   postgres_data:
   redis_data:
   elasticsearch_data:
-  rabbitmq_data:
-  misp_db_data:
-  misp_config:
-  misp_files:
-  misp_gpg:
-  cassandra_data:
-  thehive_data:
-  cortex_jobs:
+  logstash_data:
   minio_data:
-  prometheus_data:
-  grafana_data:
   vault_data:
   ollama_data:
-  logstash_data:
-  shuffle_opensearch_data:
   wireguard_config:
   postgres_backups:

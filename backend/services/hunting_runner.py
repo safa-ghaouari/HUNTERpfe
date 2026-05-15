@@ -1,22 +1,30 @@
 import asyncio
+import uuid as _uuid_mod
 from datetime import date, datetime, timezone
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm.attributes import flag_modified
 
 from backend.db.database import AsyncSessionLocal
-from backend.models.enums import JobStatus, JobType, ReportStatus, ReportType, Severity, ThreatType
+from backend.models.enums import JobStatus, JobType, ReportStatus, ReportType, Severity, ThreatType, TlpLevel
 from backend.models.hunting_job import HuntingJob
 from backend.models.ioc import IoC
 from backend.models.report import Report
 from backend.models.source import Source
 from backend.models.threat import Threat
+from backend.models.hunt_hypothesis import HuntHypothesis
 from backend.services.correlation import correlate_iocs_for_client
-from backend.services.intelligence_sync import sync_collection_iocs
 from backend.services.ioc_extraction import extract_iocs
 from backend.services.source_collection import collect_source_entries
 from backend.tasks.nlp_pipeline import run_nlp_for_job
+from backend.models.enums import IocType as _IocType
+
+_VT_ELIGIBLE_TYPES = frozenset({
+    _IocType.IP, _IocType.DOMAIN, _IocType.URL,
+    _IocType.MD5, _IocType.SHA1, _IocType.SHA256,
+})
 
 _SOURCE_AUTO_DISABLE_FAILURE_THRESHOLD = 5
 _SOURCE_ERROR_MESSAGE_LIMIT = 1000
@@ -60,6 +68,133 @@ def _record_source_failure(source: Source, *, error: Exception, failed_at: datet
         f"source '{source.name}' failed "
         f"({source.consecutive_failures} consecutive failure(s)): {error_message}"
     )
+
+
+def _iocs_from_entry(entry: dict, job_id: UUID) -> list[IoC]:
+    """Build IoC ORM objects from a collection entry.
+
+    Entries produced by structured sources (OTX, CIRCL) carry a `raw_iocs` list
+    of pre-typed dicts so we skip regex.  RSS and Abuse.ch entries carry free-text
+    `content` and go through the regex extractor.
+    """
+    description_prefix = f"{entry['source_name']} :: {entry.get('title', '')}"
+    ioc_objects: list[IoC] = []
+
+    if entry.get("raw_iocs"):
+        for ioc_data in entry["raw_iocs"]:
+            ioc_objects.append(IoC(
+                type=ioc_data["type"],
+                value=ioc_data["value"],
+                value_normalized=ioc_data["value_normalized"],
+                severity=ioc_data.get("severity") or Severity.MEDIUM,
+                confidence=ioc_data.get("confidence") or 70,
+                tlp=TlpLevel.AMBER,
+                source_type=entry["source_type"],
+                description=ioc_data.get("description") or description_prefix,
+                enrichment=ioc_data.get("enrichment") or None,
+                hunting_job_id=job_id,
+            ))
+    else:
+        for extracted in extract_iocs(
+            text=entry["content"],
+            source_type=entry["source_type"],
+            description_prefix=description_prefix,
+        ):
+            ioc_objects.append(IoC(
+                type=extracted["type"],
+                value=extracted["value"],
+                value_normalized=extracted["value_normalized"],
+                severity=extracted["severity"],
+                confidence=extracted["confidence"],
+                tlp=extracted["tlp"],
+                source_type=extracted["source_type"],
+                description=extracted["description"],
+                hunting_job_id=job_id,
+            ))
+
+    return ioc_objects
+
+
+async def _upsert_iocs(session, new_iocs: list[IoC]) -> tuple[list[IoC], int]:
+    """Insert new IoCs; for duplicates already in DB update last_seen_at instead.
+
+    Returns (inserted_iocs, updated_count).  The unique index
+    uq_iocs_type_value_normalized makes the final INSERT atomic so concurrent
+    collection jobs cannot produce duplicates even when the pre-check races.
+    """
+    if not new_iocs:
+        return [], 0
+
+    now = datetime.now(timezone.utc)
+
+    # Dedup within the incoming batch before touching the DB.
+    candidates: dict[tuple[str, str], IoC] = {}
+    for ioc in new_iocs:
+        key = (ioc.type.value, ioc.value_normalized.lower())
+        candidates.setdefault(key, ioc)
+
+    norm_values = list({norm for _, norm in candidates})
+    existing_rows = (
+        await session.execute(
+            select(IoC.id, IoC.type, IoC.value_normalized).where(
+                IoC.value_normalized.in_(norm_values)
+            )
+        )
+    ).all()
+
+    existing_key_to_id: dict[tuple[str, str], object] = {
+        (row.type.value, row.value_normalized.lower()): row.id
+        for row in existing_rows
+    }
+
+    to_insert: list[IoC] = []
+    ids_to_touch: list[object] = []
+
+    for key, ioc in candidates.items():
+        if (existing_id := existing_key_to_id.get(key)) is not None:
+            ids_to_touch.append(existing_id)
+        else:
+            to_insert.append(ioc)
+
+    if ids_to_touch:
+        await session.execute(
+            update(IoC).where(IoC.id.in_(ids_to_touch)).values(last_seen_at=now)
+        )
+
+    if to_insert:
+        rows = []
+        for ioc in to_insert:
+            # pg_insert bypasses the ORM, so column defaults (default=uuid4,
+            # default=True, etc.) never fire — apply them explicitly here.
+            if ioc.id is None:
+                ioc.id = _uuid_mod.uuid4()
+            rows.append({
+                "id": ioc.id,
+                "type": ioc.type,
+                "value": ioc.value,
+                "value_normalized": ioc.value_normalized,
+                "severity": ioc.severity if ioc.severity is not None else Severity.MEDIUM,
+                "confidence": ioc.confidence if ioc.confidence is not None else 50,
+                "tlp": ioc.tlp if ioc.tlp is not None else TlpLevel.AMBER,
+                "source_type": ioc.source_type,
+                "description": ioc.description,
+                "is_active": True if ioc.is_active is None else ioc.is_active,
+                "first_seen_at": now,
+                "last_seen_at": now,
+                "enrichment": ioc.enrichment or None,
+                "hunting_job_id": ioc.hunting_job_id,
+            })
+        await session.execute(
+            pg_insert(IoC)
+            .values(rows)
+            .on_conflict_do_update(
+                index_elements=[IoC.type, func.lower(IoC.value_normalized)],
+                set_={"last_seen_at": now},
+            )
+        )
+        await session.flush()
+
+    return to_insert, len(ids_to_touch)
 
 
 async def _resolve_entries(job: HuntingJob, session) -> tuple[list[dict[str, str]], list[str]]:
@@ -132,43 +267,20 @@ def _deduplicate_iocs(extracted_iocs: list[IoC]) -> list[IoC]:
 
 async def _run_collection_job(job: HuntingJob, session, entries: list[dict[str, str]], notes: list[str]) -> None:
     source_names = sorted({entry["source_name"] for entry in entries})
-    extracted_iocs: list[IoC] = []
+    raw_iocs: list[IoC] = []
     for entry in entries:
-        description_prefix = f"{entry['source_name']} :: {entry['title']}"
-        for extracted in extract_iocs(
-            text=entry["content"],
-            source_type=entry["source_type"],
-            description_prefix=description_prefix,
-        ):
-            extracted_iocs.append(
-                IoC(
-                    type=extracted["type"],
-                    value=extracted["value"],
-                    value_normalized=extracted["value_normalized"],
-                    severity=extracted["severity"],
-                    confidence=extracted["confidence"],
-                    tlp=extracted["tlp"],
-                    source_type=extracted["source_type"],
-                    description=extracted["description"],
-                    hunting_job_id=job.id,
-                )
-            )
+        raw_iocs.extend(_iocs_from_entry(entry, job.id))
 
-    deduplicated_iocs = _deduplicate_iocs(extracted_iocs)
-    sync_summary = {}
-    if deduplicated_iocs:
-        session.add_all(deduplicated_iocs)
-        await session.flush()
+    deduplicated_iocs = _deduplicate_iocs(raw_iocs)
+    inserted, updated = await _upsert_iocs(session, deduplicated_iocs)
+    sync_summary: dict = {"iocs_updated_existing": updated}
 
-        collection_title = f"HUNTER Collection {str(job.id)[:8]}"
-        sync_summary = await asyncio.to_thread(
-            sync_collection_iocs,
-            title=collection_title,
-            description=f"Collected from {len(source_names)} source(s) and {len(entries)} item(s).",
-            entries=entries,
-            iocs=deduplicated_iocs,
-        )
-        await session.flush()
+    # Queue async VT enrichment for each newly inserted eligible IoC
+    if inserted:
+        from backend.tasks.vt_enrichment_tasks import enrich_ioc_vt_task
+        for ioc in inserted:
+            if ioc.type in _VT_ELIGIBLE_TYPES:
+                enrich_ioc_vt_task.delay(str(ioc.id))
 
     preview_items = [
         {
@@ -179,12 +291,27 @@ async def _run_collection_job(job: HuntingJob, session, entries: list[dict[str, 
         for entry in entries[:10]
     ]
 
+    # Run NLP pipeline on collected entries (classification, NER, clustering)
+    nlp_result: dict = {}
+    try:
+        nlp_result = await run_nlp_for_job(
+            session,
+            job=job,
+            entries=entries,
+            iocs=inserted or deduplicated_iocs,
+            theme=str(job.params.get("theme") or "threat intelligence"),
+        )
+    except Exception as nlp_exc:
+        nlp_result = {"error": str(nlp_exc)}
+
     job.result_summary = {
         "sources_processed": len(source_names),
         "items_processed": len(entries),
-        "iocs_extracted": len(deduplicated_iocs),
+        "iocs_extracted": len(inserted),
+        "iocs_seen_before": updated,
         "preview_items": preview_items,
         "notes": notes,
+        "nlp": nlp_result,
         **sync_summary,
     }
     flag_modified(job, "result_summary")
@@ -192,45 +319,30 @@ async def _run_collection_job(job: HuntingJob, session, entries: list[dict[str, 
 
 async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, str]], notes: list[str]) -> None:
     theme = str(job.params.get("theme") or "threat activity").strip() or "threat activity"
-    extracted_iocs: list[IoC] = []
     source_names: set[str] = set()
+    raw_iocs: list[IoC] = []
 
     for entry in entries:
         source_names.add(entry["source_name"])
-        description_prefix = f"{entry['source_name']} :: {entry['title']}"
-        for extracted in extract_iocs(
-            text=entry["content"],
-            source_type=entry["source_type"],
-            description_prefix=description_prefix,
-        ):
-            extracted_iocs.append(
-                IoC(
-                    type=extracted["type"],
-                    value=extracted["value"],
-                    value_normalized=extracted["value_normalized"],
-                    severity=extracted["severity"],
-                    confidence=extracted["confidence"],
-                    tlp=extracted["tlp"],
-                    source_type=extracted["source_type"],
-                    description=extracted["description"],
-                    hunting_job_id=job.id,
-                )
-            )
+        raw_iocs.extend(_iocs_from_entry(entry, job.id))
 
-    deduplicated_iocs = _deduplicate_iocs(extracted_iocs)
+    deduplicated_iocs = _deduplicate_iocs(raw_iocs)
     if not deduplicated_iocs:
         raise ValueError("The hunt ran successfully but no IoCs were extracted from the collected content.")
 
-    session.add_all(deduplicated_iocs)
-    await session.flush()
+    inserted, updated = await _upsert_iocs(session, deduplicated_iocs)
+    # The threat needs all deduplicated IoCs (including previously seen ones fetched from DB)
+    all_ioc_ids = [ioc.id for ioc in inserted]
+    if updated:
+        existing_stmt = select(IoC).where(
+            IoC.value_normalized.in_([ioc.value_normalized for ioc in deduplicated_iocs]),
+            IoC.type.in_([ioc.type for ioc in deduplicated_iocs]),
+        ).limit(updated + len(inserted))
+        all_iocs_for_threat = list((await session.execute(existing_stmt)).scalars().all())
+    else:
+        all_iocs_for_threat = inserted
 
-    sync_summary = await asyncio.to_thread(
-        sync_collection_iocs,
-        title=f"{theme.title()} Collection {str(job.id)[:8]}",
-        description=f"Full hunt collection sync for theme '{theme}'.",
-        entries=entries,
-        iocs=deduplicated_iocs,
-    )
+    sync_summary: dict = {"iocs_seen_before": updated}
 
     _suffix = f" [{str(job.id)[:8]}]"
     _max_theme = 255 - len(_suffix)
@@ -241,7 +353,7 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
         mitre_techniques=["T1566.001"],
         severity=Severity.MEDIUM,
         hunting_job_id=job.id,
-        iocs=deduplicated_iocs,
+        iocs=all_iocs_for_threat,
     )
     session.add(threat)
     await session.flush()
@@ -291,17 +403,27 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
         session.add(report)
         await session.flush()
 
+        hypothesis_summary = {}
+        if job.params.get("hypothesis_name"):
+            hypothesis_summary = {
+                "hypothesis_name": job.params["hypothesis_name"],
+                "hypothesis_mitre": job.params.get("hypothesis_mitre"),
+                "hypothesis_tactic": job.params.get("hypothesis_tactic"),
+            }
+
         # Commit current job state so report_gen can read it back
         job.result_summary = {
             "theme": theme,
             "sources_processed": len(source_names),
             "items_processed": len(entries),
-            "iocs_extracted": len(deduplicated_iocs),
+            "iocs_extracted": len(inserted),
+            "iocs_seen_before": updated,
             "alerts_created": alerts_created,
             "matched_assets": impacted_assets,
             "notes": notes,
             "nlp": nlp_result,
             **sync_summary,
+            **hypothesis_summary,
         }
         flag_modified(job, "result_summary")
         await session.commit()
@@ -324,44 +446,25 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
 
 async def _run_nlp_job(job: HuntingJob, session, entries: list[dict[str, str]], notes: list[str]) -> None:
     theme = str(job.params.get("theme") or "threat activity").strip() or "threat activity"
-    extracted_iocs: list[IoC] = []
+    raw_iocs: list[IoC] = []
     for entry in entries:
-        description_prefix = f"{entry['source_name']} :: {entry['title']}"
-        for extracted in extract_iocs(
-            text=entry["content"],
-            source_type=entry["source_type"],
-            description_prefix=description_prefix,
-        ):
-            extracted_iocs.append(
-                IoC(
-                    type=extracted["type"],
-                    value=extracted["value"],
-                    value_normalized=extracted["value_normalized"],
-                    severity=extracted["severity"],
-                    confidence=extracted["confidence"],
-                    tlp=extracted["tlp"],
-                    source_type=extracted["source_type"],
-                    description=extracted["description"],
-                    hunting_job_id=job.id,
-                )
-            )
+        raw_iocs.extend(_iocs_from_entry(entry, job.id))
 
-    deduplicated_iocs = _deduplicate_iocs(extracted_iocs)
-    if deduplicated_iocs:
-        session.add_all(deduplicated_iocs)
-        await session.flush()
+    deduplicated_iocs = _deduplicate_iocs(raw_iocs)
+    inserted, updated = await _upsert_iocs(session, deduplicated_iocs)
 
     nlp_result = await run_nlp_for_job(
         session,
         job=job,
         entries=entries,
-        iocs=deduplicated_iocs,
+        iocs=inserted or deduplicated_iocs,
         theme=theme,
     )
     job.result_summary = {
         "theme": theme,
         "items_processed": len(entries),
-        "iocs_extracted": len(deduplicated_iocs),
+        "iocs_extracted": len(inserted),
+        "iocs_seen_before": updated,
         "notes": notes,
         "nlp": nlp_result,
     }
@@ -443,6 +546,39 @@ async def _run_report_gen_job(job: HuntingJob, session, entries: list[dict[str, 
     flag_modified(job, "result_summary")
 
 
+async def _apply_hypothesis(job: HuntingJob, session) -> None:
+    """If this job was created from a hypothesis, inject its data into params.
+
+    This enriches the pipeline with the hypothesis name as theme, its keywords
+    as additional seed context, and stores the MITRE technique for later mapping.
+    Called once at the start of run_hunting_job before any phase runs.
+    """
+    hypothesis_id = job.params.get("hypothesis_id")
+    if not hypothesis_id:
+        return
+
+    hyp = (await session.execute(
+        select(HuntHypothesis).where(HuntHypothesis.id == _uuid_mod.UUID(str(hypothesis_id)))
+    )).scalar_one_or_none()
+    if not hyp:
+        return
+
+    # Override theme with the hypothesis attack name so NLP + report title are accurate
+    job.params["theme"] = hyp.attack_name
+
+    # Inject keywords as seed text if no manual seed text was provided
+    if not job.params.get("seed_text") and hyp.search_keywords:
+        job.params["seed_text"] = " ".join(hyp.search_keywords)
+
+    # Store for result_summary and downstream MITRE mapping
+    job.params["hypothesis_name"] = hyp.attack_name
+    job.params["hypothesis_mitre"] = hyp.mitre_technique_id
+    job.params["hypothesis_tactic"] = hyp.mitre_tactic
+    job.params["hypothesis_observable_types"] = hyp.observable_types
+    job.params["hypothesis_severity_hint"] = hyp.severity_hint
+    flag_modified(job, "params")
+
+
 async def run_hunting_job(job_id: UUID) -> None:
     async with AsyncSessionLocal() as session:
         statement = select(HuntingJob).where(HuntingJob.id == job_id)
@@ -454,6 +590,8 @@ async def run_hunting_job(job_id: UUID) -> None:
             job.status = JobStatus.RUNNING
             job.started_at = datetime.now(timezone.utc)
             job.error_message = None
+            # Apply hypothesis data before any phase runs
+            await _apply_hypothesis(job, session)
             await session.commit()
 
             entries, notes = await _resolve_entries(job, session)

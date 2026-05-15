@@ -121,21 +121,8 @@ MISP events            ──┘                |
 |---|---|---|
 | **elasticsearch** | Stores client logs. Sigma rules run queries against it. | NEEDED if you want Sigma rule detection |
 | **logstash** | Receives logs from clients via Beats (port 5044), Syslog (5514), HTTP push (8088). Parses + sends to Elasticsearch | NEEDED for log ingestion |
-| **kibana** | Visual log explorer UI | YES — optional, only for analysts. Elasticsearch + Logstash still work without it. Saves ~512MB RAM |
 
 ---
-
-### PROFILE: cti (threat intelligence platform — HEAVY)
-
-| Service | Purpose | Can Remove? |
-|---|---|---|
-| **misp_db** (MariaDB) | MISP's database | YES — if you remove MISP |
-| **misp** | Community threat sharing platform. Structured threat events and IoCs | YES — Hunter already collects IoCs from OTX, Abuse.ch, CIRCL directly. MISP adds quality but is heavy (~300MB) |
-| **rabbitmq** | Message queue — only used by OpenCTI | YES — if you remove OpenCTI |
-| **opencti** | STIX2 threat intelligence graph. Aggregates MISP events, visualizes threat actor TTPs | YES — very heavy (needs ES + Redis + RabbitMQ + MinIO). Hunter has its own IoC/threat database already |
-| **connector-misp** | Syncs MISP events into OpenCTI | YES — if you remove either MISP or OpenCTI |
-
-> Removing the entire `cti` profile saves ~2-3GB RAM.
 
 ---
 
@@ -143,17 +130,10 @@ MISP events            ──┘                |
 
 | Service | Purpose | Can Remove? |
 |---|---|---|
-| **cassandra** | TheHive's database | YES — if you remove TheHive |
-| **thehive** | Case/incident management. When Hunter creates an alert, TheHive opens a case | YES — Community Edition only supports 1 org (1 client), which is useless for MSSP. **Remove until you buy Pro license** |
-| **cortex** | IoC analyzer. Runs VirusTotal, Shodan, AbuseIPDB analyzers as Docker jobs | **YES — REMOVE IT.** See Section 4 |
+
 | **docker-socket-proxy** | Gives Cortex and Shuffle safe Docker access to spawn analyzer containers | YES — if you remove both Cortex and Shuffle |
 | **mitre-navigator** | Visual MITRE ATT&CK matrix UI | YES — Hunter's backend already maps techniques. MITRE navigator is also free online |
-| **shuffle-opensearch** | OpenSearch database used by Shuffle SOAR | YES — if you remove Shuffle |
-| **shuffle-backend** | Shuffle SOAR engine: runs playbooks | YES — see Shuffle note below |
-| **shuffle-orborus** | Shuffle worker orchestrator | YES — if removing Shuffle |
-| **shuffle-frontend** | Shuffle UI for building playbooks | YES — if removing Shuffle |
 
-> **Shuffle note**: Shuffle provides visual automation playbooks (alert → enrich → notify). All of this can also be done in Celery tasks directly. Shuffle is 4 containers (~1.5GB). Remove if you want a lighter stack.
 
 ---
 
@@ -169,8 +149,7 @@ MISP events            ──┘                |
 
 | Service | Purpose | Can Remove? |
 |---|---|---|
-| **prometheus** | Scrapes metrics from all services | YES — optional observability |
-| **grafana** | Dashboards for platform metrics | YES — optional |
+
 | **postgres-exporter** | Exposes PostgreSQL metrics to Prometheus | YES |
 | **redis-exporter** | Exposes Redis metrics | YES |
 | **elasticsearch-exporter** | Exposes ES metrics | YES |

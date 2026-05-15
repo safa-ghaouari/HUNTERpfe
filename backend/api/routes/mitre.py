@@ -268,3 +268,33 @@ async def auto_map_correlation_mitre(
         mappings_existing=existing,
         mappings=[_correlation_mapping_to_read(mapping) for mapping in mappings],
     )
+
+
+@router.post(
+    "/admin/mitre/sync",
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def trigger_mitre_sync(
+    _: User = Depends(get_current_user_with_rbac("admin_soc")),
+) -> dict:
+    """Queue an immediate MITRE ATT&CK sync from the official STIX feed."""
+    from backend.tasks.mitre_sync_tasks import sync_mitre_attack_task
+    task = sync_mitre_attack_task.delay()
+    return {"status": "queued", "task_id": task.id}
+
+
+@router.get(
+    "/admin/mitre/stats",
+    status_code=status.HTTP_200_OK,
+)
+async def mitre_stats(
+    _: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+) -> dict:
+    """Return technique count and last-updated timestamp."""
+    from sqlalchemy import func
+    result = await session.execute(
+        select(func.count(MitreTechnique.id), func.max(MitreTechnique.updated_at))
+    )
+    count, last_updated = result.one()
+    return {"technique_count": count or 0, "last_updated": last_updated}
