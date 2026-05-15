@@ -6,6 +6,7 @@ import {
   FormSelect, LoadingState, Modal, Panel, PortalPageHeader, StatusPill, useToast,
 } from "../../../components/PortalShell";
 import { clients } from "../../../services/clientsApi";
+import { connectors } from "../../../services/connectorsApi";
 import { environments } from "../../../services/environmentsApi";
 
 function tc(v) {
@@ -18,6 +19,7 @@ const TABS = ["overview", "environments", "connectors", "alerts", "reports", "as
 const ENV_TYPE_OPTS = [
   { value: "cloud",      label: "Cloud" },
   { value: "on_premise", label: "On-Premise" },
+  { value: "hybrid",     label: "Hybrid" },
 ];
 
 const ACCESS_METHOD_CLOUD = [
@@ -29,8 +31,16 @@ const ACCESS_METHOD_ONPREM = [
   { value: "manual",    label: "Manual / Already Connected" },
 ];
 
+const ACCESS_METHOD_ALL = [
+  { value: "public_api", label: "Public API (Internet)" },
+  { value: "wireguard",  label: "WireGuard VPN" },
+  { value: "manual",     label: "Manual / Already Connected" },
+];
+
 function accessMethodOpts(envType) {
-  return envType === "cloud" ? ACCESS_METHOD_CLOUD : ACCESS_METHOD_ONPREM;
+  if (envType === "cloud")      return ACCESS_METHOD_CLOUD;
+  if (envType === "hybrid")     return ACCESS_METHOD_ALL;
+  return ACCESS_METHOD_ONPREM;
 }
 
 // ── Add Environment Modal ─────────────────────────────────────────────────────
@@ -251,6 +261,280 @@ function PlaceholderTab({ label }) {
   );
 }
 
+// ── Run history modal ─────────────────────────────────────────────────────────
+
+function RunHistoryModal({ connector, onClose }) {
+  const [runs, setRuns]       = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError]     = useState("");
+
+  useEffect(() => {
+    connectors.listRuns(connector.id, { limit: 20 })
+      .then((r) => { setRuns(r.data); setError(""); })
+      .catch((e) => setError(e.response?.data?.detail || "Failed to load runs."))
+      .finally(() => setLoading(false));
+  }, [connector.id]);
+
+  return (
+    <Modal title={`Run history — ${connector.name}`} onClose={onClose} size="lg">
+      {loading ? <LoadingState /> :
+       error   ? <ErrorState label="Could not load run history." detail={error} /> :
+       runs.length === 0 ? (
+         <EmptyState label="No runs yet." detail="This connector has not been executed yet." />
+       ) : (
+         <DataTable
+           rowKey="id"
+           rows={runs}
+           columns={[
+             { key: "started_at",         label: "Started",    render: fdt },
+             { key: "finished_at",        label: "Finished",   render: fdt },
+             { key: "status",             label: "Status",     render: (v) => {
+               const tone = v === "success" ? "success" : v === "running" ? "warning" : "critical";
+               return <StatusPill tone={tone}>{tc(v)}</StatusPill>;
+             }},
+             { key: "records_collected",  label: "Collected",  render: (v) => v ?? "—" },
+             { key: "records_normalized", label: "Normalized", render: (v) => v ?? "—" },
+             { key: "records_failed",     label: "Failed",     render: (v) => v ?? "—" },
+             { key: "error_message",      label: "Error",      render: (v) => v
+               ? <span style={{ color: "var(--critical, #ef4444)", fontSize: ".85rem" }}>{v.length > 60 ? v.slice(0, 60) + "…" : v}</span>
+               : "—"
+             },
+           ]}
+         />
+       )}
+      <div className="modal-footer">
+        <button className="portal-button portal-button--secondary" onClick={onClose}>Close</button>
+      </div>
+    </Modal>
+  );
+}
+
+// ── Enable schedule modal ─────────────────────────────────────────────────────
+
+function EnableScheduleModal({ connector, onClose, onEnabled }) {
+  const toast   = useToast();
+  const [minutes, setMinutes] = useState(String(connector.schedule_interval_minutes || 60));
+  const [saving, setSaving]   = useState(false);
+  const [error, setError]     = useState("");
+
+  async function handleSubmit(e) {
+    e.preventDefault();
+    const val = parseInt(minutes, 10);
+    if (!val || val < 5) { setError("Minimum interval is 5 minutes."); return; }
+    setSaving(true);
+    setError("");
+    try {
+      const r = await connectors.enableSchedule(connector.id, { schedule_interval_minutes: val });
+      toast("Schedule enabled.", "success");
+      onEnabled(r.data);
+    } catch (err) {
+      setError(err.response?.data?.detail || "Failed to enable schedule.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal title="Enable schedule" onClose={onClose} size="sm">
+      <form onSubmit={handleSubmit}>
+        {error && <div className="login-error" style={{ marginBottom: "1rem" }}>{error}</div>}
+        <FormField label="Sync interval (minutes)" required hint="Minimum 5 minutes. E.g. 60 = every hour.">
+          <FormInput type="number" value={minutes} onChange={setMinutes} placeholder="60" />
+        </FormField>
+        <div className="modal-footer">
+          <button className="portal-button portal-button--secondary" type="button" onClick={onClose}>Cancel</button>
+          <button className="portal-button portal-button--primary" type="submit" disabled={saving}>
+            {saving ? "Enabling…" : "Enable schedule"}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+// ── Connectors tab ────────────────────────────────────────────────────────────
+
+function ConnectorsTab({ clientId }) {
+  const toast = useToast();
+  const [rows, setRows]               = useState([]);
+  const [templateMap, setTemplateMap] = useState({});
+  const [loading, setLoading]         = useState(true);
+  const [error, setError]             = useState("");
+  const [runningId, setRunningId]     = useState(null);
+  const [togglingId, setTogglingId]   = useState(null);
+  const [historyConn, setHistoryConn] = useState(null);
+  const [scheduleConn, setScheduleConn] = useState(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const [envsRes, tmplRes] = await Promise.all([
+        environments.listForClient(clientId),
+        connectors.listTemplates(),
+      ]);
+      const tmplMap = {};
+      for (const t of tmplRes.data) tmplMap[t.id] = t.name;
+      setTemplateMap(tmplMap);
+
+      const envList = envsRes.data;
+      const perEnv  = await Promise.all(
+        envList.map((env) =>
+          environments.listConnectors(env.id).then((r) =>
+            r.data.map((c) => ({ ...c, environment_name: env.name }))
+          )
+        )
+      );
+      setRows(perEnv.flat().sort((a, b) => a.name.localeCompare(b.name)));
+    } catch (e) {
+      setError(e.response?.data?.detail || "Failed to load connectors.");
+    } finally {
+      setLoading(false);
+    }
+  }, [clientId]);
+
+  useEffect(() => { load(); }, [load]);
+
+  async function handleRun(row) {
+    setRunningId(row.id);
+    try {
+      const r  = await connectors.run(row.id);
+      const d  = r.data;
+      const ok = d.status === "success";
+      toast(
+        ok
+          ? `Sync complete — ${d.records_collected} collected, ${d.records_normalized} normalized.`
+          : `Sync failed — ${d.error_message || "unknown error"}`,
+        ok ? "success" : "error"
+      );
+      const updated = await connectors.get(row.id);
+      setRows((prev) =>
+        prev.map((c) => c.id === row.id ? { ...updated.data, environment_name: c.environment_name } : c)
+      );
+    } catch (e) {
+      toast(e.response?.data?.detail || "Run failed.", "error");
+    } finally {
+      setRunningId(null);
+    }
+  }
+
+  async function handleDisableSchedule(row) {
+    setTogglingId(row.id);
+    try {
+      const r = await connectors.disableSchedule(row.id);
+      toast("Schedule disabled.", "success");
+      setRows((prev) =>
+        prev.map((c) => c.id === row.id ? { ...c, ...r.data, environment_name: c.environment_name } : c)
+      );
+    } catch (e) {
+      toast(e.response?.data?.detail || "Failed to disable schedule.", "error");
+    } finally {
+      setTogglingId(null);
+    }
+  }
+
+  function handleScheduleEnabled(scheduleData) {
+    setRows((prev) =>
+      prev.map((c) =>
+        c.id === scheduleConn.id ? { ...c, ...scheduleData, environment_name: c.environment_name } : c
+      )
+    );
+    setScheduleConn(null);
+  }
+
+  const columns = [
+    { key: "name",                  label: "Connector" },
+    { key: "connector_template_id", label: "Type",        render: (v) => templateMap[v] || "—" },
+    { key: "environment_name",      label: "Environment" },
+    { key: "status",                label: "Status",      render: (v) => {
+      const tone = v === "active" ? "success" : v === "error" ? "critical" : v === "running" ? "warning" : "neutral";
+      return <StatusPill tone={tone}>{tc(v || "pending")}</StatusPill>;
+    }},
+    { key: "last_run_at",           label: "Last run",    render: fdt },
+    { key: "next_run_at",           label: "Next run",    render: (v) =>
+      v ? fdt(v) : <StatusPill tone="neutral">Not scheduled</StatusPill>
+    },
+    { key: "schedule_enabled",      label: "Schedule",    render: (v, row) =>
+      <StatusPill tone={v ? "success" : "neutral"}>
+        {v ? `Every ${row.schedule_interval_minutes}m` : "Off"}
+      </StatusPill>
+    },
+    { key: "id",                    label: "Actions",     render: (_, row) => (
+      <div style={{ display: "flex", gap: ".35rem", flexWrap: "wrap" }}>
+        <button
+          className="portal-button portal-button--primary"
+          style={{ padding: ".2rem .55rem", fontSize: ".82rem" }}
+          disabled={runningId === row.id}
+          onClick={(e) => { e.stopPropagation(); handleRun(row); }}
+        >
+          {runningId === row.id ? "Running…" : "Run now"}
+        </button>
+        <button
+          className="portal-button portal-button--secondary"
+          style={{ padding: ".2rem .55rem", fontSize: ".82rem" }}
+          onClick={(e) => { e.stopPropagation(); setHistoryConn(row); }}
+        >
+          Runs
+        </button>
+        {row.schedule_enabled ? (
+          <button
+            className="portal-button portal-button--secondary"
+            style={{ padding: ".2rem .55rem", fontSize: ".82rem" }}
+            disabled={togglingId === row.id}
+            onClick={(e) => { e.stopPropagation(); handleDisableSchedule(row); }}
+          >
+            {togglingId === row.id ? "…" : "Disable"}
+          </button>
+        ) : (
+          <button
+            className="portal-button portal-button--secondary"
+            style={{ padding: ".2rem .55rem", fontSize: ".82rem" }}
+            disabled={togglingId === row.id}
+            onClick={(e) => { e.stopPropagation(); setScheduleConn(row); }}
+          >
+            Schedule
+          </button>
+        )}
+      </div>
+    )},
+  ];
+
+  return (
+    <>
+      <Panel
+        title={`${rows.length} connector${rows.length !== 1 ? "s" : ""}`}
+        actions={
+          <button className="portal-button portal-button--secondary" onClick={load} disabled={loading}>
+            Refresh
+          </button>
+        }
+      >
+        {loading ? <LoadingState /> :
+         error   ? <ErrorState label="Could not load connectors." detail={error} onRetry={load} /> :
+         rows.length === 0 ? (
+           <EmptyState
+             label="No connectors configured."
+             detail="Connectors are added when onboarding a client or via the environment detail page."
+           />
+         ) : (
+           <DataTable rowKey="id" rows={rows} columns={columns} />
+         )}
+      </Panel>
+
+      {historyConn && (
+        <RunHistoryModal connector={historyConn} onClose={() => setHistoryConn(null)} />
+      )}
+      {scheduleConn && (
+        <EnableScheduleModal
+          connector={scheduleConn}
+          onClose={() => setScheduleConn(null)}
+          onEnabled={handleScheduleEnabled}
+        />
+      )}
+    </>
+  );
+}
+
 // ── Main page ─────────────────────────────────────────────────────────────────
 
 export default function ClientDetailPage() {
@@ -355,7 +639,7 @@ export default function ClientDetailPage() {
             setShowAddModal={setShowAddEnv}
           />
         )}
-        {activeTab === "connectors" && <PlaceholderTab label="Connectors" />}
+        {activeTab === "connectors" && <ConnectorsTab clientId={clientId} />}
         {activeTab === "alerts"     && <PlaceholderTab label="Alerts" />}
         {activeTab === "reports"    && <PlaceholderTab label="Reports" />}
         {activeTab === "assets"     && <PlaceholderTab label="Assets" />}

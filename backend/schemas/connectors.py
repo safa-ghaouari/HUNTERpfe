@@ -25,7 +25,7 @@ __all__ = [
 ]
 
 
-VALID_ENVIRONMENT_TYPES = {"cloud", "on_premise"}
+VALID_ENVIRONMENT_TYPES = {"cloud", "on_premise", "hybrid"}
 VALID_ACCESS_METHODS = {"public_api", "wireguard", "manual"}
 VALID_ACCESS_STATUSES = {"unknown", "configured", "connected", "failed"}
 HUNTER_TARGET_FIELDS = {

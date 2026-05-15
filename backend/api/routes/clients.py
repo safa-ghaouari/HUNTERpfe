@@ -1,4 +1,5 @@
 import asyncio
+from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -10,9 +11,17 @@ from backend.auth.rbac import get_current_user_with_rbac
 from backend.db.database import get_db_session
 from backend.integrations.vault_client import delete_secret, read_secret, write_secret
 from backend.models.client import Client
+from backend.models.connectors import ClientConnector, ClientEnvironment, ConnectorAuthProfile, ConnectorTemplate
 from backend.models.enums import ConnectionType
 from backend.models.user import User, UserRole
-from backend.schemas.client import ClientCreateRequest, ClientResponse, ClientUpdateRequest
+from backend.schemas.client import (
+    ClientCreateRequest,
+    ClientOnboardRequest,
+    ClientOnboardResponse,
+    ClientResponse,
+    ClientUpdateRequest,
+    ConnectorOnboardConfig,
+)
 from backend.schemas.user import ClientUserCreateRequest, ClientUserResponse
 from backend.services.audit.service import audit_admin_action
 from backend.services.secrets import sanitize_error_message
@@ -347,3 +356,182 @@ async def test_client_connection(
         "connection_type": conn_type,
         "message": "On-premise connection type — no automated probe available.",
     }
+
+
+# ── Onboarding wizard ──────────────────────────────────────────────────────────
+
+_CONNECTOR_TYPE_TO_TEMPLATE: dict[str, str] = {
+    "wazuh":              "Wazuh",
+    "fortinet_fortigate": "Fortinet FortiGate",
+    "openvas_greenbone":  "OpenVAS / Greenbone",
+    "secureworks_taegis": "Secureworks Taegis XDR",
+    "generic_rest_api":   "Generic REST API",
+}
+
+_CONNECTOR_TYPE_TO_AUTH: dict[str, str] = {
+    "wazuh":              "BASIC_AUTH",
+    "fortinet_fortigate": "API_KEY_HEADER",
+    "openvas_greenbone":  "BASIC_AUTH",
+    "secureworks_taegis": "OAUTH2_CLIENT_CREDENTIALS",
+    "generic_rest_api":   "CUSTOM",
+}
+
+_VPN_CONNECTION_MODE = "API_VIA_VPN"
+_DIRECT_CONNECTION_MODE = "DIRECT_API"
+
+
+def _connector_vault_secret(connector_type: str, cfg: ConnectorOnboardConfig) -> dict:
+    if connector_type in {"wazuh", "openvas_greenbone"}:
+        return {"username": cfg.username or "", "password": cfg.password or ""}
+    if connector_type == "fortinet_fortigate":
+        return {"api_key": cfg.api_key or ""}
+    if connector_type == "secureworks_taegis":
+        return {
+            "client_id": cfg.client_id or "",
+            "client_secret": cfg.client_secret or "",
+        }
+    # generic_rest_api — store whatever credentials were supplied
+    secret: dict = {}
+    if cfg.username:
+        secret["username"] = cfg.username
+    if cfg.password:
+        secret["password"] = cfg.password
+    if cfg.api_key:
+        secret["api_key"] = cfg.api_key
+    if cfg.client_id:
+        secret["client_id"] = cfg.client_id
+    if cfg.client_secret:
+        secret["client_secret"] = cfg.client_secret
+    return secret
+
+
+@router.post(
+    "/onboard",
+    response_model=ClientOnboardResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Onboard a new client with environment and connectors in one step",
+)
+async def onboard_client(
+    payload: ClientOnboardRequest,
+    request: Request,
+    current_user: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+) -> ClientOnboardResponse:
+    client_id = uuid4()
+    vault_path = f"secret/clients/{client_id}"
+
+    client = Client(
+        id=client_id,
+        name=payload.name,
+        description=payload.description,
+        api_key_vault_path=vault_path,
+    )
+    session.add(client)
+
+    env_name = payload.environment_name or f"{payload.name} Environment"
+    environment = ClientEnvironment(
+        client_id=client_id,
+        name=env_name,
+        environment_type=payload.infrastructure_type,
+        access_method=payload.access_method,
+        access_status="unknown",
+    )
+    session.add(environment)
+
+    try:
+        await session.flush()
+        write_secret(vault_path, {"api_key": payload.api_key})
+    except Exception as exc:
+        await session.rollback()
+        try:
+            delete_secret(vault_path)
+        except Exception:
+            pass
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Failed to create client or write credentials to Vault.",
+        ) from exc
+
+    connector_ids: list[UUID] = []
+    connection_mode = _VPN_CONNECTION_MODE if payload.access_method == "wireguard" else _DIRECT_CONNECTION_MODE
+
+    for cfg in payload.connectors:
+        template_name = _CONNECTOR_TYPE_TO_TEMPLATE[cfg.connector_type]
+        template = (
+            await session.execute(
+                select(ConnectorTemplate).where(ConnectorTemplate.name == template_name)
+            )
+        ).scalar_one_or_none()
+
+        if template is None:
+            await session.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Connector template '{template_name}' not found. Ensure built-in templates are seeded.",
+            )
+
+        connector = ClientConnector(
+            environment_id=environment.id,
+            connector_template_id=template.id,
+            name=cfg.name,
+            base_url=cfg.base_url,
+            connection_mode=connection_mode,
+            status="pending",
+            schedule_enabled=True,
+            schedule_interval_minutes=cfg.schedule_interval_minutes,
+            next_run_at=datetime.now(timezone.utc) + timedelta(minutes=cfg.schedule_interval_minutes),
+        )
+        session.add(connector)
+        await session.flush()
+
+        connector_vault_path = f"secret/connectors/{connector.id}"
+        connector.vault_path = connector_vault_path
+
+        auth_type = _CONNECTOR_TYPE_TO_AUTH.get(cfg.connector_type, "BASIC_AUTH")
+        if cfg.connector_type == "generic_rest_api" and cfg.auth_type:
+            auth_type = cfg.auth_type
+
+        auth_profile = ConnectorAuthProfile(
+            connector_id=connector.id,
+            auth_type=auth_type,
+            vault_path=connector_vault_path,
+            token_url=cfg.token_url if cfg.connector_type == "secureworks_taegis" else None,
+        )
+        session.add(auth_profile)
+
+        try:
+            write_secret(connector_vault_path, _connector_vault_secret(cfg.connector_type, cfg))
+        except Exception as exc:
+            await session.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=f"Failed to write connector credentials to Vault for '{cfg.name}'.",
+            ) from exc
+
+        connector_ids.append(connector.id)
+
+    await audit_admin_action(
+        session,
+        action="client_onboarded",
+        actor=current_user,
+        client_id=client.id,
+        resource_type="client",
+        resource_id=client.id,
+        request=request,
+        details={
+            "name": client.name,
+            "access_method": payload.access_method,
+            "infrastructure_type": payload.infrastructure_type,
+            "connector_count": len(connector_ids),
+            "vault_path": vault_path,
+        },
+    )
+
+    await session.commit()
+    await session.refresh(client)
+
+    return ClientOnboardResponse(
+        client=ClientResponse.model_validate(client),
+        environment_id=environment.id,
+        connector_ids=connector_ids,
+    )

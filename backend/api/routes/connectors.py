@@ -1445,6 +1445,11 @@ async def run_connector(
         },
     )
     await session.commit()
+
+    if result.get("status") == "success":
+        from backend.tasks.correlation_tasks import run_correlation_for_client
+        run_correlation_for_client.delay(str(connector.environment.client_id))
+
     return ConnectorRunResponse.model_validate(result)
 
 

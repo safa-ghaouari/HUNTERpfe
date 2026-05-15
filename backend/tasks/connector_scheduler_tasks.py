@@ -84,6 +84,12 @@ async def _dispatch_due_connector_runs(*, limit: int = 50, celery_task_id: str |
                 await session.commit()
                 if success:
                     summary["runs_completed"] += 1
+                    # Trigger correlation immediately after a successful sync so
+                    # newly ingested events are matched against IoCs, CVEs, MITRE
+                    # techniques, and hunt hypotheses without waiting for the next
+                    # scheduled hunt.
+                    from backend.tasks.correlation_tasks import run_correlation_for_client
+                    run_correlation_for_client.delay(str(client_id))
                 else:
                     summary["runs_failed"] += 1
             except Exception as exc:

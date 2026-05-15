@@ -52,7 +52,13 @@ export default function ClientsPage() {
           subtitle="Registered tenants and their environments."
           actions={
             <>
-<button
+              <button
+                className="portal-button portal-button--primary"
+                onClick={() => navigate("/admin/clients/new")}
+              >
+                + Add Client
+              </button>
+              <button
                 className="portal-button portal-button--secondary"
                 onClick={load}
                 disabled={loading}

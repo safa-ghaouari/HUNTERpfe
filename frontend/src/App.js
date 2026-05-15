@@ -19,7 +19,6 @@ import ClientEditPage     from "./pages/admin/clients/ClientEditPage";
 // Phase F3 — environments & connectors
 import ClientEnvironmentsPage from "./pages/admin/environments/ClientEnvironmentsPage";
 import EnvironmentDetailPage  from "./pages/admin/environments/EnvironmentDetailPage";
-import ConnectorTemplatesPage from "./pages/admin/connectors/ConnectorTemplatesPage";
 import ConnectorDetailPage    from "./pages/admin/connectors/ConnectorDetailPage";
 import ConnectorWizardPage    from "./pages/admin/connectors/ConnectorWizardPage";
 
@@ -183,10 +182,7 @@ export default function App() {
             element={<AdminRoute><EnrichmentResultsPage /></AdminRoute>}
           />
 
-          {/* F3 — Connector routes (literal "templates" beats :connectorId in RRv6) */}
-          <Route path="/admin/connectors/templates"
-            element={<AdminRoute><ConnectorTemplatesPage /></AdminRoute>}
-          />
+          {/* F3 — Connector routes */}
           <Route path="/admin/connectors/:connectorId"
             element={<AdminRoute><ConnectorDetailPage /></AdminRoute>}
           />
