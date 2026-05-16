@@ -8,6 +8,8 @@ import {
 import { hunts } from "../../services/huntsApi";
 import { clients as clientsApi } from "../../services/clientsApi";
 import { hypotheses as hypothesesApi } from "../../services/hypothesisApi";
+import { integrations } from "../../services/integrationsApi";
+import { SEVERITY_PALETTE } from "../../utils/badgeUtils";
 
 // Inline SVG for icons not in PortalShell's set
 function SvgIcon({ path, size = 16, color = "currentColor", paths }) {
@@ -40,9 +42,10 @@ const LAUNCH_ICONS = {
 
 const STEPS = [
   { n: 1, key: "client",     label: "Target Client",     iconKey: "client"     },
-  { n: 2, key: "hypothesis", label: "Threat Hypothesis", iconKey: "hypothesis" },
-  { n: 3, key: "parameters", label: "Hunt Parameters",   iconKey: "parameters" },
-  { n: 4, key: "launch",     label: "Review & Launch",   iconKey: "launch"     },
+  { n: 2, key: "connector",  label: "Data Source",       iconKey: "collection" },
+  { n: 3, key: "hypothesis", label: "Threat Hypothesis", iconKey: "hypothesis" },
+  { n: 4, key: "parameters", label: "Hunt Parameters",   iconKey: "parameters" },
+  { n: 5, key: "launch",     label: "Review & Launch",   iconKey: "launch"     },
 ];
 
 const PIPELINE_PHASES = [
@@ -74,11 +77,7 @@ const PIPELINE_PHASES = [
 ];
 
 const JOB_TYPE_OPTS = [
-  { value: "full_hunt",   label: "Full hunt — all 5 phases (recommended)" },
-  { value: "collection",  label: "Collection only — fetch CTI feeds" },
-  { value: "nlp",         label: "NLP only — extract IoCs from existing data" },
-  { value: "correlation", label: "Correlation only — match IoCs against logs" },
-  { value: "report_gen",  label: "Report generation only" },
+  { value: "full_hunt", label: "Full hunt — all 5 phases (recommended)" },
 ];
 
 const CATEGORY_LABELS = {
@@ -95,12 +94,7 @@ const CATEGORY_LABELS = {
   impact:            { label: "Impact",              icon: "💥", color: "#991b1b" },
 };
 
-const SEVERITY_COLOR = {
-  critical: { bg: "#fee2e2", text: "#7f1d1d", dot: "#ef4444", badge: "#fca5a5" },
-  high:     { bg: "#fef3c7", text: "#92400e", dot: "#f59e0b", badge: "#fcd34d" },
-  medium:   { bg: "#dbeafe", text: "#1e3a5f", dot: "#3b82f6", badge: "#93c5fd" },
-  low:      { bg: "#d1fae5", text: "#065f46", dot: "#10b981", badge: "#6ee7b7" },
-};
+const SEVERITY_COLOR = SEVERITY_PALETTE;
 
 function LIcon({ iconKey, size = 16, color = "currentColor" }) {
   const def = LAUNCH_ICONS[iconKey];
@@ -125,7 +119,7 @@ function ProgressBar({ current }) {
         const accentColor = done ? "#10b981" : active ? "var(--accent)" : "var(--border)";
         return (
           <React.Fragment key={s.n}>
-            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: ".4rem", minWidth: 80 }}>
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: ".4rem", minWidth: 70 }}>
               <div style={{
                 width: 36, height: 36, borderRadius: "50%",
                 display: "flex", alignItems: "center", justifyContent: "center",
@@ -149,7 +143,7 @@ function ProgressBar({ current }) {
                   Step {s.n}
                 </div>
                 <div style={{
-                  fontSize: ".75rem", fontWeight: active ? 700 : 500,
+                  fontSize: ".72rem", fontWeight: active ? 700 : 500,
                   color: active ? "var(--text-1)" : done ? "var(--text-2)" : "var(--text-3)",
                   whiteSpace: "nowrap",
                 }}>
@@ -175,7 +169,7 @@ function ProgressBar({ current }) {
 
 function HypothesisCard({ hyp, selected, onSelect }) {
   const cat = CATEGORY_LABELS[hyp.attack_category] || { label: hyp.attack_category, icon: "🔧", color: "#64748b" };
-  const sev = SEVERITY_COLOR[hyp.severity_hint] || SEVERITY_COLOR.medium;
+  const sev = SEVERITY_COLOR[hyp.severity_hint] || SEVERITY_COLOR.info;
   const [hovered, setHovered] = useState(false);
   const active = selected || hovered;
 
@@ -225,6 +219,7 @@ function HypothesisCard({ hyp, selected, onSelect }) {
         <span style={{
           fontSize: ".64rem", padding: ".1rem .38rem", borderRadius: 4,
           background: sev.bg, color: sev.text, fontWeight: 700,
+          border: `1px solid ${sev.border}`,
         }}>{hyp.severity_hint.toUpperCase()}</span>
       </div>
 
@@ -255,36 +250,42 @@ function HypothesisCard({ hyp, selected, onSelect }) {
 
 // ── Operation summary sidebar ──────────────────────────────────────────────
 
-function OperationSummary({ step, selectedClient, selectedHypothesis, jobType, periodDays }) {
+function OperationSummary({ step, selectedClient, selectedPlatform, selectedHypothesis, selectedHypCount, jobType, periodDays }) {
   const hyp = selectedHypothesis;
-  const cat = hyp ? (CATEGORY_LABELS[hyp.attack_category] || { icon: "🔧", color: "#64748b" }) : null;
-  const sev = hyp ? (SEVERITY_COLOR[hyp.severity_hint] || SEVERITY_COLOR.medium) : null;
+  const sev = hyp ? (SEVERITY_COLOR[hyp.severity_hint] || SEVERITY_COLOR.info) : null;
+  const multi = selectedHypCount > 1;
 
   const rows = [
     {
       label: "Target client",
       iconKey: "client",
-      value: step >= 2
-        ? (selectedClient ? selectedClient.name : "Platform-wide")
-        : null,
+      value: step >= 2 ? (selectedClient ? selectedClient.name : "Platform-wide") : null,
       done: step >= 2,
+    },
+    {
+      label: "Data source",
+      iconKey: "collection",
+      value: step >= 3 ? (selectedPlatform || "All CTI sources") : null,
+      done: step >= 3,
     },
     {
       label: "Attack pattern",
       iconKey: "hypothesis",
-      value: hyp ? hyp.attack_name : null,
-      sub: hyp ? `${hyp.mitre_technique_id} · ${hyp.mitre_tactic}` : null,
-      badge: hyp ? hyp.severity_hint.toUpperCase() : null,
-      badgeStyle: sev ? { background: sev.bg, color: sev.text } : {},
-      done: step >= 3,
+      value: multi ? `${selectedHypCount} patterns` : (hyp ? hyp.attack_name : null),
+      sub: multi ? null : (hyp ? `${hyp.mitre_technique_id} · ${hyp.mitre_tactic}` : null),
+      badge: multi ? `×${selectedHypCount}` : (hyp ? hyp.severity_hint.toUpperCase() : null),
+      badgeStyle: multi
+        ? { background: "rgba(77,148,255,0.08)", color: "#4d94ff", border: "1px solid rgba(77,148,255,0.42)" }
+        : (sev ? { background: sev.bg, color: sev.text, border: `1px solid ${sev.border}` } : {}),
+      done: step >= 4,
     },
     {
       label: "Hunt parameters",
       iconKey: "parameters",
-      value: step >= 4
+      value: step >= 5
         ? `${JOB_TYPE_OPTS.find(o => o.value === jobType)?.label?.split(" —")[0] || jobType} · ${periodDays}d`
         : null,
-      done: step >= 4,
+      done: step >= 5,
     },
   ];
 
@@ -516,6 +517,181 @@ function StepCard({ stepNum, current, title, subtitle, children }) {
   );
 }
 
+// ── Integration status indicator ───────────────────────────────────────────
+
+function IntegrationStatusDot({ status }) {
+  const color = status === "ok" ? "#10b981" : status === "error" ? "#ef4444" : "#94a3b8";
+  const label = status === "ok" ? "Connected" : status === "error" ? "Error" : "Unknown";
+  return (
+    <span style={{
+      display: "inline-flex", alignItems: "center", gap: ".3rem",
+      fontSize: ".65rem", fontWeight: 700,
+      padding: ".1rem .45rem", borderRadius: 999,
+      background: color + "18", color, border: `1px solid ${color}44`,
+    }}>
+      <span style={{ width: 5, height: 5, borderRadius: "50%", background: color, flexShrink: 0 }} />
+      {label}
+    </span>
+  );
+}
+
+// ── Collection-focus configuration (step 4) ───────────────────────────────
+
+const FOCUS_CATEGORIES = [
+  { key: "ransomware",           label: "Ransomware",           color: "#ff4d72", desc: "Encryption, ransom notes, extortion" },
+  { key: "c2",                   label: "C2 / Beaconing",       color: "#ef4444", desc: "Command & control, beaconing, callbacks" },
+  { key: "credential_theft",     label: "Credential Theft",     color: "#f59e0b", desc: "Password dumping, credential harvesting" },
+  { key: "lateral_movement",     label: "Lateral Movement",     color: "#8b5cf6", desc: "SMB, RDP, Pass-the-Hash, WMI" },
+  { key: "initial_access",       label: "Initial Access",       color: "#ec4899", desc: "Phishing, exploit, drive-by, supply chain" },
+  { key: "exfiltration",         label: "Exfiltration",         color: "#14b8a6", desc: "Data theft, DNS tunneling, cloud upload" },
+  { key: "persistence",          label: "Persistence",          color: "#6366f1", desc: "Registry, scheduled tasks, web shells" },
+  { key: "defense_evasion",      label: "Defense Evasion",      color: "#64748b", desc: "Obfuscation, LOLbins, timestomping" },
+  { key: "privilege_escalation", label: "Privilege Escalation", color: "#f97316", desc: "Local exploit, token manipulation" },
+  { key: "reconnaissance",       label: "Reconnaissance",       color: "#0ea5e9", desc: "Scanning, OSINT, port enumeration" },
+  { key: "impact",               label: "Impact / Destruction", color: "#dc2626", desc: "Wiper malware, DDoS, system damage" },
+  { key: "supply_chain",         label: "Supply Chain",         color: "#a855f7", desc: "Compromised packages, vendor attacks" },
+];
+
+const EXTRACT_TARGETS = [
+  { key: "ip",          label: "IP Addresses",      color: "#4d94ff", group: "Articles & Feeds", desc: "IPv4/IPv6 from articles, reports, feeds" },
+  { key: "domain",      label: "Domains / URLs",    color: "#4d94ff", group: "Articles & Feeds", desc: "Malicious domains and URLs" },
+  { key: "hash",        label: "File Hashes",        color: "#4d94ff", group: "Articles & Feeds", desc: "MD5, SHA1, SHA256 indicators" },
+  { key: "email",       label: "Email Addresses",    color: "#4d94ff", group: "Articles & Feeds", desc: "Attacker emails, phishing senders" },
+  { key: "cve",         label: "CVEs",               color: "#ff8c3c", group: "Articles & Feeds", desc: "Vulnerability identifiers" },
+  { key: "filename",    label: "File Names / Paths", color: "#4d94ff", group: "Articles & Feeds", desc: "Malware filenames, dropped artifacts" },
+  { key: "yara",        label: "YARA Rules",         color: "#b066ff", group: "Articles & Feeds", desc: "Detection rules from threat reports" },
+  { key: "useragent",   label: "User Agents",        color: "#64748b", group: "Articles & Feeds", desc: "Suspicious HTTP user agent strings" },
+  { key: "shodan_ip",   label: "Shodan IPs",         color: "#00d4a0", group: "Shodan",           desc: "IPs from Shodan matching hypothesis keywords" },
+  { key: "shodan_port", label: "Open Ports",         color: "#00d4a0", group: "Shodan",           desc: "Exposed services and port banners" },
+  { key: "shodan_vuln", label: "Shodan Vulns",        color: "#ffb84d", group: "Shodan",           desc: "CVEs linked to Shodan-indexed IPs" },
+  { key: "shodan_asn",  label: "ASN / CIDR",         color: "#00d4a0", group: "Shodan",           desc: "Autonomous system / IP ranges" },
+  { key: "otx_pulse",   label: "OTX Pulses",         color: "#f59e0b", group: "OTX / VT",         desc: "Indicators from AlienVault OTX pulses" },
+  { key: "vt_sample",   label: "VT Samples",         color: "#f59e0b", group: "OTX / VT",         desc: "Malware samples from VirusTotal" },
+  { key: "registry",    label: "Registry Keys",      color: "#64748b", group: "OTX / VT",         desc: "Windows registry IOCs" },
+];
+
+function ToggleChip({ item, selected, onToggle }) {
+  const [hovered, setHovered] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={() => onToggle(item.key)}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      title={item.desc}
+      style={{
+        display: "inline-flex", alignItems: "center", gap: ".35rem",
+        padding: ".35rem .7rem", borderRadius: 999, cursor: "pointer",
+        border: `1.5px solid ${selected ? item.color : hovered ? item.color + "66" : "var(--border)"}`,
+        background: selected ? item.color + "14" : "transparent",
+        color: selected ? item.color : hovered ? item.color : "var(--text-2)",
+        fontSize: ".75rem", fontWeight: selected ? 700 : 500,
+        transition: "all .12s",
+        boxShadow: selected ? `0 0 0 2px ${item.color}22` : "none",
+      }}
+    >
+      <span>{item.icon}</span>
+      {item.label}
+      {selected && (
+        <span style={{ marginLeft: ".15rem", fontSize: ".65rem", opacity: .7 }}>✓</span>
+      )}
+    </button>
+  );
+}
+
+function Step4CollectionParams({
+  periodDays, setPeriodDays,
+  focusCategories, setFocusCategories,
+  extractTargets, setExtractTargets,
+  selectedHypArr, hyp,
+  onContinue,
+}) {
+  function toggleSet(setter, key) {
+    setter((prev) => { const n = new Set(prev); n.has(key) ? n.delete(key) : n.add(key); return n; });
+  }
+
+  const extractGroups = [...new Set(EXTRACT_TARGETS.map(t => t.group))];
+
+  return (
+    <>
+      {/* Period */}
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem", marginBottom: "1.5rem" }}>
+        <FormField label="Hunt type">
+          <div style={{ padding: ".5rem .75rem", borderRadius: 6, fontSize: ".88rem", background: "var(--surface-2)", color: "var(--text-1)", border: "1px solid var(--border-md)" }}>
+            Full hunt — all 5 phases
+          </div>
+        </FormField>
+        <FormField label="Time period (days)" hint="1–365 days of historical data.">
+          <FormInput type="number" value={periodDays} onChange={setPeriodDays} placeholder="30" />
+        </FormField>
+      </div>
+
+      {/* ── Attack focus ── */}
+      <div style={{ marginBottom: "1.5rem" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: ".65rem" }}>
+          <div>
+            <div style={{ fontSize: ".82rem", fontWeight: 700, color: "var(--text-1)" }}>Attack focus categories</div>
+            <div style={{ fontSize: ".72rem", color: "var(--text-2)", marginTop: ".1rem" }}>Select what types of threats the CTI collection should prioritize. Leave blank to cover all.</div>
+          </div>
+          {focusCategories.size > 0 && (
+            <button onClick={() => setFocusCategories(new Set())} style={{ fontSize: ".7rem", color: "var(--text-2)", background: "none", border: "none", cursor: "pointer", textDecoration: "underline", padding: 0, flexShrink: 0 }}>
+              Clear ({focusCategories.size})
+            </button>
+          )}
+        </div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: ".45rem" }}>
+          {FOCUS_CATEGORIES.map((cat) => (
+            <ToggleChip
+              key={cat.key} item={cat}
+              selected={focusCategories.has(cat.key)}
+              onToggle={(k) => toggleSet(setFocusCategories, k)}
+            />
+          ))}
+        </div>
+        {selectedHypArr.length > 0 && (
+          <div style={{ marginTop: ".65rem", fontSize: ".7rem", color: "var(--text-2)" }}>
+            From hypotheses: {[...new Set(selectedHypArr.map(h => h.mitre_tactic))].filter(Boolean).join(", ")}
+          </div>
+        )}
+      </div>
+
+      {/* ── Extraction targets ── */}
+      <div style={{ marginBottom: "1.5rem" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: ".65rem" }}>
+          <div>
+            <div style={{ fontSize: ".82rem", fontWeight: 700, color: "var(--text-1)" }}>What to extract</div>
+            <div style={{ fontSize: ".72rem", color: "var(--text-2)", marginTop: ".1rem" }}>Choose which IOC types and data to extract from articles, Shodan, OTX, and other sources.</div>
+          </div>
+          {extractTargets.size > 0 && (
+            <button onClick={() => setExtractTargets(new Set())} style={{ fontSize: ".7rem", color: "var(--text-2)", background: "none", border: "none", cursor: "pointer", textDecoration: "underline", padding: 0, flexShrink: 0 }}>
+              Clear ({extractTargets.size})
+            </button>
+          )}
+        </div>
+        {extractGroups.map((group) => (
+          <div key={group} style={{ marginBottom: ".85rem" }}>
+            <div style={{ fontSize: ".65rem", fontWeight: 700, textTransform: "uppercase", letterSpacing: ".07em", color: "var(--text-3)", marginBottom: ".4rem" }}>{group}</div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: ".4rem" }}>
+              {EXTRACT_TARGETS.filter(t => t.group === group).map((t) => (
+                <ToggleChip
+                  key={t.key} item={t}
+                  selected={extractTargets.has(t.key)}
+                  onToggle={(k) => toggleSet(setExtractTargets, k)}
+                />
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* ── Continue ── */}
+      <button className="portal-button portal-button--primary" onClick={onContinue}>
+        Continue — Review & Launch →
+      </button>
+    </>
+  );
+}
+
 // ── Main page ──────────────────────────────────────────────────────────────
 
 export default function HuntLaunchPage() {
@@ -528,14 +704,23 @@ export default function HuntLaunchPage() {
   const [allHypotheses,  setAllHypotheses]  = useState([]);
   const [loading,        setLoading]        = useState(true);
 
-  const [selectedClientId,   setSelectedClientId]   = useState("");
-  const [selectedHypothesis, setSelectedHypothesis] = useState(null);
+  const [selectedClientId,    setSelectedClientId]   = useState("");
+  const [selectedHypotheses,  setSelectedHypotheses] = useState(new Set());
+
+  // Step 2 — connector
+  const [clientIntegrations,  setClientIntegrations]  = useState([]);
+  const [loadingIntegrations, setLoadingIntegrations] = useState(false);
+  const [selectedPlatform,    setSelectedPlatform]    = useState("");
 
   const [catFilter, setCatFilter] = useState("all");
   const [search,    setSearch]    = useState("");
 
   const [jobType,    setJobType]    = useState("full_hunt");
   const [periodDays, setPeriodDays] = useState("30");
+
+  // Step 4 — collection focus
+  const [focusCategories,  setFocusCategories]  = useState(new Set());
+  const [extractTargets,   setExtractTargets]   = useState(new Set());
 
   const [saving,    setSaving]    = useState(false);
   const [saveError, setSaveError] = useState("");
@@ -550,10 +735,34 @@ export default function HuntLaunchPage() {
       .finally(() => setLoading(false));
   }, []);
 
-  const selectedClient = clientList.find((c) => c.id === selectedClientId) || null;
-  const hyp = selectedHypothesis;
-  const cat = hyp ? (CATEGORY_LABELS[hyp.attack_category] || { icon: "🔧", color: "#64748b", label: hyp.attack_category }) : null;
-  const sev = hyp ? (SEVERITY_COLOR[hyp.severity_hint] || SEVERITY_COLOR.medium) : null;
+  // Fetch integrations when client changes
+  useEffect(() => {
+    if (!selectedClientId) {
+      setClientIntegrations([]);
+      setSelectedPlatform("");
+      return;
+    }
+    setLoadingIntegrations(true);
+    integrations.listForClient(selectedClientId)
+      .then((r) => {
+        const configured = (r.data || []).filter((e) => e.configured);
+        setClientIntegrations(configured);
+      })
+      .catch(() => setClientIntegrations([]))
+      .finally(() => setLoadingIntegrations(false));
+  }, [selectedClientId]);
+
+  const selectedClient  = clientList.find((c) => c.id === selectedClientId) || null;
+  const selectedHypArr  = allHypotheses.filter((h) => selectedHypotheses.has(h.id));
+  const hyp = selectedHypArr[0] || null;
+
+  function toggleHyp(id) {
+    setSelectedHypotheses((prev) => {
+      const next = new Set(prev);
+      next.has(id) ? next.delete(id) : next.add(id);
+      return next;
+    });
+  }
 
   const categories = ["all", ...Object.keys(CATEGORY_LABELS).filter(
     (k) => allHypotheses.some((h) => h.attack_category === k)
@@ -580,25 +789,30 @@ export default function HuntLaunchPage() {
       setSaveError("Period must be between 1 and 365 days.");
       return;
     }
-    const payload = { type: jobType };
-    if (selectedClientId)   payload.client_id    = selectedClientId;
-    if (periodDays)         payload.period_days  = days;
-    if (selectedHypothesis) payload.hypothesis_id = selectedHypothesis.id;
-
     setSaving(true);
-    try {
-      const r = await hunts.create(payload);
-      if (typeof toast === "function") toast("Hunt launched successfully.", "success");
-      navigate(`/admin/hunts/${r.data.id}`, { replace: true });
-    } catch (err) {
-      const detail = err.response?.data?.detail;
-      setSaveError(
-        Array.isArray(detail)
-          ? detail.map((d) => d.msg).join("; ")
-          : typeof detail === "string" ? detail : "Failed to launch hunt."
-      );
-    } finally {
-      setSaving(false);
+    let ok = 0, fail = 0, lastId = null;
+    for (const h of selectedHypArr) {
+      try {
+        const payload = { type: jobType };
+        if (selectedClientId)          payload.client_id        = selectedClientId;
+        if (periodDays)                payload.period_days      = days;
+        payload.hypothesis_id = h.id;
+        if (selectedPlatform)          payload.platform         = selectedPlatform;
+        if (focusCategories.size > 0)  payload.focus_categories = [...focusCategories];
+        if (extractTargets.size > 0)   payload.extract_targets  = [...extractTargets];
+        const r = await hunts.create(payload);
+        lastId = r.data.id;
+        ok++;
+      } catch {
+        fail++;
+      }
+    }
+    setSaving(false);
+    if (fail === 0) {
+      if (typeof toast === "function") toast(`${ok} hunt${ok !== 1 ? "s" : ""} launched successfully.`, "success");
+      navigate(ok === 1 ? `/admin/hunts/${lastId}` : "/admin/hunts", { replace: true });
+    } else {
+      setSaveError(`${ok} launched, ${fail} failed. Check logs for details.`);
     }
   }
 
@@ -614,7 +828,7 @@ export default function HuntLaunchPage() {
         <PortalPageHeader
           eyebrow="SOC Operations"
           title="Launch Operation"
-          subtitle="Define your target, select an attack pattern, configure the collection parameters, then launch the automated threat hunt pipeline."
+          subtitle="Define your target, select a data source and attack pattern, configure the collection parameters, then launch the automated threat hunt pipeline."
           actions={
             <button className="portal-button portal-button--secondary" onClick={() => navigate("/admin/hunts")}>
               All hunts
@@ -703,19 +917,136 @@ export default function HuntLaunchPage() {
                   iconKey="client"
                   label={selectedClient ? selectedClient.name : "Platform-wide hunt"}
                   sublabel={selectedClient ? "Environment scope confirmed" : "No client scope — all environments"}
-                  onEdit={() => { setStep(1); setSelectedHypothesis(null); }}
+                  onEdit={() => { setStep(1); setSelectedHypotheses(new Set()); setSelectedPlatform(""); }}
                   disabled={saving}
                 />
               )}
             </StepCard>
 
-            {/* ── STEP 2: Threat hypothesis ─────────────────────────── */}
+            {/* ── STEP 2: Data source / connector ───────────────────── */}
             <StepCard
               stepNum={2} current={step}
+              title="Which data source should we pull from?"
+              subtitle="Choose a configured connector from this client's integrations."
+            >
+              {step === 2 ? (
+                <>
+                  {loadingIntegrations ? (
+                    <div style={{ padding: "1.5rem", textAlign: "center", color: "var(--text-3)", fontSize: ".85rem" }}>
+                      Loading integrations…
+                    </div>
+                  ) : !selectedClientId ? (
+                    <div style={{
+                      padding: ".85rem 1rem", borderRadius: 8,
+                      background: "var(--surface-2)", border: "1px solid var(--border)",
+                      fontSize: ".83rem", color: "var(--text-2)",
+                    }}>
+                      No specific client selected — the hunt will use platform-wide CTI sources.
+                      You can continue without selecting a connector.
+                    </div>
+                  ) : clientIntegrations.length === 0 ? (
+                    <div style={{
+                      padding: "1.5rem", borderRadius: 8, textAlign: "center",
+                      background: "var(--surface-2)", border: "1px solid var(--border)",
+                    }}>
+                      <div style={{ fontSize: ".9rem", fontWeight: 600, color: "var(--text-1)", marginBottom: ".4rem" }}>
+                        No configured data sources
+                      </div>
+                      <div style={{ fontSize: ".82rem", color: "var(--text-2)", lineHeight: 1.6, marginBottom: ".75rem" }}>
+                        This client hasn't configured any data sources yet. Ask them to set up an
+                        integration at <code>/client/integrations</code> before launching a hunt.
+                      </div>
+                      <button
+                        className="portal-button portal-button--secondary"
+                        onClick={() => { setStep(1); setSelectedPlatform(""); }}
+                      >
+                        ← Back
+                      </button>
+                    </div>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: ".6rem", marginBottom: "1.25rem" }}>
+                      {clientIntegrations.map((entry) => {
+                        const intStatus = entry.integration?.status || "unknown";
+                        const isSelected = selectedPlatform === entry.platform;
+                        return (
+                          <button
+                            key={entry.platform}
+                            type="button"
+                            onClick={() => setSelectedPlatform(entry.platform)}
+                            style={{
+                              display: "flex", alignItems: "center", gap: ".9rem",
+                              padding: ".9rem 1rem", borderRadius: 8, textAlign: "left", width: "100%",
+                              border: `2px solid ${isSelected ? "var(--accent)" : "var(--border)"}`,
+                              background: isSelected ? "var(--accent)08" : "var(--surface-2)",
+                              cursor: "pointer", transition: "border-color .15s, background .15s",
+                            }}
+                          >
+                            <div style={{
+                              width: 16, height: 16, borderRadius: "50%", flexShrink: 0,
+                              border: `2px solid ${isSelected ? "var(--accent)" : "var(--border-2)"}`,
+                              background: isSelected ? "var(--accent)" : "transparent",
+                            }} />
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <div style={{ display: "flex", alignItems: "center", gap: ".5rem", flexWrap: "wrap" }}>
+                                <span style={{ fontWeight: 700, fontSize: ".9rem", color: "var(--text-1)" }}>
+                                  {entry.display_name || entry.platform}
+                                </span>
+                                {entry.category && (
+                                  <span style={{
+                                    fontSize: ".65rem", padding: "1px 6px", borderRadius: 4,
+                                    background: "var(--surface-3)", color: "var(--text-3)",
+                                  }}>
+                                    {entry.category}
+                                  </span>
+                                )}
+                                <IntegrationStatusDot status={intStatus} />
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Show continue button even for empty state (platform-wide) or when integrations loaded */}
+                  {(!selectedClientId || clientIntegrations.length > 0) && (
+                    <div style={{ display: "flex", gap: ".75rem", marginTop: "1rem" }}>
+                      <button
+                        className="portal-button portal-button--secondary"
+                        onClick={() => setStep(1)}
+                      >
+                        ← Back
+                      </button>
+                      <button
+                        className="portal-button portal-button--primary"
+                        disabled={selectedClientId && clientIntegrations.length > 0 && selectedPlatform === ""}
+                        onClick={() => setStep(3)}
+                      >
+                        {selectedPlatform
+                          ? `Continue with ${selectedPlatform} →`
+                          : "Continue →"}
+                      </button>
+                    </div>
+                  )}
+                </>
+              ) : step > 2 ? (
+                <ConfirmedBanner
+                  iconKey="collection"
+                  label={selectedPlatform || "Platform-wide CTI sources"}
+                  sublabel={selectedPlatform ? "Integration connector selected" : "No specific connector — all CTI sources"}
+                  onEdit={() => { setStep(2); setSelectedHypotheses(new Set()); }}
+                  disabled={saving}
+                />
+              ) : null}
+            </StepCard>
+
+            {/* ── STEP 3: Threat hypothesis ─────────────────────────── */}
+            <StepCard
+              stepNum={3} current={step}
               title="What attack are we investigating?"
               subtitle="Pick a threat hypothesis — a structured attack pattern aligned to MITRE ATT&CK."
             >
-              {step === 2 ? (
+              {step === 3 ? (
                 <>
                   <div style={{
                     padding: ".75rem 1rem", borderRadius: 8, marginBottom: "1.25rem",
@@ -763,8 +1094,20 @@ export default function HuntLaunchPage() {
                     })}
                   </div>
 
-                  <div style={{ fontSize: ".74rem", color: "var(--text-2)", marginBottom: ".7rem" }}>
-                    {visibleHypotheses.length} attack pattern{visibleHypotheses.length !== 1 ? "s" : ""} available — click a card to select
+                  {/* Count + clear */}
+                  <div style={{ display: "flex", alignItems: "center", gap: ".6rem", marginBottom: ".7rem", fontSize: ".74rem", color: "var(--text-2)" }}>
+                    <span>{visibleHypotheses.length} pattern{visibleHypotheses.length !== 1 ? "s" : ""} available</span>
+                    {selectedHypotheses.size > 0 && (
+                      <>
+                        <span style={{ color: "var(--accent)", fontWeight: 700 }}>· {selectedHypotheses.size} selected</span>
+                        <button
+                          onClick={() => setSelectedHypotheses(new Set())}
+                          style={{ background: "none", border: "none", cursor: "pointer", color: "var(--text-2)", textDecoration: "underline", fontSize: ".72rem", padding: 0 }}
+                        >
+                          Clear
+                        </button>
+                      </>
+                    )}
                   </div>
 
                   {visibleHypotheses.length === 0 ? (
@@ -776,8 +1119,8 @@ export default function HuntLaunchPage() {
                       {visibleHypotheses.map((h) => (
                         <HypothesisCard
                           key={h.id} hyp={h}
-                          selected={selectedHypothesis?.id === h.id}
-                          onSelect={(h) => { setSelectedHypothesis(h); setStep(3); }}
+                          selected={selectedHypotheses.has(h.id)}
+                          onSelect={(h) => toggleHyp(h.id)}
                         />
                       ))}
                     </div>
@@ -786,234 +1129,149 @@ export default function HuntLaunchPage() {
                   <div style={{
                     marginTop: "1.25rem", paddingTop: "1rem",
                     borderTop: "1px solid var(--border)",
-                    display: "flex", alignItems: "center", justifyContent: "space-between",
+                    display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: ".75rem",
                   }}>
-                    <span style={{ fontSize: ".78rem", color: "var(--text-2)" }}>
-                      Don't see the right pattern?
-                    </span>
                     <button
                       className="portal-button portal-button--secondary portal-button--sm"
                       onClick={() => navigate("/admin/hunts/hypotheses/new")}
                     >
                       + Create custom pattern
                     </button>
+                    <button
+                      className="portal-button portal-button--primary"
+                      disabled={selectedHypotheses.size === 0}
+                      onClick={() => setStep(4)}
+                    >
+                      {selectedHypotheses.size === 0
+                        ? "Select at least one pattern"
+                        : selectedHypotheses.size === 1
+                          ? `Continue with ${hyp?.attack_name} →`
+                          : `Continue with ${selectedHypotheses.size} patterns →`}
+                    </button>
                   </div>
                 </>
-              ) : step > 2 && hyp ? (
+              ) : step > 3 && selectedHypArr.length > 0 ? (
                 <ConfirmedBanner
                   iconKey="hypothesis"
-                  label={hyp.attack_name}
-                  sublabel={`${hyp.mitre_technique_id} · ${hyp.mitre_tactic} · ${hyp.severity_hint.toUpperCase()}`}
-                  onEdit={() => { setStep(2); setSelectedHypothesis(null); }}
+                  label={selectedHypArr.length === 1 ? hyp.attack_name : `${selectedHypArr.length} attack patterns selected`}
+                  sublabel={selectedHypArr.length === 1
+                    ? `${hyp.mitre_technique_id} · ${hyp.mitre_tactic} · ${hyp.severity_hint.toUpperCase()}`
+                    : selectedHypArr.map(h => h.attack_name).join(", ")}
+                  onEdit={() => { setStep(3); setSelectedHypotheses(new Set()); }}
                   disabled={saving}
                 />
               ) : null}
             </StepCard>
 
-            {/* ── STEP 3: Hunt parameters ────────────────────────────── */}
+            {/* ── STEP 4: Hunt parameters ────────────────────────────── */}
             <StepCard
-              stepNum={3} current={step}
+              stepNum={4} current={step}
               title="Configure collection parameters"
               subtitle="Set the hunt scope — which pipeline phases to run and how far back to look."
             >
-              {step === 3 ? (
-                <>
-                  <div style={{
-                    padding: ".75rem 1rem", borderRadius: 8, marginBottom: "1.25rem",
-                    background: "var(--surface-2)", border: "1px solid var(--border)",
-                    fontSize: ".8rem", color: "var(--text-2)", lineHeight: 1.6,
-                  }}>
-                    <strong style={{ color: "var(--text-1)" }}>Why this matters: </strong>
-                    The hunt type controls which pipeline phases run. <strong style={{ color: "var(--text-1)" }}>Full hunt</strong> runs
-                    all 5 phases (CTI collection → AI/NLP → correlation → enrichment → report) and is recommended.
-                    The period defines how many days of historical logs to correlate against.
-                  </div>
-
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem", marginBottom: "1.25rem" }}>
-                    <FormField
-                      label="Hunt type"
-                      hint="Full hunt runs the complete pipeline — recommended for most operations."
-                    >
-                      <FormSelect value={jobType} onChange={setJobType} options={JOB_TYPE_OPTS} />
-                    </FormField>
-
-                    <FormField
-                      label="Time period (days)"
-                      hint="How many days of historical data to include. 1–365."
-                    >
-                      <FormInput
-                        type="number"
-                        value={periodDays}
-                        onChange={setPeriodDays}
-                        placeholder="30"
-                      />
-                    </FormField>
-                  </div>
-
-                  {/* CTI sources info */}
-                  <div style={{
-                    padding: ".85rem 1rem", borderRadius: 8, marginBottom: "1.25rem",
-                    background: "#0ea5e908", border: "1px solid #0ea5e922",
-                  }}>
-                    <div style={{ fontSize: ".75rem", fontWeight: 700, color: "#0ea5e9", marginBottom: ".5rem", display: "flex", alignItems: "center", gap: ".35rem" }}>
-                      <LIcon iconKey="collection" size={13} color="#0ea5e9" /> CTI Sources that will be queried
-                    </div>
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: ".35rem" }}>
-                      {["RSS feeds", "Security blogs", "OSINT platforms", "Threat intel feeds", "Public CVE databases", "Dark web monitors"].map((s) => (
-                        <span key={s} style={{
-                          fontSize: ".68rem", fontWeight: 600, padding: ".12rem .4rem",
-                          borderRadius: 4, background: "#0ea5e918", color: "#0ea5e9",
-                        }}>{s}</span>
-                      ))}
-                    </div>
-                  </div>
-
-                  {hyp && (
-                    <div style={{
-                      padding: ".85rem 1rem", borderRadius: 8, marginBottom: "1.25rem",
-                      background: "#8b5cf608", border: "1px solid #8b5cf622",
-                    }}>
-                      <div style={{ fontSize: ".75rem", fontWeight: 700, color: "#8b5cf6", marginBottom: ".5rem", display: "flex", alignItems: "center", gap: ".35rem" }}>
-                        <LIcon iconKey="nlp" size={13} color="#8b5cf6" /> AI will focus on these observables for {hyp.attack_name}
-                      </div>
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: ".35rem" }}>
-                        {(hyp.observable_types || []).map((t) => (
-                          <span key={t} style={{
-                            fontSize: ".68rem", fontWeight: 600, padding: ".12rem .4rem",
-                            borderRadius: 4, background: "#8b5cf618", color: "#8b5cf6",
-                            textTransform: "uppercase", letterSpacing: ".03em",
-                          }}>{t.replace(/_/g, " ")}</span>
-                        ))}
-                      </div>
-                      {(hyp.search_keywords || []).length > 0 && (
-                        <div style={{ fontSize: ".7rem", color: "var(--text-2)", marginTop: ".5rem" }}>
-                          Keywords: {hyp.search_keywords.slice(0, 6).join(", ")}
-                          {hyp.search_keywords.length > 6 ? ` +${hyp.search_keywords.length - 6} more` : ""}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  <button
-                    className="portal-button portal-button--primary"
-                    onClick={() => setStep(4)}
-                  >
-                    Continue — Review & Launch →
-                  </button>
-                </>
-              ) : step > 3 ? (
+              {step === 4 ? (
+                <Step4CollectionParams
+                  periodDays={periodDays}
+                  setPeriodDays={setPeriodDays}
+                  focusCategories={focusCategories}
+                  setFocusCategories={setFocusCategories}
+                  extractTargets={extractTargets}
+                  setExtractTargets={setExtractTargets}
+                  selectedHypArr={selectedHypArr}
+                  hyp={hyp}
+                  onContinue={() => setStep(5)}
+                />
+              ) : step > 4 ? (
                 <ConfirmedBanner
                   iconKey="parameters"
-                  label={JOB_TYPE_OPTS.find(o => o.value === jobType)?.label?.split(" —")[0] || jobType}
-                  sublabel={`${periodDays} days of historical data`}
-                  onEdit={() => setStep(3)}
+                  label={`${periodDays}d · ${focusCategories.size > 0 ? `${focusCategories.size} categories` : "all categories"} · ${extractTargets.size > 0 ? `${extractTargets.size} extract targets` : "all IOC types"}`}
+                  sublabel="Collection parameters confirmed"
+                  onEdit={() => setStep(4)}
                   disabled={saving}
                 />
               ) : null}
             </StepCard>
 
-            {/* ── STEP 4: Review & Launch ────────────────────────────── */}
+            {/* ── STEP 5: Review & Launch ────────────────────────────── */}
             <StepCard
-              stepNum={4} current={step}
+              stepNum={5} current={step}
               title="Review & launch the operation"
               subtitle="Confirm all parameters and launch the automated threat hunt pipeline."
             >
-              {step === 4 && hyp && (
+              {step === 5 && selectedHypArr.length > 0 && (
                 <>
-                  {/* Full operation summary */}
-                  <div style={{
-                    background: sev.bg, border: `1px solid ${sev.text}22`,
-                    borderRadius: 10, padding: "1.1rem 1.25rem", marginBottom: "1.5rem",
-                  }}>
-                    <div style={{ fontSize: ".68rem", fontWeight: 700, textTransform: "uppercase", letterSpacing: ".07em", color: sev.text, opacity: .6, marginBottom: ".6rem" }}>
-                      Operation brief
+                  {/* Operation briefs — one per selected hypothesis */}
+                  <div style={{ marginBottom: "1.5rem" }}>
+                    <div style={{ fontSize: ".68rem", fontWeight: 700, textTransform: "uppercase", letterSpacing: ".07em", color: "var(--text-2)", marginBottom: ".75rem" }}>
+                      {selectedHypArr.length === 1 ? "Operation brief" : `${selectedHypArr.length} hunts will be launched`}
                     </div>
-                    <div style={{ display: "flex", alignItems: "center", gap: ".55rem", marginBottom: ".4rem" }}>
-                      <div style={{
-                        width: 30, height: 30, borderRadius: 7,
-                        background: sev.text + "18",
-                        display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
-                      }}>
-                        <LIcon iconKey="hypothesis" size={15} color={sev.text} />
-                      </div>
-                      <span style={{ fontWeight: 800, fontSize: "1rem", color: sev.text }}>{hyp.attack_name}</span>
-                      <span style={{
-                        marginLeft: "auto", fontSize: ".65rem", fontWeight: 700,
-                        padding: ".12rem .45rem", borderRadius: 999,
-                        background: sev.text + "22", color: sev.text,
-                      }}>{hyp.severity_hint.toUpperCase()}</span>
-                    </div>
-                    <div style={{ fontSize: ".8rem", color: sev.text, opacity: .85, lineHeight: 1.55, marginBottom: ".75rem" }}>
-                      {hyp.description}
-                    </div>
-                    <div style={{ display: "flex", gap: ".4rem", flexWrap: "wrap", marginBottom: ".6rem" }}>
-                      <span style={{
-                        fontSize: ".65rem", fontWeight: 700, padding: ".1rem .4rem",
-                        borderRadius: 4, background: sev.text + "18", color: sev.text, fontFamily: "monospace",
-                      }}>{hyp.mitre_technique_id}</span>
-                      <span style={{
-                        fontSize: ".65rem", padding: ".1rem .4rem",
-                        borderRadius: 4, background: sev.text + "12", color: sev.text,
-                      }}>{hyp.mitre_tactic}</span>
-                    </div>
-                    <div style={{
-                      paddingTop: ".6rem", borderTop: `1px solid ${sev.text}18`,
-                      display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: ".5rem",
-                    }}>
-                      {[
-                        { k: "Target", v: selectedClient ? selectedClient.name : "Platform-wide" },
-                        { k: "Hunt type", v: JOB_TYPE_OPTS.find(o => o.value === jobType)?.label?.split(" —")[0] },
-                        { k: "Period", v: `${periodDays} days` },
-                      ].map(({ k, v }) => (
-                        <div key={k}>
-                          <div style={{ fontSize: ".62rem", color: sev.text, opacity: .6, textTransform: "uppercase", letterSpacing: ".05em" }}>{k}</div>
-                          <div style={{ fontSize: ".78rem", fontWeight: 700, color: sev.text }}>{v}</div>
+                    {selectedHypArr.map((h) => {
+                      const hSev = SEVERITY_COLOR[h.severity_hint] || SEVERITY_COLOR.info;
+                      return (
+                        <div key={h.id} style={{
+                          background: hSev.bg, border: `1px solid ${hSev.border}`,
+                          borderRadius: 8, padding: ".85rem 1rem", marginBottom: ".6rem",
+                        }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: ".55rem", marginBottom: ".3rem" }}>
+                            <span style={{ fontWeight: 700, fontSize: ".9rem", color: hSev.text, flex: 1 }}>{h.attack_name}</span>
+                            <span style={{
+                              fontSize: ".63rem", fontWeight: 700, padding: ".1rem .42rem", borderRadius: 999,
+                              background: hSev.bg, color: hSev.text, border: `1px solid ${hSev.border}`, letterSpacing: ".02em",
+                            }}>{h.severity_hint.toUpperCase()}</span>
+                          </div>
+                          <div style={{ display: "flex", gap: ".35rem", flexWrap: "wrap", marginBottom: ".35rem" }}>
+                            <span style={{ fontSize: ".63rem", fontWeight: 700, padding: ".08rem .35rem", borderRadius: 4, background: "transparent", color: hSev.text, border: `1px solid ${hSev.border}`, fontFamily: "monospace" }}>{h.mitre_technique_id}</span>
+                            <span style={{ fontSize: ".63rem", padding: ".08rem .35rem", borderRadius: 4, background: "transparent", color: hSev.text, border: `1px solid ${hSev.border}` }}>{h.mitre_tactic}</span>
+                          </div>
+                          <div style={{ fontSize: ".74rem", color: hSev.text, opacity: .75, lineHeight: 1.45 }}>{h.description}</div>
                         </div>
-                      ))}
-                    </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Shared parameters */}
+                  <div style={{
+                    borderRadius: 8, padding: ".75rem 1rem", marginBottom: "1.5rem",
+                    background: "var(--surface-2)", border: "1px solid var(--border)",
+                    display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(120px, 1fr))", gap: ".5rem",
+                  }}>
+                    {[
+                      { k: "Target", v: selectedClient ? selectedClient.name : "Platform-wide" },
+                      { k: "Data source", v: selectedPlatform || "All CTI sources" },
+                      { k: "Period", v: `${periodDays} days` },
+                      { k: "Focus", v: focusCategories.size > 0 ? `${focusCategories.size} categories` : "All threats" },
+                      { k: "Extract", v: extractTargets.size > 0 ? `${extractTargets.size} IOC types` : "All IOC types" },
+                    ].map(({ k, v }) => (
+                      <div key={k}>
+                        <div style={{ fontSize: ".62rem", color: "var(--text-2)", textTransform: "uppercase", letterSpacing: ".05em", marginBottom: ".2rem" }}>{k}</div>
+                        <div style={{ fontSize: ".78rem", fontWeight: 700, color: "var(--text-1)" }}>{v}</div>
+                      </div>
+                    ))}
                   </div>
 
                   {/* Pipeline visualization */}
                   <div style={{ marginBottom: "1.5rem" }}>
                     <div style={{ fontSize: ".75rem", fontWeight: 700, color: "var(--text-2)", textTransform: "uppercase", letterSpacing: ".06em", marginBottom: ".75rem" }}>
-                      Pipeline that will run
+                      Pipeline that will run {selectedHypArr.length > 1 ? `(×${selectedHypArr.length})` : ""}
                     </div>
                     <div style={{ display: "flex", alignItems: "stretch", gap: 0, overflowX: "auto", paddingBottom: ".25rem" }}>
                       {PIPELINE_PHASES.map((phase, i) => (
                         <React.Fragment key={i}>
                           <div style={{
-                            flex: "1 1 0", minWidth: 120,
+                            flex: "1 1 0", minWidth: 100,
                             background: phase.color + "0d",
                             border: `1.5px solid ${phase.color}30`,
-                            borderRadius: 8, padding: ".75rem .8rem",
-                            display: "flex", flexDirection: "column", gap: ".35rem",
+                            borderRadius: 8, padding: ".65rem .75rem",
+                            display: "flex", flexDirection: "column", gap: ".3rem",
                           }}>
-                            <div style={{
-                              width: 28, height: 28, borderRadius: 6,
-                              background: phase.color + "18",
-                              display: "flex", alignItems: "center", justifyContent: "center",
-                            }}>
-                              <LIcon iconKey={phase.iconKey} size={15} color={phase.color} />
+                            <div style={{ width: 26, height: 26, borderRadius: 6, background: phase.color + "18", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                              <LIcon iconKey={phase.iconKey} size={13} color={phase.color} />
                             </div>
-                            <div style={{ fontSize: ".75rem", fontWeight: 700, color: "var(--text-1)" }}>
-                              {phase.name}
-                            </div>
-                            <div style={{ fontSize: ".67rem", color: "var(--text-2)", lineHeight: 1.4 }}>
-                              {phase.desc}
-                            </div>
-                            <div style={{ marginTop: "auto", fontSize: ".62rem", color: phase.color, fontWeight: 600, lineHeight: 1.4 }}>
-                              {i === 0 && `Theme: ${hyp.attack_name.substring(0, 20)}…`}
-                              {i === 1 && hyp.observable_types.slice(0,2).map(t => t.replace(/_/g," ")).join(", ")}
-                              {i === 2 && `MITRE: ${hyp.mitre_technique_id}`}
-                              {i === 3 && "Threat context & scoring"}
-                              {i === 4 && "ATT&CK-mapped report"}
-                            </div>
+                            <div style={{ fontSize: ".72rem", fontWeight: 700, color: "var(--text-1)" }}>{phase.name}</div>
+                            <div style={{ fontSize: ".64rem", color: "var(--text-2)", lineHeight: 1.4 }}>{phase.desc}</div>
                           </div>
                           {i < PIPELINE_PHASES.length - 1 && (
-                            <div style={{
-                              display: "flex", alignItems: "center", padding: "0 .2rem",
-                              color: "var(--text-3)", fontSize: ".9rem", flexShrink: 0,
-                            }}>→</div>
+                            <div style={{ display: "flex", alignItems: "center", padding: "0 .2rem", color: "var(--text-3)", fontSize: ".9rem", flexShrink: 0 }}>→</div>
                           )}
                         </React.Fragment>
                       ))}
@@ -1035,17 +1293,13 @@ export default function HuntLaunchPage() {
                         Ready to launch
                       </div>
                       <div style={{ fontSize: ".76rem", color: "var(--text-2)" }}>
-                        The pipeline will start immediately and run in the background. You can monitor progress in the hunt detail page.
+                        {selectedHypArr.length === 1
+                          ? "The pipeline will start immediately and run in the background."
+                          : `${selectedHypArr.length} hunt pipelines will be queued immediately and run in the background.`}
                       </div>
                     </div>
                     <div style={{ display: "flex", gap: ".75rem" }}>
-                      <button
-                        className="portal-button portal-button--secondary"
-                        onClick={() => setStep(3)}
-                        disabled={saving}
-                      >
-                        ← Back
-                      </button>
+                      <button className="portal-button portal-button--secondary" onClick={() => setStep(4)} disabled={saving}>← Back</button>
                       <button
                         className="portal-button portal-button--primary"
                         onClick={handleLaunch}
@@ -1055,7 +1309,7 @@ export default function HuntLaunchPage() {
                         {saving ? "Launching…" : (
                           <span style={{ display: "flex", alignItems: "center", gap: ".5rem" }}>
                             <LIcon iconKey="launch" size={15} color="#fff" />
-                            Launch Hunt
+                            {selectedHypArr.length === 1 ? "Launch Hunt" : `Launch ${selectedHypArr.length} Hunts`}
                           </span>
                         )}
                       </button>
@@ -1071,11 +1325,13 @@ export default function HuntLaunchPage() {
             <OperationSummary
               step={step}
               selectedClient={selectedClient}
-              selectedHypothesis={selectedHypothesis}
+              selectedPlatform={selectedPlatform}
+              selectedHypothesis={hyp}
+              selectedHypCount={selectedHypArr.length}
               jobType={jobType}
               periodDays={periodDays}
             />
-            <PipelinePreview hyp={selectedHypothesis} jobType={jobType} />
+            <PipelinePreview hyp={hyp} jobType={jobType} />
           </div>
         </div>
       </div>

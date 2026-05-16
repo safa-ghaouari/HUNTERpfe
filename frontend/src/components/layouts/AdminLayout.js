@@ -17,7 +17,6 @@ const ADMIN_NAV_ITEMS = [
   { key: "triage-rules", label: "Triage Rules",    icon: "alerts",     section: "intelligence",  path: "/admin/triage-rules" },
   { key: "enrichment",   label: "Enrichment",      icon: "sources",    section: "intelligence",  path: "/admin/enrichment/providers" },
   { key: "reports",      label: "Reports",         icon: "reports",    section: "intelligence" },
-  { key: "iocs",         label: "IoC Center",      icon: "iocs",       section: "intelligence" },
   // System
   { key: "platform",     label: "Platform Health", icon: "platform",   section: "system" },
   { key: "settings",    label: "Settings",        icon: "sources",    section: "system" },

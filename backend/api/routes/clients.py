@@ -18,6 +18,8 @@ from backend.schemas.client import (
     ClientCreateRequest,
     ClientOnboardRequest,
     ClientOnboardResponse,
+    ClientProvisionRequest,
+    ClientProvisionResponse,
     ClientResponse,
     ClientUpdateRequest,
     ConnectorOnboardConfig,
@@ -129,6 +131,102 @@ async def create_client(
         ) from exc
 
     return ClientResponse.model_validate(client)
+
+
+@router.post(
+    "/provision",
+    response_model=ClientProvisionResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create a client + login user in one transaction (replaces the legacy 2-step flow)",
+)
+async def provision_client(
+    payload: ClientProvisionRequest,
+    request: Request,
+    current_user: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+) -> ClientProvisionResponse:
+    """Provision a new client with an attached login user in a single transaction.
+
+    - Creates the Client row with company_name stored in description.
+    - Creates a User row (role=CLIENT) linked via client_id.
+    - Writes an empty Vault placeholder at the client's secret path (kept for
+      backward compat with code that reads `client.api_key_vault_path`).
+    - Does NOT generate an API key — clients authenticate via JWT only.
+    - Connectors are configured later by the client via /client/integrations.
+    """
+    normalized_email = payload.email.lower().strip()
+
+    existing_user = (
+        await session.execute(select(User).where(User.email == normalized_email))
+    ).scalar_one_or_none()
+    if existing_user is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A user with this email already exists.",
+        )
+
+    client_id = uuid4()
+    vault_path = f"secret/clients/{client_id}"
+
+    client = Client(
+        id=client_id,
+        name=payload.name,
+        description=payload.company_name,
+        api_key_vault_path=vault_path,
+    )
+    session.add(client)
+
+    user = User(
+        email=normalized_email,
+        hashed_password=get_password_hash(payload.password),
+        role=UserRole.CLIENT,
+        client_id=client_id,
+        is_active=True,
+    )
+    session.add(user)
+
+    try:
+        await session.flush()
+        write_secret(vault_path, {"provisioned": True})
+        await audit_admin_action(
+            session,
+            action="client_provisioned",
+            actor=current_user,
+            client_id=client.id,
+            resource_type="client",
+            resource_id=client.id,
+            request=request,
+            details={
+                "name": client.name,
+                "company_name": payload.company_name,
+                "user_email": normalized_email,
+            },
+        )
+        await session.commit()
+        await session.refresh(client)
+        await session.refresh(user)
+    except Exception as exc:
+        await session.rollback()
+        try:
+            delete_secret(vault_path)
+        except Exception:
+            pass
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Failed to provision client.",
+        ) from exc
+
+    base_url = str(request.base_url).rstrip("/")
+    if base_url.endswith("/api"):
+        base_url = base_url[:-4]
+    login_url = f"{base_url}/login"
+
+    return ClientProvisionResponse(
+        client=ClientResponse.model_validate(client),
+        user_id=user.id,
+        user_email=user.email,
+        login_url=login_url,
+    )
 
 
 @router.get("/{client_id}", response_model=ClientResponse, status_code=status.HTTP_200_OK)

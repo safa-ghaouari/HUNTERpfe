@@ -4,6 +4,7 @@ import {
   EmptyState, ErrorState, LoadingState, Panel, PortalPageHeader,
 } from "../../../components/PortalShell";
 import { triageRules } from "../../../services/triageRulesApi";
+import { SEVERITY_PALETTE } from "../../../utils/badgeUtils";
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 
@@ -11,11 +12,8 @@ const SEVERITY_OPTS = ["", "info", "low", "medium", "high", "critical"];
 const HUNT_TYPE_OPTS = ["full_hunt", "collection", "correlation"];
 
 const SEVERITY_COLORS = {
-  critical: { bg: "#fee2e2", text: "#7f1d1d", dot: "#ef4444" },
-  high:     { bg: "#fff7ed", text: "#7c2d12", dot: "#f97316" },
-  medium:   { bg: "#fefce8", text: "#713f12", dot: "#eab308" },
-  low:      { bg: "#f0fdf4", text: "#14532d", dot: "#22c55e" },
-  info:     { bg: "var(--surface-2)", text: "var(--text-2)", dot: "#94a3b8" },
+  ...SEVERITY_PALETTE,
+  info: { bg: "rgba(77,148,255,0.08)", border: "rgba(77,148,255,0.42)", text: "#4d94ff", dot: "#4d94ff" },
 };
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
@@ -26,9 +24,9 @@ function SeverityBadge({ value }) {
   return (
     <span style={{
       display: "inline-flex", alignItems: "center", gap: ".3rem",
-      padding: ".15rem .5rem", borderRadius: 999,
-      background: cfg.bg, color: cfg.text,
-      fontSize: ".72rem", fontWeight: 700, textTransform: "capitalize",
+      padding: ".15rem .52rem", borderRadius: 999,
+      background: cfg.bg, color: cfg.text, border: `1px solid ${cfg.border}`,
+      fontSize: ".72rem", fontWeight: 700, textTransform: "capitalize", letterSpacing: ".02em",
     }}>
       <span style={{ width: 6, height: 6, borderRadius: "50%", background: cfg.dot, display: "inline-block" }} />
       {value}+
@@ -40,13 +38,14 @@ function ActiveBadge({ active }) {
   return (
     <span style={{
       display: "inline-flex", alignItems: "center", gap: ".25rem",
-      padding: ".15rem .45rem", borderRadius: 999, fontSize: ".71rem", fontWeight: 700,
-      background: active ? "#d1fae5" : "var(--surface-2)",
-      color: active ? "#065f46" : "var(--text-2)",
+      padding: ".15rem .48rem", borderRadius: 999, fontSize: ".71rem", fontWeight: 700,
+      background: active ? "rgba(0,212,160,0.08)" : "transparent",
+      color: active ? "#00d4a0" : "var(--text-2)",
+      border: active ? "1px solid rgba(0,212,160,0.42)" : "1px solid var(--border-md)",
     }}>
       <span style={{
         width: 6, height: 6, borderRadius: "50%",
-        background: active ? "#10b981" : "#94a3b8",
+        background: active ? "#00d4a0" : "var(--text-3)",
         display: "inline-block",
       }} />
       {active ? "Active" : "Disabled"}
@@ -255,7 +254,7 @@ function RuleModal({ rule, onSave, onClose }) {
           </div>
 
           {error && (
-            <div style={{ padding: ".6rem .9rem", borderRadius: 7, background: "#fee2e2", color: "#7f1d1d", fontSize: ".8rem" }}>
+            <div style={{ padding: ".6rem .9rem", borderRadius: 7, background: "rgba(255,77,114,0.08)", border: "1px solid rgba(255,77,114,0.42)", color: "#ff4d72", fontSize: ".8rem" }}>
               {error}
             </div>
           )}
@@ -357,8 +356,8 @@ function RuleCard({ rule, onEdit, onToggle, onDelete }) {
         <SeverityBadge value={rule.severity_min} />
         {rule.title_keywords?.length > 0 && (
           <span style={{
-            padding: ".15rem .5rem", borderRadius: 999,
-            background: "#eff6ff", color: "#1e40af",
+            padding: ".15rem .52rem", borderRadius: 999,
+            background: "rgba(77,148,255,0.08)", border: "1px solid rgba(77,148,255,0.42)", color: "#4d94ff",
             fontSize: ".72rem", fontWeight: 600,
           }}>
             title: {rule.title_keywords.join(", ")}
@@ -366,17 +365,17 @@ function RuleCard({ rule, onEdit, onToggle, onDelete }) {
         )}
         {rule.mitre_technique_id && (
           <span style={{
-            padding: ".15rem .5rem", borderRadius: 999,
-            background: "#f5f3ff", color: "#5b21b6",
-            fontSize: ".72rem", fontWeight: 600,
+            padding: ".15rem .52rem", borderRadius: 999,
+            background: "rgba(176,102,255,0.08)", border: "1px solid rgba(176,102,255,0.42)", color: "#b066ff",
+            fontSize: ".72rem", fontWeight: 600, fontFamily: "monospace",
           }}>
             {rule.mitre_technique_id}
           </span>
         )}
         {rule.connector_type && (
           <span style={{
-            padding: ".15rem .5rem", borderRadius: 999,
-            background: "var(--surface-2)", color: "var(--text-2)",
+            padding: ".15rem .52rem", borderRadius: 999,
+            background: "transparent", border: "1px solid var(--border-md)", color: "var(--text-2)",
             fontSize: ".72rem", fontWeight: 600,
           }}>
             connector: {rule.connector_type}
@@ -388,8 +387,8 @@ function RuleCard({ rule, onEdit, onToggle, onDelete }) {
       <div style={{ display: "flex", alignItems: "center", gap: ".5rem", flexWrap: "wrap" }}>
         <span style={{ fontSize: ".72rem", color: "var(--text-2)", fontWeight: 600 }}>THEN</span>
         <span style={{
-          padding: ".15rem .5rem", borderRadius: 999,
-          background: "#d1fae5", color: "#065f46",
+          padding: ".15rem .52rem", borderRadius: 999,
+          background: "rgba(0,212,160,0.08)", border: "1px solid rgba(0,212,160,0.42)", color: "#00d4a0",
           fontSize: ".72rem", fontWeight: 700,
         }}>
           Launch {rule.hunt_type.replace("_", " ")}
@@ -492,8 +491,9 @@ export default function TriageRulesPage() {
         {evalMsg && (
           <div style={{
             padding: ".7rem 1rem", borderRadius: 8,
-            background: evalMsg.startsWith("Error") ? "#fee2e2" : "#d1fae5",
-            color: evalMsg.startsWith("Error") ? "#7f1d1d" : "#065f46",
+            background: evalMsg.startsWith("Error") ? "rgba(255,77,114,0.08)" : "rgba(0,212,160,0.08)",
+            border: evalMsg.startsWith("Error") ? "1px solid rgba(255,77,114,0.42)" : "1px solid rgba(0,212,160,0.42)",
+            color: evalMsg.startsWith("Error") ? "#ff4d72" : "#00d4a0",
             fontSize: ".82rem",
           }}>
             {evalMsg}

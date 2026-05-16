@@ -115,6 +115,8 @@ class OpenVASConnector(BaseConnector):
         secret = self._read_secret(getattr(client, "api_key_vault_path", None))
         if secret:
             return secret
+        if self._fallback_secret:
+            return self._fallback_secret
         return {}
 
     def _vault_path(self) -> str | None:

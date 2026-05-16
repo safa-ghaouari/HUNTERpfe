@@ -84,3 +84,21 @@ class ClientOnboardResponse(BaseModel):
     connector_ids: list[UUID] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)
+
+
+# ── Provision (simplified JWT-only onboarding) ─────────────────────────────────
+
+class ClientProvisionRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=255, description="Display name shown in HUNTER")
+    company_name: str = Field(min_length=1, max_length=255, description="Legal/company name")
+    email: str = Field(min_length=3, max_length=320, description="Login email for the client user")
+    password: str = Field(min_length=8, max_length=256, description="Initial login password")
+
+
+class ClientProvisionResponse(BaseModel):
+    client: ClientResponse
+    user_id: UUID
+    user_email: str
+    login_url: str = Field(description="URL the client should use to log in")
+
+    model_config = ConfigDict(from_attributes=True)

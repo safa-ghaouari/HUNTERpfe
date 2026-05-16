@@ -15,6 +15,12 @@ class HuntingJobCreateRequest(BaseModel):
     theme: str | None = Field(default=None, min_length=1, max_length=255)
     period_days: int | None = Field(default=None, ge=1, le=365)
     seed_text: str | None = Field(default=None, min_length=1, max_length=20000)
+    platform: str | None = Field(
+        default=None,
+        max_length=64,
+        description="Which client integration to pull from (e.g. 'wazuh', 'secureworks'). "
+                    "Must match a configured ClientIntegration.platform for the chosen client.",
+    )
     params: dict[str, Any] = Field(default_factory=dict)
 
 

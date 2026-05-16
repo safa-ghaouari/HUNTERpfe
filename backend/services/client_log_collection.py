@@ -10,7 +10,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.integrations.secureworks_client import pull_alerts_for_client
+from backend.integrations.vault_client import VaultSecretError, read_secret
 from backend.models.client import Client
+from backend.models.client_integration import ClientIntegration
 from backend.models.enums import SourceType
 from backend.models.source import Source
 from backend.schemas.log_ingestion import ClientLogCollectionRequest, ClientLogEntry
@@ -104,6 +106,35 @@ def _record_source_failure(source: Source, *, error: Exception, failed_at: datet
     )
 
 
+async def _resolve_integration(
+    session: AsyncSession,
+    client_id: UUID,
+    platform: str,
+) -> tuple[dict, dict]:
+    """Load a ClientIntegration's config + secrets.
+
+    Returns (config_dict, secrets_dict). Raises ValueError if not configured.
+    """
+    stmt = select(ClientIntegration).where(
+        ClientIntegration.client_id == client_id,
+        ClientIntegration.platform == platform,
+        ClientIntegration.is_enabled == True,  # noqa: E712
+    )
+    integration = (await session.execute(stmt)).scalar_one_or_none()
+    if integration is None:
+        raise ValueError(
+            f"Client {client_id} has no enabled '{platform}' integration. "
+            f"Ask the client to configure it via /client/integrations."
+        )
+    if not integration.vault_path:
+        raise ValueError(f"Integration '{platform}' has no Vault path — re-save credentials.")
+    try:
+        secrets = read_secret(integration.vault_path) or {}
+    except VaultSecretError as exc:
+        raise ValueError(f"Could not read '{platform}' credentials from Vault: {exc}") from exc
+    return (integration.config or {}, secrets)
+
+
 def _collect_source_logs(source: Source, client: Client, limit: int) -> list[ClientLogEntry]:
     if source.type == SourceType.MANUAL:
         payload_text = _read_source_payload(source)
@@ -133,8 +164,85 @@ async def collect_client_logs(
     session: AsyncSession,
     *,
     client_id: UUID,
-    payload: ClientLogCollectionRequest,
+    payload: ClientLogCollectionRequest | None = None,
+    platform: str | None = None,
 ) -> dict:
+    # ── Platform fast-path: pull directly from a ClientIntegration ────────────
+    if platform is not None:
+        client_statement = select(Client).where(Client.id == client_id)
+        _require_active_client(
+            (await session.execute(client_statement)).scalar_one_or_none(),
+            client_id,
+        )
+        config, _secrets = await _resolve_integration(session, client_id, platform)
+        limit = payload.limit if payload is not None else 200
+
+        if platform == "secureworks":
+            vault_path_row = (await session.execute(
+                select(ClientIntegration.vault_path).where(
+                    ClientIntegration.client_id == client_id,
+                    ClientIntegration.platform == platform,
+                )
+            )).scalar_one_or_none()
+            api_base_url = config.get("api_base_url") or config.get("url")
+            alerts = await asyncio.to_thread(
+                pull_alerts_for_client,
+                vault_path_row,
+                api_base_url,
+            )
+            secureworks_logs = build_secureworks_log_records(
+                alerts, limit=limit, source_name=platform, event_type="secureworks_alert",
+            )
+            collected_logs = [ClientLogEntry.model_validate(item) for item in secureworks_logs]
+
+        elif platform == "openvas":
+            from backend.integrations.openvas_client import pull_scan_results_for_client
+            vault_path_row = (await session.execute(
+                select(ClientIntegration.vault_path).where(
+                    ClientIntegration.client_id == client_id,
+                    ClientIntegration.platform == platform,
+                )
+            )).scalar_one_or_none()
+            url = config.get("url") or config.get("openvas_url")
+            findings = await asyncio.to_thread(
+                pull_scan_results_for_client,
+                vault_path_row,
+                url,
+            )
+            collected_logs = [
+                ClientLogEntry(
+                    message=f"{f.get('name', 'OpenVAS finding')} — severity {f.get('severity', 'N/A')}",
+                    event_type="openvas_finding",
+                    source=platform,
+                    raw_event=f,
+                )
+                for f in findings[:limit]
+            ]
+
+        else:
+            raise NotImplementedError(f"Pull adapter for '{platform}' not yet implemented")
+
+        if not collected_logs:
+            raise ValueError(f"No logs collected from '{platform}' integration.")
+
+        index_name, ingested_count = await asyncio.to_thread(
+            ingest_client_logs,
+            client_id,
+            collected_logs,
+        )
+        return {
+            "client_id": client_id,
+            "index_name": index_name,
+            "ingested_count": ingested_count,
+            "source_ids": [],
+            "sources_processed": 1,
+            "notes": [f"collected {ingested_count} records via '{platform}' integration"],
+        }
+
+    # ── Legacy path: Source rows ───────────────────────────────────────────────
+    if payload is None:
+        payload = ClientLogCollectionRequest()
+
     client_statement = select(Client).where(Client.id == client_id)
     client = _require_active_client(
         (await session.execute(client_statement)).scalar_one_or_none(),

@@ -5,6 +5,7 @@ export const clients = {
   get: (id) => api.get(`/admin/clients/${id}`),
   create: (data) => api.post("/admin/clients", data),
   onboard: (data) => api.post("/admin/clients/onboard", data),
+  provision: (payload) => api.post("/admin/clients/provision", payload),
   update: (id, data) => api.patch(`/admin/clients/${id}`, data),
   delete: (id) => api.delete(`/admin/clients/${id}`),
   users: (id) => api.get(`/admin/clients/${id}/users`),

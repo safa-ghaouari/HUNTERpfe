@@ -374,7 +374,19 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
     report_id = None
     alerts_created = 0
     impacted_assets = 0
+    platform = (job.params or {}).get("platform")
     if job.client_id is not None:
+        if platform:
+            from backend.services.client_log_collection import collect_client_logs
+            try:
+                await collect_client_logs(
+                    session,
+                    client_id=job.client_id,
+                    platform=platform,
+                )
+            except Exception as _collect_exc:
+                notes.append(f"platform log collection for '{platform}' failed: {_collect_exc}")
+
         created_alerts = await correlate_iocs_for_client(
             session,
             client_id=job.client_id,

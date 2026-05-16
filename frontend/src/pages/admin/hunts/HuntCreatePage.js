@@ -2,27 +2,19 @@ import React, { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import AdminLayout from "../../../components/layouts/AdminLayout";
 import {
-  FormField, FormInput, FormSelect, FormTextarea, LoadingState,
+  FormField, FormInput, FormTextarea, LoadingState,
   Panel, PortalPageHeader, useToast,
 } from "../../../components/PortalShell";
 import { hunts } from "../../../services/huntsApi";
 import { clients } from "../../../services/clientsApi";
 import { hypotheses } from "../../../services/hypothesisApi";
+import { SEVERITY_PALETTE } from "../../../utils/badgeUtils";
 
 const JOB_TYPE_OPTS = [
-  { value: "full_hunt",   label: "Full hunt — collection → NLP → correlation → report (recommended)" },
-  { value: "collection",  label: "Collection only — fetch CTI feeds" },
-  { value: "nlp",         label: "NLP only — extract IoCs from existing data" },
-  { value: "correlation", label: "Correlation only — match IoCs against client logs" },
-  { value: "report_gen",  label: "Report generation only" },
+  { value: "full_hunt", label: "Full hunt — all 5 phases (recommended)" },
 ];
 
-const SEVERITY_COLOR = {
-  critical: { bg: "#fee2e2", text: "#7f1d1d" },
-  high:     { bg: "#fef3c7", text: "#92400e" },
-  medium:   { bg: "#dbeafe", text: "#1e3a5f" },
-  low:      { bg: "#d1fae5", text: "#065f46" },
-};
+const SEVERITY_COLOR = SEVERITY_PALETTE;
 
 export default function HuntCreatePage() {
   const navigate        = useNavigate();
@@ -117,7 +109,7 @@ export default function HuntCreatePage() {
     );
   }
 
-  const sev = hypothesis ? (SEVERITY_COLOR[hypothesis.severity_hint] || SEVERITY_COLOR.medium) : null;
+  const sev = hypothesis ? (SEVERITY_COLOR[hypothesis.severity_hint] || SEVERITY_COLOR.info) : null;
 
   return (
     <AdminLayout>
@@ -157,7 +149,7 @@ export default function HuntCreatePage() {
           {hypothesis && (
             <div style={{
               padding: "1rem 1.2rem", borderRadius: 10, marginBottom: "1.25rem",
-              background: sev.bg, border: `1px solid ${sev.text}22`,
+              background: sev.bg, border: `1px solid ${sev.border}`,
               display: "flex", flexDirection: "column", gap: ".5rem",
             }}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: ".5rem" }}>
@@ -165,9 +157,9 @@ export default function HuntCreatePage() {
                   {hypothesis.attack_name}
                 </div>
                 <span style={{
-                  fontSize: ".68rem", fontWeight: 700,
-                  padding: ".15rem .45rem", borderRadius: 999,
-                  background: sev.text + "22", color: sev.text,
+                  fontSize: ".68rem", fontWeight: 700, letterSpacing: ".02em",
+                  padding: ".15rem .48rem", borderRadius: 999,
+                  background: sev.bg, color: sev.text, border: `1px solid ${sev.border}`,
                 }}>
                   {hypothesis.severity_hint.toUpperCase()}
                 </span>
@@ -178,14 +170,16 @@ export default function HuntCreatePage() {
               <div style={{ display: "flex", gap: ".4rem", flexWrap: "wrap", marginTop: ".25rem" }}>
                 <span style={{
                   fontSize: ".68rem", fontWeight: 600, padding: ".12rem .4rem",
-                  borderRadius: 4, background: sev.text + "18", color: sev.text, fontFamily: "monospace",
+                  borderRadius: 4, background: "transparent", color: sev.text,
+                  border: `1px solid ${sev.border}`, fontFamily: "monospace",
                 }}>
                   {hypothesis.mitre_technique_id}
                 </span>
                 {hypothesis.observable_types.map((t) => (
                   <span key={t} style={{
                     fontSize: ".65rem", fontWeight: 600, padding: ".1rem .35rem",
-                    borderRadius: 4, background: sev.text + "12", color: sev.text,
+                    borderRadius: 4, background: "transparent", color: sev.text,
+                    border: `1px solid ${sev.border}`,
                     textTransform: "uppercase", letterSpacing: ".04em",
                   }}>
                     {t}
@@ -200,8 +194,13 @@ export default function HuntCreatePage() {
           )}
 
           <Panel title="Hunt configuration">
-            <FormField label="Hunt type" required>
-              <FormSelect value={jobType} onChange={setJobType} options={JOB_TYPE_OPTS} />
+            <FormField label="Hunt type">
+              <div style={{
+                padding: ".5rem .75rem", borderRadius: 6, fontSize: ".88rem",
+                background: "var(--surface-2)", color: "var(--text-1)", border: "1px solid var(--border-1)",
+              }}>
+                Full hunt — all 5 phases
+              </div>
             </FormField>
 
             <FormField

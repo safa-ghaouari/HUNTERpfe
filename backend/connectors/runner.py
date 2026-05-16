@@ -13,6 +13,7 @@ from backend.config import settings
 from backend.connectors.errors import ConnectorError
 from backend.connectors.health import update_connector_health
 from backend.connectors.registry import connector_key, get_connector_class
+from backend.integrations.vault_client import read_secret
 from backend.models.connectors import (
     ClientConnector,
     ConnectorAuthProfile,
@@ -24,13 +25,27 @@ from backend.services.access_methods.access_method_service import AccessMethodSe
 from backend.services.normalized_ingestion import store_connector_records
 from backend.services.secrets import sanitize_error_message
 
+# Maps connector template names (lowercased) to integration catalog keys
+_TEMPLATE_TO_INTEGRATION_KEY: dict[str, str] = {
+    "openvas / greenbone": "openvas",
+    "wazuh": "wazuh",
+    "wazuh siem": "wazuh",
+    "secureworks taegis xdr": "secureworks",
+    "fortinet fortigate": "fortinet",
+    "elastic siem": "elastic",
+    "splunk": "splunk",
+    "microsoft sentinel": "microsoft_sentinel",
+    "crowdstrike falcon": "crowdstrike",
+    "sentinelone": "sentinelone",
+}
+
 
 class ConnectorRunner:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
     async def test_connection(self, connector_id: UUID) -> dict[str, Any]:
-        connector, auth_profile, endpoints, mappings, legacy_config = await self._load_connector_parts(connector_id)
+        connector, auth_profile, endpoints, mappings, legacy_config, integration_secret = await self._load_connector_parts(connector_id)
 
         # Step 1: check network access
         access_result = await AccessMethodService(self.session).check_connector_access(connector)
@@ -45,7 +60,7 @@ class ConnectorRunner:
             }
 
         # Step 2: test API authentication
-        implementation = self._build(connector, auth_profile, endpoints, mappings, legacy_config)
+        implementation = self._build(connector, auth_profile, endpoints, mappings, legacy_config, integration_secret)
         started = datetime.now(timezone.utc)
         try:
             result = implementation.test_connection()
@@ -85,7 +100,7 @@ class ConnectorRunner:
         end_time: datetime | None = None,
         created_by: UUID | None = None,
     ) -> dict[str, Any]:
-        connector, auth_profile, endpoints, mappings, legacy_config = await self._load_connector_parts(connector_id)
+        connector, auth_profile, endpoints, mappings, legacy_config, integration_secret = await self._load_connector_parts(connector_id)
 
         # Check network access before starting a full run
         access_result = await AccessMethodService(self.session).check_connector_access(connector)
@@ -103,7 +118,7 @@ class ConnectorRunner:
                 "error_message": access_result.get("message"),
             }
 
-        implementation = self._build(connector, auth_profile, endpoints, mappings, legacy_config)
+        implementation = self._build(connector, auth_profile, endpoints, mappings, legacy_config, integration_secret)
         run = ConnectorRun(connector_id=connector.id, status="running", created_by=created_by)
         self.session.add(run)
         await self.session.flush()
@@ -173,6 +188,7 @@ class ConnectorRunner:
         list[ConnectorEndpoint],
         list[ConnectorFieldMapping],
         object | None,
+        dict,
     ]:
         connector = await self.session.get(ClientConnector, connector_id)
         if connector is None:
@@ -193,7 +209,8 @@ class ConnectorRunner:
             )
         ).scalars().all())
         legacy_config = await self._load_legacy_config(connector)
-        return connector, auth_profile, endpoints, mappings, legacy_config
+        integration_secret = self._load_integration_secret(connector)
+        return connector, auth_profile, endpoints, mappings, legacy_config, integration_secret
 
     async def _load_legacy_config(self, connector: ClientConnector) -> object | None:
         keys = {
@@ -218,6 +235,7 @@ class ConnectorRunner:
         endpoints: list[ConnectorEndpoint],
         mappings: list[ConnectorFieldMapping],
         legacy_config: object | None,
+        fallback_secret: dict | None = None,
     ):
         connector_cls = get_connector_class(connector.template)
         return connector_cls(
@@ -227,6 +245,20 @@ class ConnectorRunner:
             endpoints=endpoints,
             mappings=mappings,
             legacy_config=legacy_config,
+            fallback_secret=fallback_secret or {},
             timeout=settings.connector_timeout_seconds,
             max_retries=settings.connector_max_retries,
         )
+
+    def _load_integration_secret(self, connector: ClientConnector) -> dict:
+        """Load credentials the client saved via their integration portal as a fallback."""
+        try:
+            client_id = connector.environment.client_id
+            template_name = (getattr(connector.template, "name", None) or "").lower()
+            integration_key = _TEMPLATE_TO_INTEGRATION_KEY.get(template_name)
+            if not integration_key or not client_id:
+                return {}
+            vault_path = f"secret/integrations/{client_id}/{integration_key}"
+            return read_secret(vault_path) or {}
+        except Exception:
+            return {}

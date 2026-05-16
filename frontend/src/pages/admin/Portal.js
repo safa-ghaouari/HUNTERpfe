@@ -18,7 +18,6 @@ const ADMIN_ITEMS = [
   { key: "sources", label: "Sources", icon: "sources", section: "operations" },
   { key: "collections", label: "Collections", icon: "collections", section: "operations" },
   { key: "jobs", label: "Hunting Jobs", icon: "jobs", section: "intelligence" },
-  { key: "iocs", label: "IoC Center", icon: "iocs", section: "intelligence" },
   { key: "correlation", label: "Correlation", icon: "jobs", section: "intelligence" },
   { key: "alerts", label: "Alerts", icon: "alerts", section: "intelligence" },
   { key: "reports", label: "Reports", icon: "reports", section: "intelligence" },
@@ -158,14 +157,14 @@ function sortNewest(items) {
 
 // ─── Dashboard ────────────────────────────────────────────────────────────────
 function AdminDashboardView({ navTo }) {
-  const [data, setData] = useState({ clients: [], sources: [], jobs: [], alerts: [], iocs: [], reports: [] });
+  const [data, setData] = useState({ clients: [], sources: [], jobs: [], alerts: [], reports: [] });
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     Promise.all([
-      clients.list(), sources.list(), hunting.list(), alerts.list(), iocs.list({ limit: 8 }), reports.list(),
-    ]).then(([c, s, j, a, i, r]) => {
-      setData({ clients: c.data, sources: s.data, jobs: j.data, alerts: a.data, iocs: i.data, reports: r.data });
+      clients.list(), sources.list(), hunting.list(), alerts.list(), reports.list(),
+    ]).then(([c, s, j, a, r]) => {
+      setData({ clients: c.data, sources: s.data, jobs: j.data, alerts: a.data, reports: r.data });
     }).finally(() => setLoading(false));
   }, []);
 
@@ -244,17 +243,6 @@ function AdminDashboardView({ navTo }) {
           )}
         </Panel>
 
-        <Panel title="Newest IoCs" subtitle="Latest extracted indicators"
-          actions={<button className="portal-button portal-button--secondary" onClick={() => navTo("iocs")}>View all</button>}>
-          {data.iocs.length === 0 ? <EmptyState label="No IoCs yet." /> : (
-            <DataTable rowKey="id" rows={data.iocs} columns={[
-              { key: "value", label: "Indicator" },
-              { key: "type", label: "Type", render: (v) => tc(v) },
-              { key: "severity", label: "Severity", render: (v) => <StatusPill tone={severityTone(v)}>{tc(v)}</StatusPill> },
-              { key: "first_seen_at", label: "First Seen", render: fdt },
-            ]} />
-          )}
-        </Panel>
       </div>
     </div>
   );
@@ -1135,9 +1123,6 @@ function AdminLaunchCenterView({ navTo }) {
                   <button className="portal-button portal-button--secondary portal-button--sm" type="button" onClick={() => navTo("jobs")}>
                     Open Jobs
                   </button>
-                  <button className="portal-button portal-button--secondary portal-button--sm" type="button" onClick={() => navTo("iocs")}>
-                    IoC Center
-                  </button>
                   <button className="portal-button portal-button--secondary portal-button--sm" type="button" onClick={() => navTo("reports")}>
                     Reports
                   </button>
@@ -1358,116 +1343,6 @@ function AdminHuntingView({ navTo }) {
             {detail.result_summary && (
               <div className="detail-json"><div className="detail-json__label">Result summary</div>
                 <pre>{JSON.stringify(detail.result_summary, null, 2)}</pre></div>
-            )}
-          </div>
-        </Drawer>
-      )}
-    </div>
-  );
-}
-
-// ─── IoC Center ───────────────────────────────────────────────────────────────
-function AdminIoCsView() {
-  const toast = useToast();
-  const [data, setData] = useState([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [typeFilter, setTypeFilter] = useState(null);
-  const [severityFilter, setSeverityFilter] = useState(null);
-  const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
-  const [detail, setDetail] = useState(null);
-  const [enriching, setEnriching] = useState(null);
-
-  const load = useCallback((pg = 1) => {
-    setLoading(true);
-    const params = { limit: PER_PAGE, offset: (pg - 1) * PER_PAGE };
-    if (typeFilter) params.type = typeFilter;
-    if (severityFilter) params.severity = severityFilter;
-    iocs.list(params).then((r) => { setData(r.data); setTotal(r.data.length < PER_PAGE ? (pg - 1) * PER_PAGE + r.data.length : pg * PER_PAGE + 1); setError(""); })
-      .catch((e) => setError(e.response?.data?.detail || "Failed")).finally(() => setLoading(false));
-  }, [typeFilter, severityFilter]);
-
-  useEffect(() => { setPage(1); load(1); }, [load]);
-
-  const handlePageChange = (p) => { setPage(p); load(p); };
-
-  const handleEnrich = async (ioc) => {
-    setEnriching(ioc.id);
-    try {
-      const r = await iocs.enrich(ioc.id);
-      toast("IoC enriched", "success");
-      if (detail?.id === ioc.id) setDetail((prev) => ({ ...prev, enrichment: r.data.enrichment }));
-      load(page);
-    } catch (e) { toast(e.response?.data?.detail || "Enrichment failed", "error"); }
-    finally { setEnriching(null); }
-  };
-
-  const TYPE_OPTS = ["ip","domain","url","md5","sha1","sha256","email","filename","cve","mutex","other"].map((v) => ({ value: v, label: v.toUpperCase() }));
-  const SEV_OPTS = ["critical","high","medium","low","info"].map((v) => ({ value: v, label: tc(v) }));
-
-  const filtered = data.filter((i) => !search || i.value.toLowerCase().includes(search.toLowerCase()));
-
-  return (
-    <div className="portal-page-grid">
-      <PortalPageHeader eyebrow="Admin" title="IoC Center" subtitle="Extracted indicators of compromise." />
-      <Panel
-        title="Indicators"
-        actions={
-          <div className="panel-actions-row">
-            <SearchBar value={search} onChange={setSearch} placeholder="Filter by value…" />
-            <FilterSelect value={typeFilter} onChange={(v) => { setTypeFilter(v); setPage(1); }} options={TYPE_OPTS} placeholder="All types" />
-            <FilterSelect value={severityFilter} onChange={(v) => { setSeverityFilter(v); setPage(1); }} options={SEV_OPTS} placeholder="All severities" />
-            <button className="portal-button portal-button--secondary" onClick={() => load(page)}>Refresh</button>
-          </div>
-        }
-      >
-        {loading ? <LoadingState /> : error ? <ErrorState label="Could not load IoCs." detail={error} onRetry={() => load(page)} /> :
-          filtered.length === 0 ? <EmptyState label="No IoCs match your filters." /> : (
-            <>
-              <DataTable rowKey="id" rows={filtered} onRowClick={setDetail} columns={[
-                { key: "value", label: "Indicator", render: (v) => <code className="ioc-value">{v}</code> },
-                { key: "type", label: "Type", render: (v) => <span className="type-badge">{v.toUpperCase()}</span> },
-                { key: "severity", label: "Severity", render: (v) => <StatusPill tone={severityTone(v)}>{tc(v)}</StatusPill> },
-                { key: "confidence", label: "Confidence", render: (v) => <div className="confidence-bar"><div className="confidence-bar__fill" style={{ width: `${v}%` }} /><span>{v}%</span></div> },
-                { key: "tlp", label: "TLP", render: (v) => <span className={`tlp-badge tlp-badge--${v}`}>{v.toUpperCase()}</span> },
-                { key: "first_seen_at", label: "First Seen", render: fdt },
-                { key: "_actions", label: "", render: (_, row) => (
-                  <ActionMenu actions={[
-                    { label: "View details", onClick: () => setDetail(row) },
-                    { label: enriching === row.id ? "Enriching…" : "Enrich", onClick: () => handleEnrich(row), disabled: enriching === row.id },
-                  ]} />
-                )},
-              ]} />
-              <Pagination total={total} page={page} perPage={PER_PAGE} onChange={handlePageChange} />
-            </>
-          )}
-      </Panel>
-
-      {detail && (
-        <Drawer title={`IoC — ${detail.type.toUpperCase()}`} onClose={() => setDetail(null)}>
-          <div className="detail-section">
-            <div className="ioc-value-display">{detail.value}</div>
-            <DetailRow label="Type" value={detail.type.toUpperCase()} />
-            <DetailRow label="Severity" value={<StatusPill tone={severityTone(detail.severity)}>{tc(detail.severity)}</StatusPill>} />
-            <DetailRow label="Confidence" value={`${detail.confidence}%`} />
-            <DetailRow label="TLP" value={<span className={`tlp-badge tlp-badge--${detail.tlp}`}>{detail.tlp.toUpperCase()}</span>} />
-            <DetailRow label="Source type" value={tc(detail.source_type)} />
-            <DetailRow label="Active" value={detail.is_active ? "Yes" : "No"} />
-            <DetailRow label="First seen" value={fdt(detail.first_seen_at)} />
-            <DetailRow label="Last seen" value={fdt(detail.last_seen_at)} />
-            {detail.description && <div className="detail-description">{detail.description}</div>}
-            {detail.enrichment ? (
-              <div className="detail-json">
-                <div className="detail-json__label">Enrichment data</div>
-                <pre>{JSON.stringify(detail.enrichment, null, 2)}</pre>
-              </div>
-            ) : (
-              <button className="portal-button portal-button--secondary" style={{ marginTop: "1rem" }}
-                onClick={() => handleEnrich(detail)} disabled={enriching === detail.id}>
-                {enriching === detail.id ? "Enriching…" : "Enrich this IoC"}
-              </button>
             )}
           </div>
         </Drawer>
@@ -1879,7 +1754,6 @@ export default function AdminPortal() {
     sources: <AdminSourcesView />,
     collections: <AdminCollectionsView />,
     jobs: <AdminHuntingView navTo={(s) => navigate(`/admin/${s}`)} />,
-    iocs: <AdminIoCsView />,
     correlation: <AdminCorrelationView />,
     alerts: <AdminAlertsView />,
     reports: <AdminReportsView />,

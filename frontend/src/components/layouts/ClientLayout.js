@@ -12,6 +12,7 @@ const CLIENT_NAV_ITEMS = [
   { key: "iocs",            label: "Threat Intel",   icon: "iocs",      section: "main" },
   { key: "assets",          label: "Assets",         icon: "platform",  section: "main" },
   { key: "notifications",   label: "Notifications",  icon: "bell",      section: "main" },
+  { key: "integrations",   label: "Integrations",   icon: "connectors", section: "settings" },
 ];
 
 function deriveActiveKey(pathname) {

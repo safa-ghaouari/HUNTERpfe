@@ -74,6 +74,8 @@ def _build_job_params(payload: HuntingJobCreateRequest) -> dict:
         params.setdefault("source_id", str(payload.source_id))
     if payload.hypothesis_id is not None:
         params["hypothesis_id"] = str(payload.hypothesis_id)
+    if payload.platform:
+        params["platform"] = payload.platform
     return params
 
 

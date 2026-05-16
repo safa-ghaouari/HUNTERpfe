@@ -167,8 +167,8 @@ def pull_scan_results(
 def pull_scan_results_for_client(client_vault_path: str, openvas_url: str) -> list[dict[str, Any]]:
     """High-level helper: read creds from Vault then pull results."""
     secret = read_secret(client_vault_path) or {}
-    username = secret.get("openvas_username", "")
-    password = secret.get("openvas_password", "")
+    username = secret.get("openvas_username") or secret.get("username", "")
+    password = secret.get("openvas_password") or secret.get("password", "")
     if not username or not password:
         raise OpenVASClientError(_MISSING_CREDENTIALS_MESSAGE)
 

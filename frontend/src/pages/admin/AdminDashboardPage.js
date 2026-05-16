@@ -30,8 +30,30 @@ const JOB_TYPE_LABELS = {
 };
 
 const SEV_ORDER   = ["critical", "high", "medium", "low", "info"];
-const SEV_COLORS  = { critical: "var(--red)", high: "var(--amber)", medium: "var(--blue)", low: "var(--teal)", info: "var(--text-3)" };
-const SEV_BG      = { critical: "var(--red-soft)", high: "var(--amber-soft)", medium: "var(--blue-soft)", low: "var(--teal-soft)", info: "var(--border)" };
+
+// ── Premium cyber color system ────────────────────────────────────────────────
+// Each entry: bright (label / dot / line) + from/to (gradient start→end)
+const SEV_COLORS = {
+  critical: "#ef4444",
+  high:     "#f59e0b",
+  medium:   "#3b82f6",
+  low:      "#14b8a6",
+  info:     "#64748b",
+};
+const SEV_BG = {
+  critical: "rgba(239,68,68,.1)",
+  high:     "rgba(245,158,11,.1)",
+  medium:   "rgba(59,130,246,.1)",
+  low:      "rgba(20,184,166,.1)",
+  info:     "rgba(100,116,139,.08)",
+};
+const SEV_GRADIENT = {
+  critical: { from: "#7f1d1d", to: "#ef4444" },
+  high:     { from: "#78350f", to: "#f59e0b" },
+  medium:   { from: "#1e3a8a", to: "#3b82f6" },
+  low:      { from: "#134e4a", to: "#14b8a6" },
+  info:     { from: "#1e293b", to: "#64748b" },
+};
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 function rel(iso) {
@@ -144,24 +166,31 @@ function SeverityChart({ counts }) {
   const total = SEV_ORDER.reduce((s, k) => s + (counts[k] || 0), 0);
   if (total === 0) return <EmptyState label="No open alerts — your tenants are quiet." />;
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: ".6rem" }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: ".65rem" }}>
       {SEV_ORDER.map((sev) => {
         const val = counts[sev] || 0;
         const pct = total > 0 ? Math.round((val / total) * 100) : 0;
+        const { from, to } = SEV_GRADIENT[sev];
         return (
           <div key={sev} style={{ display: "flex", alignItems: "center", gap: ".75rem" }}>
-            <div style={{ width: "58px", fontSize: ".72rem", fontWeight: 700, color: SEV_COLORS[sev], textTransform: "uppercase", letterSpacing: ".06em", flexShrink: 0 }}>
+            <div style={{ width: 58, fontSize: ".7rem", fontWeight: 700, color: SEV_COLORS[sev], textTransform: "uppercase", letterSpacing: ".07em", flexShrink: 0 }}>
               {sev}
             </div>
-            <div style={{ flex: 1, height: "8px", background: "var(--bg-input)", borderRadius: "4px", overflow: "hidden" }}>
-              <div style={{ height: "100%", width: `${pct}%`, background: SEV_COLORS[sev], borderRadius: "4px", transition: "width .4s" }} />
+            <div style={{ flex: 1, height: 7, background: "rgba(255,255,255,.04)", borderRadius: 4, overflow: "hidden", boxShadow: "inset 0 1px 2px rgba(0,0,0,.3)" }}>
+              <div style={{
+                height: "100%", width: `${pct}%`,
+                background: `linear-gradient(90deg, ${from}, ${to})`,
+                borderRadius: 4,
+                transition: "width .45s cubic-bezier(.4,0,.2,1)",
+                boxShadow: pct > 0 ? `0 0 8px ${to}55` : "none",
+              }} />
             </div>
-            <div style={{ width: "36px", textAlign: "right", fontSize: ".78rem", fontWeight: 700, color: "var(--text-1)", flexShrink: 0 }}>{val}</div>
-            <div style={{ width: "34px", textAlign: "right", fontSize: ".7rem", color: "var(--text-3)", flexShrink: 0 }}>{pct}%</div>
+            <div style={{ width: 36, textAlign: "right", fontSize: ".78rem", fontWeight: 700, color: "var(--text-1)", flexShrink: 0 }}>{val}</div>
+            <div style={{ width: 34, textAlign: "right", fontSize: ".7rem", color: "var(--text-3)", flexShrink: 0 }}>{pct}%</div>
           </div>
         );
       })}
-      <div style={{ borderTop: "1px solid var(--border)", marginTop: ".25rem", paddingTop: ".5rem", display: "flex", justifyContent: "space-between", fontSize: ".72rem", color: "var(--text-3)" }}>
+      <div style={{ borderTop: "1px solid rgba(255,255,255,.06)", marginTop: ".25rem", paddingTop: ".5rem", display: "flex", justifyContent: "space-between", fontSize: ".72rem", color: "var(--text-3)" }}>
         <span>Total open</span>
         <span style={{ fontWeight: 700, color: "var(--text-1)" }}>{total}</span>
       </div>
@@ -170,38 +199,62 @@ function SeverityChart({ counts }) {
 }
 
 // ── IoC chart colours ────────────────────────────────────────────────────────
-const IOC_TYPE_COLORS = {
-  ip:       "#00d4aa",
-  domain:   "#4a9eff",
-  url:      "#f59e0b",
-  cve:      "#ef4444",
-  md5:      "#a855f7",
-  sha1:     "#7c3aed",
-  sha256:   "#6366f1",
-  email:    "#22c55e",
-  filename: "#64748b",
+// Coordinated cyber palette: each type owns a consistent hue family
+const IOC_TYPE_GRADIENT = {
+  ip:       { from: "#0e7490", to: "#22d3ee" },  // teal / turquoise
+  domain:   { from: "#1e40af", to: "#60a5fa" },  // blue
+  url:      { from: "#92400e", to: "#fbbf24" },  // warm amber / gold
+  cve:      { from: "#991b1b", to: "#f87171" },  // danger red / coral
+  md5:      { from: "#6d28d9", to: "#c084fc" },  // violet
+  sha256:   { from: "#3730a3", to: "#818cf8" },  // indigo
+  sha1:     { from: "#5b21b6", to: "#a78bfa" },  // purple
+  email:    { from: "#065f46", to: "#34d399" },  // emerald
+  filename: { from: "#1e293b", to: "#475569" },  // steel gray
 };
+const IOC_TYPE_COLORS = Object.fromEntries(
+  Object.entries(IOC_TYPE_GRADIENT).map(([k, g]) => [k, g.to])
+);
 const IOC_TYPE_LABELS = {
   ip: "IP", domain: "Domain", url: "URL", cve: "CVE",
   md5: "MD5", sha1: "SHA-1", sha256: "SHA-256", email: "Email", filename: "Filename",
 };
+
+// CTI source semantic colours — stable across reorderings
+const SOURCE_GRADIENT = {
+  abuse_ch:    { from: "#0e7490", to: "#22d3ee" },  // teal / cyan
+  rss:         { from: "#1e40af", to: "#60a5fa" },  // blue
+  otx:         { from: "#6d28d9", to: "#c084fc" },  // violet
+  nvd:         { from: "#92400e", to: "#fbbf24" },  // amber
+  circl:       { from: "#881337", to: "#fb7185" },  // coral / rose
+  secureworks: { from: "#7f1d1d", to: "#f87171" },  // red
+  manual:      { from: "#1e293b", to: "#475569" },  // neutral
+  wazuh:       { from: "#065f46", to: "#34d399" },  // emerald
+};
+const SOURCE_COLORS = Object.fromEntries(
+  Object.entries(SOURCE_GRADIENT).map(([k, g]) => [k, g.to])
+);
 const SOURCE_LABELS = {
   rss: "RSS Feeds", otx: "AlienVault OTX", nvd: "NVD / CVEs",
   circl: "CIRCL", abuse_ch: "Abuse.ch", manual: "Manual",
   secureworks: "Secureworks", wazuh: "Wazuh",
 };
-const IOC_SEV_COLORS = {
-  critical: "#ef4444", high: "#f59e0b", medium: "#4a9eff", low: "#00d4aa", info: "#64748b",
-};
 
+// IoC severity reuses the main semantic palette for consistency
+const IOC_SEV_COLORS    = SEV_COLORS;
+const IOC_SEV_GRADIENT  = SEV_GRADIENT;
+
+// Shared tooltip skin — dark glass with teal accent border
 const CHART_TOOLTIP_STYLE = {
-  backgroundColor: "var(--bg-card, #1a2332)",
-  border: "1px solid var(--border, #2a3a4a)",
+  backgroundColor: "#0a0f1a",
+  border: "1px solid rgba(34,211,238,.18)",
   borderRadius: "8px",
-  color: "var(--text-1, #e2e8f0)",
+  color: "#e2e8f0",
   fontSize: "12px",
   padding: "8px 12px",
+  boxShadow: "0 8px 32px rgba(0,0,0,.55)",
 };
+const CHART_LABEL_STYLE = { color: "#64748b", fontWeight: 600 };
+const CHART_ITEM_STYLE  = { color: "#e2e8f0", fontWeight: 700 };
 
 // ── IoC by Type donut ────────────────────────────────────────────────────────
 function IocTypeDonut({ byType }) {
@@ -217,43 +270,68 @@ function IocTypeDonut({ byType }) {
       <div style={{ flexShrink: 0, width: 160, height: 160 }}>
         <ResponsiveContainer width="100%" height="100%">
           <PieChart>
+            <defs>
+              {Object.entries(IOC_TYPE_GRADIENT).map(([key, { from, to }]) => (
+                <linearGradient key={key} id={`ioc-grad-${key}`} x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stopColor={to} stopOpacity={0.95} />
+                  <stop offset="100%" stopColor={from} stopOpacity={1} />
+                </linearGradient>
+              ))}
+            </defs>
             <Pie
               data={data}
               cx="50%" cy="50%"
-              innerRadius={48} outerRadius={72}
+              innerRadius={50} outerRadius={74}
               paddingAngle={2}
               dataKey="value"
-              strokeWidth={0}
+              stroke="rgba(8,14,28,.7)"
+              strokeWidth={1.5}
             >
               {data.map((entry) => (
-                <Cell key={entry.key} fill={IOC_TYPE_COLORS[entry.key] || "#64748b"} />
+                <Cell
+                  key={entry.key}
+                  fill={`url(#ioc-grad-${entry.key})`}
+                />
               ))}
             </Pie>
             <Tooltip
               contentStyle={CHART_TOOLTIP_STYLE}
-              formatter={(v, name) => [`${v} (${Math.round((v / total) * 100)}%)`, name]}
+              labelStyle={CHART_LABEL_STYLE}
+              itemStyle={CHART_ITEM_STYLE}
+              formatter={(v, name) => [`${v.toLocaleString()} · ${Math.round((v / total) * 100)}%`, name]}
             />
           </PieChart>
         </ResponsiveContainer>
       </div>
-      <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: ".45rem" }}>
+      <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: ".5rem" }}>
         {data.map((entry) => {
           const pct = Math.round((entry.value / total) * 100);
+          const grad = IOC_TYPE_GRADIENT[entry.key] || { from: "#1e293b", to: "#475569" };
           return (
             <div key={entry.key} style={{ display: "flex", alignItems: "center", gap: ".5rem" }}>
-              <div style={{ width: 8, height: 8, borderRadius: "50%", background: IOC_TYPE_COLORS[entry.key] || "#64748b", flexShrink: 0 }} />
+              <div style={{
+                width: 8, height: 8, borderRadius: "50%",
+                background: `linear-gradient(135deg, ${grad.to}, ${grad.from})`,
+                flexShrink: 0,
+                boxShadow: `0 0 4px ${grad.to}88`,
+              }} />
               <div style={{ width: 52, fontSize: ".7rem", fontWeight: 700, color: "var(--text-1)", letterSpacing: ".04em" }}>
                 {IOC_TYPE_LABELS[entry.key] || entry.key.toUpperCase()}
               </div>
-              <div style={{ flex: 1, height: 4, background: "var(--bg-input, #0d1824)", borderRadius: 2, overflow: "hidden" }}>
-                <div style={{ height: "100%", width: `${pct}%`, background: IOC_TYPE_COLORS[entry.key] || "#64748b", borderRadius: 2, transition: "width .4s" }} />
+              <div style={{ flex: 1, height: 5, background: "rgba(255,255,255,.04)", borderRadius: 3, overflow: "hidden", boxShadow: "inset 0 1px 2px rgba(0,0,0,.25)" }}>
+                <div style={{
+                  height: "100%", width: `${pct}%`,
+                  background: `linear-gradient(90deg, ${grad.from}, ${grad.to})`,
+                  borderRadius: 3,
+                  transition: "width .45s cubic-bezier(.4,0,.2,1)",
+                }} />
               </div>
-              <div style={{ width: 36, textAlign: "right", fontSize: ".72rem", fontWeight: 700, color: "var(--text-1)", flexShrink: 0 }}>{entry.value}</div>
+              <div style={{ width: 36, textAlign: "right", fontSize: ".72rem", fontWeight: 700, color: "var(--text-1)", flexShrink: 0 }}>{entry.value.toLocaleString()}</div>
               <div style={{ width: 32, textAlign: "right", fontSize: ".68rem", color: "var(--text-3)", flexShrink: 0 }}>{pct}%</div>
             </div>
           );
         })}
-        <div style={{ borderTop: "1px solid var(--border)", marginTop: ".2rem", paddingTop: ".4rem", display: "flex", justifyContent: "space-between", fontSize: ".7rem", color: "var(--text-3)" }}>
+        <div style={{ borderTop: "1px solid rgba(255,255,255,.06)", marginTop: ".2rem", paddingTop: ".4rem", display: "flex", justifyContent: "space-between", fontSize: ".7rem", color: "var(--text-3)" }}>
           <span>Total IoCs</span>
           <span style={{ fontWeight: 700, color: "var(--text-1)" }}>{total.toLocaleString()}</span>
         </div>
@@ -269,22 +347,29 @@ function IocSeverityBars({ bySeverity }) {
   const total = order.reduce((s, k) => s + (bySeverity[k] || 0), 0);
   if (total === 0) return <EmptyState label="No IoCs with severity ratings yet." />;
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: ".55rem" }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: ".6rem" }}>
       {order.map((sev) => {
         const val = bySeverity[sev] || 0;
         const pct = total > 0 ? Math.round((val / total) * 100) : 0;
+        const { from, to } = IOC_SEV_GRADIENT[sev];
         return (
           <div key={sev} style={{ display: "flex", alignItems: "center", gap: ".65rem" }}>
-            <div style={{ width: 56, fontSize: ".7rem", fontWeight: 700, color: IOC_SEV_COLORS[sev], textTransform: "uppercase", letterSpacing: ".06em", flexShrink: 0 }}>{sev}</div>
-            <div style={{ flex: 1, height: 6, background: "var(--bg-input, #0d1824)", borderRadius: 3, overflow: "hidden" }}>
-              <div style={{ height: "100%", width: `${pct}%`, background: IOC_SEV_COLORS[sev], borderRadius: 3, transition: "width .5s" }} />
+            <div style={{ width: 56, fontSize: ".7rem", fontWeight: 700, color: IOC_SEV_COLORS[sev], textTransform: "uppercase", letterSpacing: ".07em", flexShrink: 0 }}>{sev}</div>
+            <div style={{ flex: 1, height: 7, background: "rgba(255,255,255,.04)", borderRadius: 4, overflow: "hidden", boxShadow: "inset 0 1px 2px rgba(0,0,0,.3)" }}>
+              <div style={{
+                height: "100%", width: `${pct}%`,
+                background: `linear-gradient(90deg, ${from}, ${to})`,
+                borderRadius: 4,
+                transition: "width .45s cubic-bezier(.4,0,.2,1)",
+                boxShadow: pct > 0 ? `0 0 8px ${to}55` : "none",
+              }} />
             </div>
-            <div style={{ width: 38, textAlign: "right", fontSize: ".75rem", fontWeight: 700, color: "var(--text-1)", flexShrink: 0 }}>{val}</div>
+            <div style={{ width: 38, textAlign: "right", fontSize: ".75rem", fontWeight: 700, color: "var(--text-1)", flexShrink: 0 }}>{val.toLocaleString()}</div>
             <div style={{ width: 32, textAlign: "right", fontSize: ".68rem", color: "var(--text-3)", flexShrink: 0 }}>{pct}%</div>
           </div>
         );
       })}
-      <div style={{ borderTop: "1px solid var(--border)", marginTop: ".2rem", paddingTop: ".4rem", display: "flex", justifyContent: "space-between", fontSize: ".7rem", color: "var(--text-3)" }}>
+      <div style={{ borderTop: "1px solid rgba(255,255,255,.06)", marginTop: ".2rem", paddingTop: ".4rem", display: "flex", justifyContent: "space-between", fontSize: ".7rem", color: "var(--text-3)" }}>
         <span>Total rated</span>
         <span style={{ fontWeight: 700, color: "var(--text-1)" }}>{total.toLocaleString()}</span>
       </div>
@@ -293,24 +378,38 @@ function IocSeverityBars({ bySeverity }) {
 }
 
 // ── CTI Source feed bars ─────────────────────────────────────────────────────
+// Fallback gradient for sources not in the semantic map
+const _FALLBACK_GRADS = [
+  { from: "#0e7490", to: "#22d3ee" }, { from: "#1e40af", to: "#60a5fa" },
+  { from: "#6d28d9", to: "#c084fc" }, { from: "#92400e", to: "#fbbf24" },
+  { from: "#881337", to: "#fb7185" }, { from: "#065f46", to: "#34d399" },
+  { from: "#3730a3", to: "#818cf8" }, { from: "#1e293b", to: "#475569" },
+];
+
 function SourceFeedBars({ bySource }) {
   if (!bySource || !Object.keys(bySource).length) return <EmptyState label="No source data yet." />;
   const entries = Object.entries(bySource).sort(([, a], [, b]) => b - a).slice(0, 8);
   const max = entries[0]?.[1] || 1;
-  const colors = ["#00d4aa", "#4a9eff", "#a855f7", "#f59e0b", "#ef4444", "#22c55e", "#6366f1", "#64748b"];
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: ".5rem" }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: ".55rem" }}>
       {entries.map(([src, count], i) => {
         const pct = Math.round((count / max) * 100);
+        const grad = SOURCE_GRADIENT[src] || _FALLBACK_GRADS[i % _FALLBACK_GRADS.length];
         return (
           <div key={src} style={{ display: "flex", alignItems: "center", gap: ".65rem" }}>
-            <div style={{ width: 96, fontSize: ".7rem", fontWeight: 600, color: "var(--text-2, #94a3b8)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flexShrink: 0 }}>
+            <div style={{ width: 98, fontSize: ".7rem", fontWeight: 600, color: "var(--text-2, #94a3b8)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flexShrink: 0 }}>
               {SOURCE_LABELS[src] || src}
             </div>
-            <div style={{ flex: 1, height: 6, background: "var(--bg-input, #0d1824)", borderRadius: 3, overflow: "hidden" }}>
-              <div style={{ height: "100%", width: `${pct}%`, background: colors[i % colors.length], borderRadius: 3, transition: "width .5s" }} />
+            <div style={{ flex: 1, height: 7, background: "rgba(255,255,255,.04)", borderRadius: 4, overflow: "hidden", boxShadow: "inset 0 1px 2px rgba(0,0,0,.3)" }}>
+              <div style={{
+                height: "100%", width: `${pct}%`,
+                background: `linear-gradient(90deg, ${grad.from}, ${grad.to})`,
+                borderRadius: 4,
+                transition: "width .45s cubic-bezier(.4,0,.2,1)",
+                boxShadow: pct > 0 ? `0 0 6px ${grad.to}44` : "none",
+              }} />
             </div>
-            <div style={{ width: 44, textAlign: "right", fontSize: ".75rem", fontWeight: 700, color: "var(--text-1)", flexShrink: 0 }}>{count.toLocaleString()}</div>
+            <div style={{ width: 48, textAlign: "right", fontSize: ".75rem", fontWeight: 700, color: "var(--text-1)", flexShrink: 0 }}>{count.toLocaleString()}</div>
           </div>
         );
       })}
@@ -322,19 +421,70 @@ function SourceFeedBars({ bySource }) {
 function IocTrendChart({ dailyTrend }) {
   if (!dailyTrend?.length) return <EmptyState label="No trend data." />;
   return (
-    <ResponsiveContainer width="100%" height={110}>
-      <AreaChart data={dailyTrend} margin={{ top: 4, right: 4, left: -20, bottom: 0 }}>
+    <ResponsiveContainer width="100%" height={120}>
+      <AreaChart data={dailyTrend} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
         <defs>
-          <linearGradient id="tealGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="5%" stopColor="#00d4aa" stopOpacity={0.35} />
-            <stop offset="95%" stopColor="#00d4aa" stopOpacity={0} />
+          {/* Area fill — teal-to-transparent */}
+          <linearGradient id="trendAreaFill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%"   stopColor="#22d3ee" stopOpacity={0.28} />
+            <stop offset="60%"  stopColor="#0891b2" stopOpacity={0.08} />
+            <stop offset="100%" stopColor="#22d3ee" stopOpacity={0} />
           </linearGradient>
+          {/* Glow line — wider, very low opacity */}
+          <filter id="lineGlow" x="-20%" y="-100%" width="140%" height="300%">
+            <feGaussianBlur stdDeviation="3" result="blur" />
+            <feMerge>
+              <feMergeNode in="blur" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
         </defs>
-        <CartesianGrid strokeDasharray="3 3" stroke="var(--border, #2a3a4a)" vertical={false} />
-        <XAxis dataKey="date" tick={{ fontSize: 10, fill: "var(--text-3, #64748b)" }} axisLine={false} tickLine={false} />
-        <YAxis tick={{ fontSize: 10, fill: "var(--text-3, #64748b)" }} axisLine={false} tickLine={false} />
-        <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(v) => [v, "IoCs collected"]} />
-        <Area type="monotone" dataKey="count" stroke="#00d4aa" strokeWidth={2} fill="url(#tealGrad)" dot={false} activeDot={{ r: 4, fill: "#00d4aa" }} />
+        <CartesianGrid
+          strokeDasharray="3 6"
+          stroke="rgba(255,255,255,.04)"
+          vertical={false}
+        />
+        <XAxis
+          dataKey="date"
+          tick={{ fontSize: 10, fill: "#475569" }}
+          axisLine={false}
+          tickLine={false}
+        />
+        <YAxis
+          tick={{ fontSize: 10, fill: "#475569" }}
+          axisLine={false}
+          tickLine={false}
+          width={28}
+        />
+        <Tooltip
+          contentStyle={CHART_TOOLTIP_STYLE}
+          labelStyle={CHART_LABEL_STYLE}
+          itemStyle={CHART_ITEM_STYLE}
+          formatter={(v) => [v.toLocaleString(), "IoCs collected"]}
+          cursor={{ stroke: "rgba(34,211,238,.2)", strokeWidth: 1, strokeDasharray: "4 2" }}
+        />
+        {/* Glow layer — blurred wide stroke */}
+        <Area
+          type="monotone"
+          dataKey="count"
+          stroke="#22d3ee"
+          strokeWidth={6}
+          strokeOpacity={0.18}
+          fill="none"
+          dot={false}
+          activeDot={false}
+          filter="url(#lineGlow)"
+        />
+        {/* Main line + fill */}
+        <Area
+          type="monotone"
+          dataKey="count"
+          stroke="#22d3ee"
+          strokeWidth={2}
+          fill="url(#trendAreaFill)"
+          dot={false}
+          activeDot={{ r: 5, fill: "#22d3ee", stroke: "#0f1923", strokeWidth: 2 }}
+        />
       </AreaChart>
     </ResponsiveContainer>
   );

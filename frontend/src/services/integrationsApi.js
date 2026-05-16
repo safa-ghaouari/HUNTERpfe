@@ -9,5 +9,6 @@ export const integrations = {
   test:   (platform)            => api.post(`/client/integrations/${platform}/test`),
 
   // Admin view
-  adminList: (clientId)         => api.get(`/admin/clients/${clientId}/integrations`),
+  adminList:     (clientId) => api.get(`/admin/clients/${clientId}/integrations`),
+  listForClient: (clientId) => api.get(`/admin/clients/${clientId}/integrations`),
 };

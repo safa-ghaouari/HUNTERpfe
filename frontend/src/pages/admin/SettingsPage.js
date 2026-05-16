@@ -149,7 +149,8 @@ function ChangePasswordPanel() {
         {success && (
           <div style={{
             marginBottom: ".5rem", padding: ".6rem .9rem", borderRadius: 7,
-            background: "#d1fae5", color: "#065f46", fontSize: ".84rem", fontWeight: 600,
+            background: "rgba(0,212,160,0.08)", border: "1px solid rgba(0,212,160,0.42)",
+            color: "#00d4a0", fontSize: ".84rem", fontWeight: 600,
           }}>
             {success}
           </div>
@@ -225,8 +226,8 @@ export default function SettingsPage() {
         {loading ? <LoadingState /> : error ? (
           <div style={{
             padding: "1rem 1.25rem", borderRadius: 10,
-            background: "#fee2e2", border: "1px solid #ef444440",
-            color: "#7f1d1d", fontWeight: 600, fontSize: ".88rem",
+            background: "rgba(255,77,114,0.08)", border: "1px solid rgba(255,77,114,0.42)",
+            color: "#ff4d72", fontWeight: 600, fontSize: ".88rem",
           }}>
             {error}
           </div>

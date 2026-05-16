@@ -38,7 +38,8 @@ class BaseConnector:
         self.timeout = timeout
         self.max_retries = max_retries
         self.legacy_config = legacy_config
-        self.auth = self._build_auth_handler(fallback_secret or {})
+        self._fallback_secret = fallback_secret or {}
+        self.auth = self._build_auth_handler(self._fallback_secret)
 
     def _build_auth_handler(self, fallback_secret: dict[str, Any]) -> ConnectorAuthHandler:
         if self.auth_profile is None:

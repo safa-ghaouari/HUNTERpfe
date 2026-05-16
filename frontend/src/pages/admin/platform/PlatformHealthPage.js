@@ -6,13 +6,13 @@ import api from "../../../services/apiClient";
 
 // ── Status config ─────────────────────────────────────────────────────────────
 const STATUS = {
-  ok:            { dot: "#10b981", label: "Operational",     badge: "#d1fae5", text: "#065f46" },
-  degraded:      { dot: "#f59e0b", label: "Degraded",        badge: "#fef3c7", text: "#92400e" },
-  unavailable:   { dot: "#ef4444", label: "Unavailable",     badge: "#fee2e2", text: "#7f1d1d" },
-  error:         { dot: "#ef4444", label: "Error",           badge: "#fee2e2", text: "#7f1d1d" },
-  misconfigured: { dot: "#f59e0b", label: "Misconfigured",   badge: "#fef3c7", text: "#92400e" },
-  disabled:      { dot: "#94a3b8", label: "Disabled",        badge: "var(--surface-2)", text: "var(--text-2)" },
-  unknown:       { dot: "#94a3b8", label: "Unknown",         badge: "var(--surface-2)", text: "var(--text-2)" },
+  ok:            { dot: "#00d4a0", label: "Operational",   badge: "rgba(0,212,160,0.08)",   border: "rgba(0,212,160,0.42)",   text: "#00d4a0" },
+  degraded:      { dot: "#ffb84d", label: "Degraded",      badge: "rgba(255,184,77,0.08)",  border: "rgba(255,184,77,0.42)",  text: "#ffb84d" },
+  unavailable:   { dot: "#ff4d72", label: "Unavailable",   badge: "rgba(255,77,114,0.08)",  border: "rgba(255,77,114,0.42)",  text: "#ff4d72" },
+  error:         { dot: "#ff4d72", label: "Error",         badge: "rgba(255,77,114,0.08)",  border: "rgba(255,77,114,0.42)",  text: "#ff4d72" },
+  misconfigured: { dot: "#ffb84d", label: "Misconfigured", badge: "rgba(255,184,77,0.08)",  border: "rgba(255,184,77,0.42)",  text: "#ffb84d" },
+  disabled:      { dot: "#5a7898", label: "Disabled",      badge: "transparent",            border: "rgba(90,120,152,0.4)",   text: "var(--text-2)" },
+  unknown:       { dot: "#5a7898", label: "Unknown",       badge: "transparent",            border: "rgba(90,120,152,0.4)",   text: "var(--text-2)" },
 };
 
 // ── Category display config (order matters) ───────────────────────────────────
@@ -76,8 +76,8 @@ function Badge({ status }) {
   return (
     <span style={{
       display: "inline-flex", alignItems: "center", gap: ".3rem",
-      padding: ".18rem .5rem", borderRadius: 999,
-      background: cfg.badge, color: cfg.text,
+      padding: ".18rem .52rem", borderRadius: 999,
+      background: cfg.badge, color: cfg.text, border: `1px solid ${cfg.border}`,
       fontSize: ".71rem", fontWeight: 700, letterSpacing: ".03em", whiteSpace: "nowrap",
     }}>
       <Dot status={status} pulse />
@@ -123,7 +123,7 @@ function ServiceCard({ comp }) {
           padding: isAlert ? ".4rem .6rem" : "0",
           background: isAlert ? cfg.badge : "transparent",
           borderRadius: isAlert ? 6 : 0,
-          border: isAlert ? `1px solid ${cfg.dot}25` : "none",
+          border: isAlert ? `1px solid ${cfg.border}` : "none",
         }}>
           {message}
         </div>
@@ -170,7 +170,7 @@ function SummaryBanner({ components, version, lastChecked }) {
       display: "flex", alignItems: "center", justifyContent: "space-between",
       flexWrap: "wrap", gap: "1rem",
       padding: "1.1rem 1.4rem", borderRadius: 10,
-      background: cfg.badge, border: `1px solid ${cfg.dot}35`,
+      background: cfg.badge, border: `1px solid ${cfg.border}`,
     }}>
       <div style={{ display: "flex", alignItems: "center", gap: ".9rem" }}>
         <div style={{
@@ -249,7 +249,7 @@ function MitreSyncPanel() {
       actions={
         <span style={{
           fontSize: ".72rem", fontWeight: 600, padding: ".18rem .55rem", borderRadius: 999,
-          background: "#dbeafe", color: "#1e3a5f",
+          background: "rgba(77,148,255,0.08)", border: "1px solid rgba(77,148,255,0.42)", color: "#4d94ff",
         }}>
           {stats ? `${stats.technique_count} techniques` : "Loading…"}
         </span>
@@ -281,8 +281,8 @@ function MitreSyncPanel() {
       {syncMsg && (
         <div style={{
           marginTop: ".85rem", padding: ".6rem .9rem", borderRadius: 7,
-          background: "#d1fae5", border: "1px solid #10b98133",
-          fontSize: ".78rem", color: "#065f46",
+          background: "rgba(0,212,160,0.08)", border: "1px solid rgba(0,212,160,0.42)",
+          fontSize: ".78rem", color: "#00d4a0",
         }}>
           ✓ {syncMsg}
         </div>
@@ -290,8 +290,8 @@ function MitreSyncPanel() {
       {syncError && (
         <div style={{
           marginTop: ".85rem", padding: ".6rem .9rem", borderRadius: 7,
-          background: "#fee2e2", border: "1px solid #ef444433",
-          fontSize: ".78rem", color: "#7f1d1d",
+          background: "rgba(255,77,114,0.08)", border: "1px solid rgba(255,77,114,0.42)",
+          fontSize: ".78rem", color: "#ff4d72",
         }}>
           ✕ {syncError}
         </div>
@@ -363,7 +363,7 @@ export default function PlatformHealthPage() {
         ) : fetchError ? (
           <div style={{
             padding: "1.25rem 1.4rem", borderRadius: 10,
-            background: "#fee2e2", border: "1px solid #ef444440", color: "#7f1d1d",
+            background: "rgba(255,77,114,0.08)", border: "1px solid rgba(255,77,114,0.42)", color: "#ff4d72",
             display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem",
           }}>
             <span style={{ fontWeight: 600 }}>✕ {fetchError}</span>
