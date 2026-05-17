@@ -25,7 +25,6 @@ from backend.models.connectors import (
     ConnectorTemplate,
 )
 from backend.models.user import User
-from backend.models.vpn import VPNConnection
 from backend.schemas.connectors import (
     AccessCheckResponse,
     ClientConnectorCreate,
@@ -76,7 +75,6 @@ from backend.services.secrets import (
 )
 
 router = APIRouter(tags=["connectors"])
-_VPN_CONNECTOR_MODES = {"API_VIA_VPN", "VPN"}
 
 
 async def _get_active_client_or_404(session: AsyncSession, client_id: UUID) -> Client:
@@ -127,30 +125,6 @@ async def _get_template_or_404(session: AsyncSession, template_id: UUID) -> Conn
     if template is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Connector template not found")
     return template
-
-
-async def _validate_vpn_connection_reference(
-    session: AsyncSession,
-    *,
-    environment_id: UUID,
-    vpn_connection_id: UUID | None,
-) -> VPNConnection | None:
-    if vpn_connection_id is None:
-        return None
-    vpn_connection = await session.get(VPNConnection, vpn_connection_id)
-    if vpn_connection is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="VPN connection not found")
-    if vpn_connection.environment_id != environment_id:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="VPN connection does not belong to this connector environment.",
-        )
-    if vpn_connection.status in {"revoked", "disabled"}:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="VPN connection is not active and cannot be attached to a connector.",
-        )
-    return vpn_connection
 
 
 def _apply_present_fields(target: object, payload: object) -> None:
@@ -563,9 +537,7 @@ async def check_environment_access(
     else:
         # No connector yet — probe using gateway or notes acknowledgement
         access_method = environment.access_method or "public_api"
-        if access_method == "wireguard":
-            result = await svc.check_wireguard_access(environment, f"https://{environment.gateway_host or ''}")
-        elif access_method == "manual":
+        if access_method == "manual":
             result = {
                 "success": True,
                 "status": "configured",
@@ -803,21 +775,9 @@ async def create_environment_connector(
 ) -> ClientConnectorRead:
     environment = await _get_environment_or_404(session, environment_id)
     await _get_template_or_404(session, payload.connector_template_id)
-    if payload.vpn_connection_id is not None and payload.connection_mode not in _VPN_CONNECTOR_MODES:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="vpn_connection_id can only be set for API_VIA_VPN or VPN connectors.",
-        )
-    vpn_connection = await _validate_vpn_connection_reference(
-        session,
-        environment_id=environment_id,
-        vpn_connection_id=payload.vpn_connection_id,
-    )
     connector = ClientConnector(environment_id=environment_id, **payload.model_dump())
     session.add(connector)
     await session.flush()
-    if vpn_connection is not None:
-        vpn_connection.connector_id = connector.id
     await audit_admin_action(
         session,
         action="connector_created",
@@ -831,7 +791,6 @@ async def create_environment_connector(
             "connection_mode": connector.connection_mode,
             "template_id": str(connector.connector_template_id),
             "vault_path": connector.vault_path,
-            "vpn_connection_id": str(connector.vpn_connection_id) if connector.vpn_connection_id else None,
         },
     )
     await session.commit()
@@ -1008,30 +967,7 @@ async def update_connector(
 ) -> ClientConnectorRead:
     connector = await _get_connector_or_404(session, connector_id)
     payload_data = payload.model_dump(exclude_unset=True)
-    vpn_connection_id_was_sent = "vpn_connection_id" in payload_data
-    old_vpn_connection_id = connector.vpn_connection_id
-    if vpn_connection_id_was_sent:
-        effective_connection_mode = payload.connection_mode or connector.connection_mode
-        if payload.vpn_connection_id is not None and effective_connection_mode not in _VPN_CONNECTOR_MODES:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="vpn_connection_id can only be set for API_VIA_VPN or VPN connectors.",
-            )
-        await _validate_vpn_connection_reference(
-            session,
-            environment_id=connector.environment_id,
-            vpn_connection_id=payload.vpn_connection_id,
-        )
     _apply_present_fields(connector, payload)
-    if vpn_connection_id_was_sent:
-        if old_vpn_connection_id and old_vpn_connection_id != connector.vpn_connection_id:
-            old_vpn_connection = await session.get(VPNConnection, old_vpn_connection_id)
-            if old_vpn_connection is not None and old_vpn_connection.connector_id == connector.id:
-                old_vpn_connection.connector_id = None
-        if connector.vpn_connection_id:
-            vpn_connection = await session.get(VPNConnection, connector.vpn_connection_id)
-            if vpn_connection is not None:
-                vpn_connection.connector_id = connector.id
     await audit_admin_action(
         session,
         action="connector_updated",

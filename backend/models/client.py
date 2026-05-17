@@ -14,7 +14,6 @@ class Client(Base):
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
-    vpn_ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
     api_key_vault_path: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
     is_active: Mapped[bool] = mapped_column(
         Boolean,
@@ -32,12 +31,6 @@ class Client(Base):
     connection_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
     openvas_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
     secureworks_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
-
-    # WireGuard VPN peer
-    wireguard_public_key: Mapped[str | None] = mapped_column(Text, nullable=True)
-    wireguard_provisioned_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
 
     # one-to-many back-references (lazy=noload — load explicitly when needed)
     users: Mapped[list["User"]] = relationship(  # noqa: F821
@@ -57,7 +50,4 @@ class Client(Base):
     )
     environments: Mapped[list["ClientEnvironment"]] = relationship(  # noqa: F821
         "ClientEnvironment", back_populates="client", lazy="noload"
-    )
-    vpn_connections: Mapped[list["VPNConnection"]] = relationship(  # noqa: F821
-        "VPNConnection", back_populates="client", lazy="noload"
     )

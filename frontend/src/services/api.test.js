@@ -24,7 +24,6 @@ import {
   notifications,
   openvas,
   platform,
-  redirection,
   registerLogoutHandler,
   reports,
   secureworks,
@@ -257,12 +256,3 @@ describe("auditLogs service", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// redirection
-// ---------------------------------------------------------------------------
-
-describe("redirection service", () => {
-  test("exports list, approve, reject", () => {
-    expectMethods(redirection, ["list", "approve", "reject"]);
-  });
-});

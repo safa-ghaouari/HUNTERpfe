@@ -50,13 +50,6 @@ performed automatically by application startup or tests.
   demos.
 - Review weak-VM resource limits before starting multiple heavy profiles.
 
-## VPN
-
-- Review the legacy WireGuard config download policy. It is admin-only and
-  preserved for compatibility, but strict deployments may require one-time
-  delivery instead.
-- Confirm VPN private keys and preshared keys are present only in Vault.
-
 ## Reports
 
 - Expand PDF templates if every structured report section must render in the

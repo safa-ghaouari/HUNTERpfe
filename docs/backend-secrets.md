@@ -67,16 +67,6 @@ Manual migration for old Secureworks rows:
 
 Do not clear old DB secrets automatically from application startup.
 
-## VPN Secrets
-
-Environment-aware VPN provisioning writes WireGuard private keys and preshared
-keys to Vault. `vpn_connections` and `vpn_peers` store public metadata and
-`vault_path` only.
-
-The legacy WireGuard config download route still reconstructs a client config
-from Vault for admin users. This is preserved for compatibility and should be
-treated as intentional one-time secret disclosure.
-
 ## Enrichment Provider Keys
 
 Enrichment provider create/update routes accept `api_key` only when a

@@ -14,9 +14,14 @@ PLATFORM_CATALOG: dict[str, dict] = {
         "description": "Secureworks Taegis XDR — extended detection and response with managed threat hunting.",
         "config_fields": [
             {"key": "region", "label": "Region", "type": "select",
-             "options": ["US1", "US2", "US3", "EU1", "EU2"], "required": True},
-            {"key": "tenant_id", "label": "Tenant ID", "type": "text", "required": False},
-            {"key": "api_base_url", "label": "Custom API URL (optional)", "type": "text", "required": False},
+             "options": ["US1", "US2", "US3", "EU1", "EU2"], "required": True,
+             "help_text": "Region of the customer's Taegis tenant. Visible in the Taegis console URL."},
+            {"key": "tenant_id", "label": "Tenant ID", "type": "text", "required": True,
+             "placeholder": "e.g. 12345",
+             "help_text": "Numeric Taegis tenant ID — required to scope GraphQL queries to the right customer."},
+            {"key": "api_base_url", "label": "Custom API URL", "type": "url", "required": False,
+             "placeholder": "Leave blank unless on-prem / private cloud Taegis",
+             "help_text": "Leave EMPTY for normal Taegis tenants — the region picker sets the right URL automatically."},
         ],
         "secret_fields": [
             {"key": "client_id", "label": "Client ID", "type": "text", "required": True},

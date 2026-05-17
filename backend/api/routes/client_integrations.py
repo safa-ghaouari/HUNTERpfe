@@ -14,6 +14,7 @@ Admin routes (require admin_soc):
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from urllib.parse import urlparse
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -61,6 +62,70 @@ def _require_known_platform(platform: str) -> dict:
 
 def _vault_path(client_id: UUID, platform: str) -> str:
     return f"secret/integrations/{client_id}/{platform}"
+
+
+_URL_FIELD_TYPES = {"url"}
+_URL_FIELD_KEYS = {"url", "api_base_url", "base_url", "endpoint", "host"}
+
+
+def _is_valid_http_url(value: str) -> bool:
+    parsed = urlparse(value)
+    if parsed.scheme not in {"http", "https"}:
+        return False
+    host = parsed.hostname or ""
+    # Reject garbage like "jkbjqsldqs6d..." — a real host has a dot or is localhost/IP.
+    if not host:
+        return False
+    if host in {"localhost"}:
+        return True
+    if "." not in host:
+        return False
+    return True
+
+
+def _validate_config_against_catalog(catalog: dict, config: dict) -> None:
+    """Raise 400 if required fields are missing or URL fields contain junk."""
+    config = config or {}
+    errors: list[str] = []
+    for field in catalog.get("config_fields", []):
+        key = field.get("key")
+        if not key:
+            continue
+        raw = config.get(key)
+        value = raw.strip() if isinstance(raw, str) else raw
+        is_url_field = field.get("type") in _URL_FIELD_TYPES or key in _URL_FIELD_KEYS
+
+        if field.get("required") and (value in (None, "", [], {})):
+            errors.append(f"'{field.get('label') or key}' is required.")
+            continue
+
+        if is_url_field and isinstance(value, str) and value and not _is_valid_http_url(value):
+            errors.append(
+                f"'{field.get('label') or key}' must be a valid http(s) URL "
+                f"with a real hostname (got: {value[:60]!r})."
+            )
+
+    if errors:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="; ".join(errors),
+        )
+
+
+def _validate_secrets_against_catalog(catalog: dict, secrets: dict, *, existing: bool) -> None:
+    """Raise 400 if a required secret is missing on a brand-new integration."""
+    if existing:
+        return  # On update, blank secret means "keep existing".
+    secrets = secrets or {}
+    errors: list[str] = []
+    for field in catalog.get("secret_fields", []):
+        if field.get("required") and not (secrets.get(field.get("key")) or "").strip():
+            errors.append(f"'{field.get('label') or field.get('key')}' is required.")
+    if errors:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="; ".join(errors),
+        )
 
 
 async def _get_integration(
@@ -148,10 +213,18 @@ async def upsert_client_integration(
     - Secret fields (API keys, passwords) are written to Vault only and never returned.
     """
     client_id = _require_client_scope(current_user)
-    _require_known_platform(platform)
+    catalog = _require_known_platform(platform)
 
     integration = await _get_integration(session, client_id, platform)
     vault_path = _vault_path(client_id, platform)
+
+    _validate_config_against_catalog(catalog, payload.config or {})
+    # Vault path is wiped on disable, so re-enabling means we must require
+    # secrets again — same rule as brand-new integrations.
+    has_vault_secrets = integration is not None and bool(integration.vault_path)
+    _validate_secrets_against_catalog(
+        catalog, payload.secrets or {}, existing=has_vault_secrets
+    )
 
     if integration is None:
         integration = ClientIntegration(

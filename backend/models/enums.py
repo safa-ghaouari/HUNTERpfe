@@ -101,7 +101,6 @@ class ConnectionType(str, Enum):
     """Integration type used to pull data from a client's security environment."""
     OPENVAS      = "openvas"      # Greenbone OpenVAS / GVM (GMP API)
     SECUREWORKS  = "secureworks"  # Secureworks Taegis XDR REST API
-    WIREGUARD    = "wireguard"    # WireGuard VPN tunnel to on-premise environment
     ONPREMISE    = "onpremise"    # Generic on-premise log source (Syslog/SIEM)
 
 
@@ -114,8 +113,7 @@ class EnvironmentType(str, Enum):
 class AccessMethod(str, Enum):
     """How HUNTER reaches a client environment."""
     PUBLIC_API  = "public_api"   # Direct Internet — cloud tools (Secureworks, Sentinel…)
-    WIREGUARD   = "wireguard"    # WireGuard VPN — on-premise private network
-    MANUAL      = "manual"       # External/manual network access already configured
+    MANUAL      = "manual"       # External/manual network access already configured (on-premise)
 
 
 class AccessStatus(str, Enum):

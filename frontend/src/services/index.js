@@ -20,6 +20,6 @@ export { notifications } from "./notificationsApi";
 // New backend APIs
 export { environments } from "./environmentsApi";
 export { connectors } from "./connectorsApi";
-export { vpn } from "./vpnApi";
 export { health } from "./healthApi";
 export { enrichment } from "./enrichmentApi";
+export { audit } from "./auditApi";

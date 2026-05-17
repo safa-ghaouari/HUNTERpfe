@@ -61,7 +61,6 @@ from backend.models.connectors import (
     ConnectorTemplateMapping,
 )
 from backend.models.normalized import NormalizedEvent, NormalizedObservable, Vulnerability
-from backend.models.vpn import VPNConnection, VPNHealthCheck, VPNPeer
 
 # ── Group 5: Correlation & Detection ──────────────────────────────────────
 from backend.models.alert import Alert
@@ -92,9 +91,8 @@ from backend.models.correlation import CorrelationFinding
 from backend.models.audit_log import AuditLog
 from backend.models.notification import Notification
 
-# ── Group 11: Scheduling & Redirection ────────────────────────────────────
+# ── Group 11: Scheduling ──────────────────────────────────────────────────
 from backend.models.hunt_schedule import HuntSchedule
-from backend.models.redirection import RedirectionRecommendation
 
 # ── Group 12: Client self-service integrations ─────────────────────────────
 from backend.models.client_integration import ClientIntegration
@@ -156,7 +154,6 @@ __all__ = [
     "NormalizedObservable",
     "Notification",
     "OpenVASFinding",
-    "RedirectionRecommendation",
     "Report",
     "SigmaExecution",
     "SigmaMatch",
@@ -170,8 +167,5 @@ __all__ = [
     "Threat",
     "User",
     "Vulnerability",
-    "VPNConnection",
-    "VPNHealthCheck",
-    "VPNPeer",
     "AlertTriageRule",
 ]

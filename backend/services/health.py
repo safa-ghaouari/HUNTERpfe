@@ -26,7 +26,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.config import settings
 from backend.models.connectors import ClientConnector, ConnectorHealth
 from backend.models.report import Report
-from backend.models.vpn import VPNConnection
 from backend.services.retention import get_retention_policy
 from backend.services.secrets import sanitize_error_message, sanitize_secret_data
 
@@ -457,35 +456,6 @@ async def _connector_inventory_component(session: AsyncSession | None) -> tuple[
         )
 
 
-async def _vpn_inventory_component(session: AsyncSession | None) -> tuple[str, dict[str, Any]]:
-    if session is None:
-        return "vpn", health_component(
-            name="VPN connections",
-            status=STATUS_UNKNOWN,
-            message="Database session was not provided.",
-            category="vpn",
-        )
-    try:
-        total = (await session.execute(select(func.count(VPNConnection.id)))).scalar_one()
-        status_rows = (
-            await session.execute(select(VPNConnection.status, func.count(VPNConnection.id)).group_by(VPNConnection.status))
-        ).all()
-        return "vpn", health_component(
-            name="VPN connections",
-            status=STATUS_OK,
-            message=f"{total} VPN connections configured.",
-            category="vpn",
-            details={"total": total, "by_status": {str(status): count for status, count in status_rows}},
-        )
-    except Exception as exc:
-        return "vpn", health_component(
-            name="VPN connections",
-            status=STATUS_UNKNOWN,
-            message=f"VPN inventory unavailable: {exc.__class__.__name__}",
-            category="vpn",
-        )
-
-
 async def _reports_inventory_component(session: AsyncSession | None) -> tuple[str, dict[str, Any]]:
     if session is None:
         return "reports", health_component(
@@ -566,7 +536,6 @@ async def build_deep_health(session: AsyncSession | None = None, *, include_admi
         _database_component(session),
         _migrations_component(session),
         _connector_inventory_component(session),
-        _vpn_inventory_component(session),
         _reports_inventory_component(session),
     ]:
         k, v = await coro
@@ -652,7 +621,6 @@ async def build_deep_health(session: AsyncSession | None = None, *, include_admi
                 "openvas_enabled": settings.openvas_enabled,
                 "elasticsearch_enabled": settings.elasticsearch_enabled,
                 "sigma_enabled": settings.sigma_enabled,
-                "wireguard_enabled": settings.wireguard_enabled,
             },
         )
 

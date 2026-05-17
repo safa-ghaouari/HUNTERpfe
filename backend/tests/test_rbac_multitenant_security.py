@@ -22,7 +22,6 @@ from backend.models.user import User, UserRole
 from backend.schemas.alert_triage import AlertAdminRead, AlertClientRead
 from backend.schemas.connectors import ConnectorAuthProfileCreate, ConnectorAuthProfileRead
 from backend.schemas.report import ReportAdminRead, ReportClientRead
-from backend.schemas.vpn import VPNConnectionRead
 
 
 class _FakeGetSession:
@@ -185,7 +184,6 @@ def test_client_schemas_exclude_vault_auth_and_storage_fields():
     assert "review_notes" in ReportAdminRead.model_fields
     assert "review_notes" not in ReportClientRead.model_fields
     assert "minio_object_key" not in ReportClientRead.model_fields
-    assert "vault_path" in VPNConnectionRead.model_fields
 
 
 def test_enrichment_result_read_sanitizes_raw_response():

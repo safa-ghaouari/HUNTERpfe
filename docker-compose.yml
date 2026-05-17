@@ -6,7 +6,6 @@
 # Optional profiles:
 #   Worker tasks:        docker compose --profile worker up -d
 #   Search/log pipeline: docker compose --profile search up -d
-#   VPN:                 docker compose --profile vpn up -d
 #   AI/NLP (GPU):        docker compose --profile ai up -d
 #   Reverse proxy:       docker compose --profile proxy up -d
 #
@@ -183,8 +182,6 @@ services:
         condition: service_healthy
     ports:
       - "127.0.0.1:8000:8000"
-    volumes:
-      - wireguard_config:/wireguard/config
     networks:
       - hunter_net
 
@@ -253,6 +250,8 @@ services:
     env_file:
       - .env
     command: celery -A backend.tasks.celery_app.celery_app beat --loglevel=INFO
+    healthcheck:
+      disable: true
     depends_on:
       postgres:
         condition: service_healthy
@@ -299,35 +298,6 @@ services:
       - "10.9.21.53:80:80"
       - "10.9.21.53:443:443"
       - "10.9.21.53:8090:8090"
-    networks:
-      - hunter_net
-
-  wireguard:
-    image: lscr.io/linuxserver/wireguard:latest
-    container_name: hunter-wireguard
-    profiles:
-      - vpn
-    restart: unless-stopped
-    cap_add:
-      - NET_ADMIN
-      - SYS_MODULE
-    environment:
-      PUID: 1000
-      PGID: 1000
-      TZ: ${TZ:-Europe/Paris}
-      SERVERURL: ${WIREGUARD_SERVER_URL:-localhost}
-      SERVERPORT: ${WIREGUARD_SERVER_PORT:-51820}
-      PEERS: ${WIREGUARD_PEERS:-client1}
-      PEERDNS: auto
-      INTERNAL_SUBNET: ${WIREGUARD_INTERNAL_SUBNET:-10.13.13.0}
-      ALLOWEDIPS: ${WIREGUARD_ALLOWED_IPS:-0.0.0.0/0}
-    volumes:
-      - wireguard_config:/config
-      - /lib/modules:/lib/modules:ro
-    ports:
-      - "10.9.21.53:51820:51820/udp"
-    sysctls:
-      net.ipv4.conf.all.src_valid_mark: 1
     networks:
       - hunter_net
 
@@ -384,5 +354,4 @@ volumes:
   minio_data:
   vault_data:
   ollama_data:
-  wireguard_config:
   postgres_backups:

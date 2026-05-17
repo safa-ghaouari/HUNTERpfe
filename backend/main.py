@@ -27,8 +27,6 @@ from backend.api.routes.notifications import router as notifications_router
 from backend.api.routes.openvas import router as openvas_router
 from backend.api.routes.platform import client_router as client_platform_router
 from backend.api.routes.platform import router as platform_router
-from backend.api.routes.redirection import router as redirection_router
-from backend.api.routes.vpn import router as vpn_router
 from backend.api.routes.attack_navigator import router as attack_navigator_router
 from backend.api.routes.client_assets import router as client_assets_router
 from backend.api.routes.reports import router as reports_router
@@ -101,7 +99,6 @@ async def _ensure_bootstrap_client_user() -> None:
 
     normalized_email = settings.bootstrap_client_email.lower()
     client_name = settings.bootstrap_client_name.strip()
-    client_vpn_ip = settings.bootstrap_client_vpn_ip
     bootstrap_api_key = settings.bootstrap_client_api_key
 
     async with AsyncSessionLocal() as session:
@@ -119,7 +116,6 @@ async def _ensure_bootstrap_client_user() -> None:
         if client is None:
             client = Client(
                 name=client_name,
-                vpn_ip=client_vpn_ip,
                 api_key_vault_path="secret/clients/bootstrap-client-access",
                 is_active=True,
             )
@@ -127,8 +123,6 @@ async def _ensure_bootstrap_client_user() -> None:
             await session.flush()
         else:
             client.is_active = True
-            if client_vpn_ip is not None:
-                client.vpn_ip = client_vpn_ip
 
         if bootstrap_api_key:
             try:
@@ -259,8 +253,6 @@ app.include_router(dashboards_router)
 app.include_router(source_health_router)
 app.include_router(notifications_router)
 app.include_router(audit_logs_router)
-app.include_router(redirection_router)
-app.include_router(vpn_router)
 app.include_router(attack_navigator_router)
 app.include_router(client_assets_router)
 app.include_router(retention_router)

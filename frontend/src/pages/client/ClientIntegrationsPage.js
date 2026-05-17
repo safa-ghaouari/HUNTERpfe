@@ -20,7 +20,7 @@ function tc(v) {
 // ── Integration form ──────────────────────────────────────────────────────────
 
 function IntegrationForm({ entry, onSave, onCancel }) {
-  const { platform, display_name, config_fields, secret_fields, integration } = entry;
+  const { platform, display_name, config_fields, secret_fields, configured, integration } = entry;
   const toast = useToast();
 
   const initialConfig = integration?.config || {};
@@ -107,16 +107,27 @@ function IntegrationForm({ entry, onSave, onCancel }) {
         </label>
       );
     }
+    const htmlType =
+      field.type === "password" ? "password" :
+      field.type === "url"      ? "url" :
+                                  "text";
     return (
       <input
         key={field.key}
         {...base}
-        type={field.type === "password" ? "password" : "text"}
+        type={htmlType}
         value={value}
         onChange={(e) => onChange(field.key, e.target.value)}
       />
     );
   };
+
+  const renderHelp = (field) =>
+    field.help_text ? (
+      <div style={{ fontSize: ".72rem", opacity: .55, marginTop: "-.35rem", marginBottom: ".5rem" }}>
+        {field.help_text}
+      </div>
+    ) : null;
 
   return (
     <div style={{ padding: "1.25rem" }}>
@@ -133,6 +144,7 @@ function IntegrationForm({ entry, onSave, onCancel }) {
                 {field.label}{field.required && <span style={{ color: "var(--tone-critical)" }}> *</span>}
               </label>
               {renderField(field, config[field.key] ?? "", setConfigField)}
+              {renderHelp(field)}
             </div>
           ))}
         </>
@@ -176,11 +188,12 @@ function IntegrationForm({ entry, onSave, onCancel }) {
         >
           {saving ? "Saving…" : "Save Integration"}
         </button>
-        {integration?.configured && (
+        {configured && (
           <button
             className="portal-button portal-button--secondary"
             onClick={handleTest}
             disabled={testing}
+            title="Validates against live Secureworks OAuth + GraphQL using the saved credentials."
           >
             {testing ? "Testing…" : "Test Connection"}
           </button>
@@ -195,10 +208,11 @@ function IntegrationForm({ entry, onSave, onCancel }) {
 
 // ── Integration card ──────────────────────────────────────────────────────────
 
-function IntegrationCard({ entry, onConfigure, onDisable }) {
+function IntegrationCard({ entry, onConfigure, onDisable, onTested }) {
   const { platform, display_name, category, description, configured, integration } = entry;
   const toast = useToast();
   const [disabling, setDisabling] = useState(false);
+  const [testing, setTesting] = useState(false);
 
   const handleDisable = async () => {
     if (!window.confirm(`Disconnect ${display_name}? Stored credentials will be deleted from Vault.`)) return;
@@ -211,6 +225,23 @@ function IntegrationCard({ entry, onConfigure, onDisable }) {
       toast.error(e.response?.data?.detail || "Failed to disconnect.");
     } finally {
       setDisabling(false);
+    }
+  };
+
+  const handleTest = async () => {
+    setTesting(true);
+    try {
+      const r = await integrations.test(platform);
+      if (r.data.status === "ok") {
+        toast.success(r.data.message || `${display_name} connection OK.`);
+      } else {
+        toast.error(r.data.message || `${display_name} test failed.`);
+      }
+      onTested && onTested();
+    } catch (e) {
+      toast.error(e.response?.data?.detail || `${display_name} test failed.`);
+    } finally {
+      setTesting(false);
     }
   };
 
@@ -246,13 +277,35 @@ function IntegrationCard({ entry, onConfigure, onDisable }) {
         {description}
       </p>
 
-      <div style={{ display: "flex", gap: ".5rem", marginTop: "auto" }}>
+      {integration?.last_error && (
+        <div style={{
+          fontSize: ".75rem",
+          padding: ".4rem .55rem",
+          borderRadius: 4,
+          background: "var(--tone-critical-bg)",
+          color: "var(--tone-critical)",
+        }}>
+          Last error: {integration.last_error}
+        </div>
+      )}
+
+      <div style={{ display: "flex", gap: ".5rem", marginTop: "auto", flexWrap: "wrap" }}>
         <button
           className="portal-button portal-button--primary portal-button--sm"
           onClick={() => onConfigure(entry)}
         >
           {configured ? "Edit" : "Configure"}
         </button>
+        {configured && (
+          <button
+            className="portal-button portal-button--secondary portal-button--sm"
+            onClick={handleTest}
+            disabled={testing}
+            title="Validates against live Secureworks OAuth + GraphQL."
+          >
+            {testing ? "Testing…" : "Test"}
+          </button>
+        )}
         {configured && (
           <button
             className="portal-button portal-button--ghost portal-button--sm"
@@ -341,6 +394,7 @@ export default function ClientIntegrationsPage() {
                     entry={entry}
                     onConfigure={setConfiguring}
                     onDisable={load}
+                    onTested={load}
                   />
                 ))}
               </div>

@@ -158,14 +158,6 @@ MISP events            ──┘                |
 
 ---
 
-### PROFILE: vpn
-
-| Service | Purpose | Can Remove? |
-|---|---|---|
-| **wireguard** | VPN server for clients who connect their on-prem environment via VPN | YES — only needed if clients use VPN access method for their connectors |
-
----
-
 ### PROFILE: proxy
 
 | Service | Purpose | Can Remove? |
@@ -285,8 +277,6 @@ Cortex just adds:
 | `notifications.py` | `/admin/notifications` | Alert notifications |
 | `retention.py` | `/admin/retention` | Data retention policies |
 | `ingestion.py` | `/ingestion` | Log push endpoint |
-| `vpn.py` | `/admin/vpn` | WireGuard VPN management |
-| `redirection.py` | `/admin/redirection` | Threat redirection/blocking |
 | `attack_navigator.py` | `/admin/attack-navigator` | MITRE navigator data |
 | `agent_config.py` | `/admin/agent` | Client agent configuration |
 

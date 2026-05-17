@@ -28,13 +28,11 @@ const ACCESS_METHOD_CLOUD = [
 ];
 
 const ACCESS_METHOD_ONPREM = [
-  { value: "wireguard", label: "WireGuard VPN" },
-  { value: "manual",    label: "Manual / Already Connected" },
+  { value: "manual", label: "Manual / Already Connected" },
 ];
 
 const ACCESS_METHOD_ALL = [
   { value: "public_api", label: "Public API (Internet)" },
-  { value: "wireguard",  label: "WireGuard VPN" },
   { value: "manual",     label: "Manual / Already Connected" },
 ];
 
@@ -53,7 +51,6 @@ function AddEnvironmentModal({ clientId, onClose, onCreated }) {
   const [accessMethod, setAccessMethod] = useState("public_api");
   const [techName, setTechName]   = useState("");
   const [description, setDesc]    = useState("");
-  const [wgIface, setWgIface]     = useState("");
   const [netRange, setNetRange]   = useState("");
   const [gwHost, setGwHost]       = useState("");
   const [notes, setNotes]         = useState("");
@@ -62,7 +59,7 @@ function AddEnvironmentModal({ clientId, onClose, onCreated }) {
 
   function handleEnvTypeChange(v) {
     setEnvType(v);
-    setAccessMethod(v === "cloud" ? "public_api" : "wireguard");
+    setAccessMethod(v === "cloud" ? "public_api" : "manual");
   }
 
   async function handleSubmit(e) {
@@ -79,10 +76,9 @@ function AddEnvironmentModal({ clientId, onClose, onCreated }) {
         description:      description.trim() || undefined,
         is_active:        true,
       };
-      if (accessMethod === "wireguard") {
-        if (wgIface.trim())   payload.wireguard_interface = wgIface.trim();
-        if (netRange.trim())  payload.network_range       = netRange.trim();
-        if (gwHost.trim())    payload.gateway_host        = gwHost.trim();
+      if (accessMethod === "manual") {
+        if (netRange.trim())  payload.network_range = netRange.trim();
+        if (gwHost.trim())    payload.gateway_host  = gwHost.trim();
       }
       if (notes.trim()) payload.access_notes = notes.trim();
 
@@ -118,26 +114,21 @@ function AddEnvironmentModal({ clientId, onClose, onCreated }) {
         )}
         {envType === "on_premise" && (
           <div className="form-hint" style={{ marginBottom: "1rem", color: "var(--warning, #f59e0b)", fontSize: ".87rem" }}>
-            On-premise environment — ensure WireGuard or network access is configured before testing connectors.
+            On-premise environment — ensure network access is configured before testing connectors.
           </div>
         )}
-        {accessMethod === "wireguard" && (
+        {accessMethod === "manual" && (
           <>
-            <FormField label="WireGuard interface name" hint="e.g. wg-company-a">
-              <FormInput value={wgIface} onChange={setWgIface} placeholder="wg-company-a" />
-            </FormField>
             <FormField label="Client network range" hint="e.g. 10.10.10.0/24">
               <FormInput value={netRange} onChange={setNetRange} placeholder="10.10.10.0/24" />
             </FormField>
             <FormField label="Gateway host" hint="Optional — internal gateway IP">
               <FormInput value={gwHost} onChange={setGwHost} placeholder="10.10.10.1" />
             </FormField>
+            <FormField label="Access notes" hint="How is network access already configured?">
+              <FormInput value={notes} onChange={setNotes} placeholder="e.g. FortiClient configured outside HUNTER." />
+            </FormField>
           </>
-        )}
-        {accessMethod === "manual" && (
-          <FormField label="Access notes" hint="How is network access already configured?">
-            <FormInput value={notes} onChange={setNotes} placeholder="e.g. FortiClient configured outside HUNTER." />
-          </FormField>
         )}
         <FormField label="Technology / platform" hint="Optional">
           <FormInput value={techName} onChange={setTechName} placeholder="e.g. AWS us-east-1" />

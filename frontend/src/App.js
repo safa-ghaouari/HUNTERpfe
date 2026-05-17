@@ -5,6 +5,7 @@ import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import AdminRoute from "./components/routing/AdminRoute";
 import ClientRoute from "./components/routing/ClientRoute";
 import Login from "./pages/Login";
+import HunterLandingPage from "./pages/HunterLandingPage";
 import Unauthorized from "./pages/Unauthorized";
 import AdminPortal from "./pages/admin/Portal";
 import ClientPortal from "./pages/client/Portal";
@@ -57,6 +58,9 @@ import HuntLaunchPage            from "./pages/admin/HuntLaunchPage";
 // Phase F8 — Platform health, client features
 import PlatformHealthPage        from "./pages/admin/platform/PlatformHealthPage";
 import SettingsPage              from "./pages/admin/SettingsPage";
+
+// Compliance — Audit logs
+import AuditLogsPage             from "./pages/admin/audit/AuditLogsPage";
 import ClientDashboardPage       from "./pages/client/ClientDashboardPage";
 import ClientCorrelationsPage    from "./pages/client/ClientCorrelationsPage";
 import ClientCorrelationDetailPage from "./pages/client/ClientCorrelationDetailPage";
@@ -82,12 +86,32 @@ function RoleRedirect() {
   return <Navigate to="/login" replace />;
 }
 
+function RootRoute() {
+  const { isAuthenticated, role } = useAuth();
+
+  if (!isAuthenticated) {
+    return <HunterLandingPage />;
+  }
+
+  if (role === "admin_soc") {
+    return <Navigate to="/admin/dashboard" replace />;
+  }
+
+  if (role === "client") {
+    return <Navigate to="/client/dashboard" replace />;
+  }
+
+  return <HunterLandingPage />;
+}
+
 export default function App() {
   return (
     <BrowserRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
       <AuthProvider>
         <Routes>
-          <Route path="/" element={<RoleRedirect />} />
+          <Route path="/" element={<RootRoute />} />
+          <Route path="/welcome" element={<HunterLandingPage />} />
+          <Route path="/landing" element={<HunterLandingPage />} />
           <Route path="/login" element={<Login />} />
           <Route path="/unauthorized" element={<Unauthorized />} />
 
@@ -200,6 +224,11 @@ export default function App() {
           {/* Settings */}
           <Route path="/admin/settings"
             element={<AdminRoute><SettingsPage /></AdminRoute>}
+          />
+
+          {/* Compliance — Audit logs */}
+          <Route path="/admin/audit"
+            element={<AdminRoute><AuditLogsPage /></AdminRoute>}
           />
 
           {/* Collections */}

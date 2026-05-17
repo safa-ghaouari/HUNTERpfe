@@ -17,4 +17,5 @@ venv/
 .trivy-cache/
 .env.backup-*
 backups/*.tgz
+backups-manual/
 test_report.pdf

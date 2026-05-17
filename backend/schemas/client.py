@@ -11,7 +11,6 @@ from backend.models.enums import ConnectionType
 class ClientCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=255)
     description: str | None = None
-    vpn_ip: str | None = Field(default=None, max_length=64)
     api_key: str = Field(min_length=1, max_length=1024)
     connection_type: ConnectionType | None = None
     openvas_url: str | None = Field(default=None, max_length=512)
@@ -25,7 +24,6 @@ class ClientCreateRequest(BaseModel):
 class ClientUpdateRequest(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=255)
     description: str | None = None
-    vpn_ip: str | None = Field(default=None, max_length=64)
     connection_type: ConnectionType | None = None
     openvas_url: str | None = Field(default=None, max_length=512)
     secureworks_url: str | None = Field(default=None, max_length=512)
@@ -72,7 +70,7 @@ class ClientOnboardRequest(BaseModel):
     name: str = Field(min_length=1, max_length=255)
     description: str | None = None
     api_key: str = Field(min_length=1, max_length=1024)
-    access_method: Literal["public_api", "wireguard", "manual"] = "public_api"
+    access_method: Literal["public_api", "manual"] = "public_api"
     infrastructure_type: Literal["cloud", "on_premise", "hybrid"] = "cloud"
     environment_name: str | None = None
     connectors: list[ConnectorOnboardConfig] = Field(default_factory=list)

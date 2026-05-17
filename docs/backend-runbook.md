@@ -74,14 +74,6 @@ behind the `monitoring-search` profile to prevent crash-loops.
 docker compose --profile monitoring --profile search --profile monitoring-search up
 ```
 
-## VPN
-
-Use for WireGuard/API-via-VPN connector testing.
-
-```bash
-docker compose --profile vpn up
-```
-
 ## Nginx Reverse Proxy (Optional)
 
 Nginx is intentionally kept under the `proxy` profile for lightweight local
@@ -224,19 +216,7 @@ curl -X POST http://localhost:8000/admin/clients \
 
 Save the returned `client_id` UUID — you will need it in every subsequent step.
 
-### 2. Provision a WireGuard VPN peer (if using on-premise log forwarding)
-
-```bash
-# Start the VPN profile if not already running
-docker compose --profile vpn up -d
-
-curl -X POST http://localhost:8000/admin/vpn/clients/<CLIENT_ID>/provision-peer \
-  -H "Authorization: Bearer $ADMIN_TOKEN"
-```
-
-Download the peer config and send it to the client IT team.
-
-### 3. Retrieve the agent configuration package
+### 2. Retrieve the agent configuration package
 
 ```bash
 curl http://localhost:8000/admin/clients/<CLIENT_ID>/agent-config \
@@ -249,17 +229,19 @@ The response contains:
 - `http_push_curl` — test HTTP log push without an agent
 - `syslog_instructions` — for firewalls and network devices
 
-Send `filebeat_yaml` / `winlogbeat_yaml` + the VPN peer config to the client IT team.
+Send `filebeat_yaml` / `winlogbeat_yaml` to the client IT team alongside whichever
+network access method (already-configured tunnel, allow-listed public IP, etc.)
+they're using to reach HUNTER.
 
-### 4. Firewall rules on the HUNTER server
+### 3. Firewall rules on the HUNTER server
 
-Allow log traffic from the VPN subnet to reach Logstash:
+Allow log traffic from the client's source subnet to reach Logstash:
 
 ```bash
-ufw allow from 10.13.13.0/24 to any port 5044 proto tcp   # Beats
-ufw allow from 10.13.13.0/24 to any port 5514 proto tcp   # Syslog TCP
-ufw allow from 10.13.13.0/24 to any port 5514 proto udp   # Syslog UDP
-ufw allow from 10.13.13.0/24 to any port 8088 proto tcp   # HTTP push
+ufw allow from <CLIENT_SUBNET> to any port 5044 proto tcp   # Beats
+ufw allow from <CLIENT_SUBNET> to any port 5514 proto tcp   # Syslog TCP
+ufw allow from <CLIENT_SUBNET> to any port 5514 proto udp   # Syslog UDP
+ufw allow from <CLIENT_SUBNET> to any port 8088 proto tcp   # HTTP push
 ```
 
 ### 5. Verify data is arriving in Elasticsearch

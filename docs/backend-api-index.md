@@ -56,8 +56,7 @@ client.
 | POST | `/admin/connectors/{connector_id}/run` | Manually run connector | SOC admin |
 | GET | `/admin/connectors/{connector_id}/health` | Read connector health | SOC admin |
 
-Connector routes do not return raw credentials. `API_VIA_VPN` connectors can
-reference a VPN connection from the same environment.
+Connector routes do not return raw credentials.
 
 ## Connector Auth Profiles
 
@@ -107,22 +106,6 @@ should use a confirmation dialog.
 
 Scheduling does not run connectors immediately and does not require Celery to be
 running at configuration time.
-
-## VPN
-
-| Method | Route | Purpose | Role |
-| --- | --- | --- | --- |
-| GET | `/admin/clients/{client_id}/vpn-connections` | List client VPN connections | SOC admin |
-| POST | `/admin/clients/{client_id}/vpn-connections` | Create VPN metadata/provision WireGuard peer | SOC admin |
-| GET | `/admin/vpn-connections/{vpn_connection_id}` | Read VPN metadata | SOC admin |
-| PATCH | `/admin/vpn-connections/{vpn_connection_id}` | Update VPN metadata | SOC admin |
-| POST | `/admin/vpn-connections/{vpn_connection_id}/revoke` | Revoke/disable VPN | SOC admin |
-| POST | `/admin/vpn-connections/{vpn_connection_id}/health-check` | Record health check | SOC admin |
-| GET | `/admin/vpn-connections/{vpn_connection_id}/health` | VPN health history | SOC admin |
-
-Legacy routes remain for compatibility: `/admin/vpn/{client_id}/provision`,
-`/admin/vpn/{client_id}/config`, `/admin/vpn/{client_id}/status`, and
-`DELETE /admin/vpn/{client_id}/peer`.
 
 ## Ingestion
 
@@ -327,7 +310,7 @@ Client-safe routes include:
 - `/notifications`
 
 Client routes must be scoped to the authenticated user's `client_id`. They
-must not expose Vault paths, connector configuration, VPN metadata, SOC notes,
+must not expose Vault paths, connector configuration, SOC notes,
 internal feedback, or unpublished reports.
 
 ## Dashboards, Notifications, And Defensive Recommendations
@@ -340,12 +323,6 @@ internal feedback, or unpublished reports.
 | GET | `/notifications/unread-count` | User unread count | authenticated |
 | POST | `/notifications/{notification_id}/read` | Mark one notification read | authenticated |
 | POST | `/notifications/read-all` | Mark all notifications read | authenticated |
-| GET | `/redirection/recommendations` | Defensive recommendation proposals | SOC admin |
-| POST | `/redirection/recommendations/{recommendation_id}/approve` | Approve defensive action | SOC admin |
-| POST | `/redirection/recommendations/{recommendation_id}/reject` | Reject defensive action | SOC admin |
-
-Recommendation routes do not take offensive action automatically; analyst
-approval is required.
 
 ## Legacy Compatibility Routes
 
@@ -353,7 +330,6 @@ Legacy route groups intentionally preserved:
 
 - `/admin/hunting` alongside `/admin/hunts`
 - `/correlation/*`
-- `/admin/vpn/{client_id}/*`
 - `/admin/secureworks/*`
 - `/openvas/*` routes
 - `/admin/clients/{client_id}/logs/*`

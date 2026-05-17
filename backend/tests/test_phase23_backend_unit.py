@@ -34,7 +34,6 @@ from backend.schemas.connectors import (
 )
 from backend.schemas.enrichment import EnrichmentResultRead
 from backend.schemas.report import ReportClientRead
-from backend.schemas.vpn import VPNConnectionRead
 from backend.services.retention import RetentionError, validate_retention_confirmation
 
 
@@ -293,35 +292,6 @@ def test_openvas_finding_parser_extracts_cve_cvss_host_port_and_service() -> Non
     assert records[0]["port"] == 443
     assert records[0]["protocol"] == "tcp"
     assert records[0]["service"] == "https"
-
-
-def test_vpn_connection_read_excludes_private_key_material() -> None:
-    vpn = VPNConnectionRead.model_validate(
-        {
-            "id": uuid4(),
-            "client_id": uuid4(),
-            "environment_id": uuid4(),
-            "connector_id": None,
-            "vpn_type": "WireGuard",
-            "status": "pending",
-            "name": "ACME WG",
-            "server_public_ip": "203.0.113.10",
-            "server_port": 51820,
-            "internal_network_range": "10.10.0.0/24",
-            "allowed_ips": "10.10.0.0/24",
-            "endpoint_host": "wg.example.test",
-            "vault_path": "secret/data/hunter/vpn/acme",
-            "private_key": "should-be-ignored",
-            "preshared_key": "should-be-ignored",
-            "created_at": _now(),
-            "updated_at": _now(),
-            "revoked_at": None,
-        }
-    )
-
-    dumped = vpn.model_dump()
-    assert "private_key" not in dumped
-    assert "preshared_key" not in dumped
 
 
 def test_alert_client_schema_excludes_soc_internal_fields_and_sanitizes_evidence() -> None:

@@ -251,7 +251,7 @@ function AdminDashboardView({ navTo }) {
 // ─── Clients ──────────────────────────────────────────────────────────────────
 function ClientForm({ initial, onSubmit, onCancel, submitting }) {
   const [form, setForm] = useState({
-    name: initial?.name || "", vpn_ip: initial?.vpn_ip || "",
+    name: initial?.name || "",
     api_key: "", connection_type: initial?.connection_type || "",
     openvas_url: initial?.openvas_url || "", openvas_username: "", openvas_password: "",
     secureworks_url: initial?.secureworks_url || "", secureworks_client_id: "", secureworks_client_secret: "",
@@ -266,10 +266,7 @@ function ClientForm({ initial, onSubmit, onCancel, submitting }) {
 
   return (
     <form onSubmit={(e) => { e.preventDefault(); onSubmit(form); }}>
-      <div className="form-grid form-grid--2">
-        <FormField label="Client Name" required><FormInput value={form.name} onChange={set("name")} placeholder="Acme Corp" /></FormField>
-        <FormField label="VPN IP"><FormInput value={form.vpn_ip} onChange={set("vpn_ip")} placeholder="10.0.0.1" /></FormField>
-      </div>
+      <FormField label="Client Name" required><FormInput value={form.name} onChange={set("name")} placeholder="Acme Corp" /></FormField>
       {!initial && (
         <FormField label="API Key" required hint="Used to authenticate this client's agent">
           <FormInput value={form.api_key} onChange={set("api_key")} type="password" placeholder="••••••••" />
@@ -392,7 +389,6 @@ function AdminClientsView() {
           filtered.length === 0 ? <EmptyState label="No clients found." /> : (
             <DataTable rowKey="id" rows={filtered} columns={[
               { key: "name", label: "Name" },
-              { key: "vpn_ip", label: "VPN IP" },
               { key: "connection_type", label: "Connection", render: (v) => v ? tc(v) : "—" },
               { key: "is_active", label: "Status", render: (v) => <StatusPill tone={v ? "success" : "critical"}>{v ? "Active" : "Inactive"}</StatusPill> },
               { key: "created_at", label: "Created", render: fd },
@@ -1616,7 +1612,6 @@ function AdminPlatformView() {
         <IntegCard name="MinIO" status={service("MinIO", "Checking").status} detail={service("MinIO", "Checking").detail} linkHref={`http://${host}:9101`} />
         <IntegCard name="Ollama" status={service("Ollama", "Checking").status} detail={service("Ollama", "Checking").detail} />
         <IntegCard name="Vault" status={service("Vault", "Checking").status} detail={service("Vault", "Checking").detail} linkHref={`http://${host}:8200`} />
-        <IntegCard name="WireGuard VPN" status={service("WireGuard VPN", "Profile not running").status} detail={service("WireGuard VPN", "Profile not running").detail} />
       </div>
 
       <Panel title="Configuration notes" subtitle="Items requiring manual configuration">

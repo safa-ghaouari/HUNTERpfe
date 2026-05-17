@@ -60,43 +60,49 @@ def _http_probe(url: str, timeout: int = 8, verify_ssl: bool = False) -> tuple[b
 
 
 def _probe_secureworks(config: dict, secrets: dict) -> tuple[bool, str]:
-    """Attempt an OAuth2 client_credentials token request against Taegis XDR."""
-    region_bases = {
-        "US1": "api.ctpx.secureworks.com",
-        "US2": "api.us2.ctpx.secureworks.com",
-        "US3": "api.us3.ctpx.secureworks.com",
-        "EU1": "api.eu1.ctpx.secureworks.com",
-        "EU2": "api.eu2.ctpx.secureworks.com",
-    }
-    region = (config.get("region") or "US1").upper()
-    custom_url = config.get("api_base_url")
-    base_host = custom_url or f"https://{region_bases.get(region, region_bases['US1'])}"
-    token_url = f"{base_host.rstrip('/')}/auth/api/v1/oauth/token"
+    """Validate Taegis XDR credentials by running the real client's test_connection().
+
+    This mirrors production behaviour exactly: same region URL map, same OAuth
+    v2 endpoint, same JSON body, and a real GraphQL `currentUser` call. A green
+    result here means the live sync will also succeed.
+    """
+    from backend.services.secureworks.client import SecureworksClient, _REGION_URLS
 
     client_id = secrets.get("client_id") or ""
     client_secret = secrets.get("client_secret") or ""
     if not client_id or not client_secret:
         return False, "Credentials not found in Vault. Save your Client ID and Client Secret first."
 
+    region = (config.get("region") or "US1").upper()
+    if region not in _REGION_URLS:
+        return False, f"Unknown region '{region}'. Supported: {', '.join(_REGION_URLS)}."
+
+    custom_url = (config.get("api_base_url") or "").strip() or None
+    tenant_id = (config.get("tenant_id") or "").strip() or None
+
+    client = SecureworksClient(
+        client_id=client_id,
+        client_secret=client_secret,
+        region=region,
+        tenant_id=tenant_id,
+        base_url=custom_url,
+        verify_ssl=True,
+        timeout=10,
+        mode="live",
+        allow_demo=False,
+    )
+
     try:
-        resp = requests.post(
-            token_url,
-            data={"grant_type": "client_credentials"},
-            auth=(client_id, client_secret),
-            timeout=10,
-            verify=True,
-        )
-        if resp.status_code == 200:
-            return True, "OAuth token obtained — Secureworks Taegis XDR is reachable."
-        if resp.status_code == 401:
-            return False, "Authentication failed — verify Client ID and Client Secret."
-        return False, f"Unexpected HTTP {resp.status_code} from token endpoint."
-    except requests.exceptions.ConnectionError:
-        return False, f"Cannot reach {token_url}. Check region and network connectivity."
-    except requests.exceptions.Timeout:
-        return False, "Timeout connecting to Secureworks OAuth endpoint."
+        result = client.test_connection()
     except Exception as exc:
-        return False, f"Connection error: {exc}"
+        return False, f"Secureworks test failed: {exc.__class__.__name__}: {exc}"
+
+    if result.get("status") == "ok":
+        who = result.get("email") or result.get("user_id") or "current user"
+        return True, (
+            f"OAuth + GraphQL OK — authenticated as {who} on region {region}."
+        )
+    return False, result.get("message") or "Secureworks test_connection returned an error."
 
 
 def _probe_openvas(config: dict, secrets: dict) -> tuple[bool, str]:

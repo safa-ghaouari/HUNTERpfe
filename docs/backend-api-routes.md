@@ -290,13 +290,10 @@ Retention run requires explicit confirmation when `dry_run=false`.
 Client routes are scoped to the authenticated user's `client_id` and should be
 used by the client portal instead of admin routes.
 
-## Dashboards And Defensive Recommendations
+## Dashboards
 
 - `GET /dashboard/soc`
 - `GET /dashboard/client`
-- `GET /redirection/recommendations`
-- `POST /redirection/recommendations/{recommendation_id}/approve`
-- `POST /redirection/recommendations/{recommendation_id}/reject`
 
 ## Known Frontend Gaps
 

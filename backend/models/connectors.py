@@ -118,7 +118,7 @@ class ClientEnvironment(Base):
     # Allowed values: cloud | on_premise
     environment_type: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
 
-    # Allowed values: public_api | wireguard | manual
+    # Allowed values: public_api | manual
     access_method: Mapped[str] = mapped_column(
         String(64), nullable=False, default="public_api", server_default="public_api", index=True
     )
@@ -128,8 +128,6 @@ class ClientEnvironment(Base):
     network_scope: Mapped[str | None] = mapped_column(Text, nullable=True)
     timezone: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
-    # WireGuard / VPN metadata (no private keys stored here)
-    wireguard_interface: Mapped[str | None] = mapped_column(String(128), nullable=True)
     network_range: Mapped[str | None] = mapped_column(String(64), nullable=True)
     gateway_host: Mapped[str | None] = mapped_column(String(255), nullable=True)
     access_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -157,9 +155,6 @@ class ClientEnvironment(Base):
     connectors: Mapped[list["ClientConnector"]] = relationship(
         "ClientConnector", back_populates="environment", lazy="noload"
     )
-    vpn_connections: Mapped[list["VPNConnection"]] = relationship(  # noqa: F821
-        "VPNConnection", back_populates="environment", lazy="noload"
-    )
 
 
 class ClientConnector(Base):
@@ -183,12 +178,6 @@ class ClientConnector(Base):
     base_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String(64), nullable=False, default="pending", index=True)
     vault_path: Mapped[str | None] = mapped_column(String(512), nullable=True)
-    vpn_connection_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("vpn_connections.id", ondelete="SET NULL"),
-        nullable=True,
-        index=True,
-    )
     last_tested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -225,9 +214,6 @@ class ClientConnector(Base):
     )
     health_records: Mapped[list["ConnectorHealth"]] = relationship(
         "ConnectorHealth", back_populates="connector", lazy="noload"
-    )
-    vpn_connection: Mapped["VPNConnection | None"] = relationship(  # noqa: F821
-        "VPNConnection", foreign_keys=[vpn_connection_id], lazy="joined"
     )
 
 

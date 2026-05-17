@@ -59,7 +59,6 @@ them.
 | `soc` | very heavy | TheHive, Cortex, Cassandra, Shuffle | SOAR/case/analyzer workflows |
 | `ai` | very heavy | Ollama | Local AI summaries |
 | `monitoring` | medium | Prometheus, Grafana, exporters | Platform monitoring |
-| `vpn` | light | WireGuard | API via VPN connectors |
 | `proxy` | light | reverse proxy | Optional local proxy layer |
 
 The backend does not run Docker. It exposes execution-plan and preflight APIs
@@ -88,7 +87,6 @@ Before production, complete controlled validation:
 - configure Vault secrets and validate each live connector
 - validate optional CTI/SOC/search/AI services only where needed
 - review Docker resource profile behavior on the deployment host
-- review legacy WireGuard config download policy
 - expand PDF templates to render every structured report section if required
 
 ## Manual Review Items

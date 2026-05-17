@@ -21,7 +21,6 @@ from backend.models.enrichment import EnrichmentResult
 from backend.models.normalized import NormalizedEvent, NormalizedObservable, Vulnerability
 from backend.models.report import Report
 from backend.models.sigma import SigmaExecution, SigmaMatch
-from backend.models.vpn import VPNHealthCheck
 from backend.services.secrets import sanitize_secret_data
 
 RETENTION_CONFIRMATION = "APPLY_RETENTION"
@@ -45,7 +44,6 @@ class RetentionPolicy:
     enrichment_retention_days: int
     sigma_execution_retention_days: int
     health_check_retention_days: int
-    vpn_health_retention_days: int
     report_file_auto_delete_enabled: bool
 
 
@@ -61,7 +59,6 @@ def get_retention_policy() -> RetentionPolicy:
         enrichment_retention_days=max(settings.enrichment_retention_days, 1),
         sigma_execution_retention_days=max(settings.sigma_execution_retention_days, 1),
         health_check_retention_days=max(settings.health_check_retention_days, 1),
-        vpn_health_retention_days=max(settings.vpn_health_retention_days, 1),
         report_file_auto_delete_enabled=settings.report_file_auto_delete_enabled,
     )
 
@@ -100,7 +97,6 @@ async def apply_retention(
     await _audit_log_item(session, items, policy, effective_now, should_delete)
     await _enrichment_item(session, items, policy, effective_now, should_delete)
     await _sigma_items(session, items, policy, effective_now, should_delete)
-    await _vpn_health_item(session, items, policy, effective_now, should_delete)
     await _reports_item(session, items, policy, effective_now)
     _health_history_item(items, policy, effective_now)
 
@@ -241,23 +237,6 @@ async def _sigma_items(
         session,
         SigmaExecution,
         SigmaExecution.started_at < cutoff,
-        cutoff=cutoff,
-        should_delete=should_delete,
-    )
-
-
-async def _vpn_health_item(
-    session: AsyncSession,
-    items: dict[str, dict[str, Any]],
-    policy: RetentionPolicy,
-    now: datetime,
-    should_delete: bool,
-) -> None:
-    cutoff = calculate_cutoff(policy.vpn_health_retention_days, now=now)
-    items["vpn_health_checks"] = await _count_or_delete(
-        session,
-        VPNHealthCheck,
-        VPNHealthCheck.checked_at < cutoff,
         cutoff=cutoff,
         should_delete=should_delete,
     )

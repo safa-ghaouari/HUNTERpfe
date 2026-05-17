@@ -19,6 +19,7 @@ const ADMIN_NAV_ITEMS = [
   { key: "reports",      label: "Reports",         icon: "reports",    section: "intelligence" },
   // System
   { key: "platform",     label: "Platform Health", icon: "platform",   section: "system" },
+  { key: "audit",        label: "Audit Logs",      icon: "reports",    section: "system",       path: "/admin/audit" },
   { key: "settings",    label: "Settings",        icon: "sources",    section: "system" },
 ];
 

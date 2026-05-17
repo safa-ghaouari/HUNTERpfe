@@ -15,6 +15,18 @@ _SECUREWORKS_REGIONS = {
 
 class Settings(BaseSettings):
     database_url: str = Field(alias="DATABASE_URL")
+    # SQLAlchemy async pool tuning. Defaults: 8 processes (backend + 4 prefork
+    # celery children + enrichment + beat + headroom) × (5+5) = 80 connections,
+    # fits inside Postgres max_connections=100 minus reserved slots.
+    db_pool_size: int = Field(default=5, alias="DB_POOL_SIZE")
+    db_max_overflow: int = Field(default=5, alias="DB_MAX_OVERFLOW")
+    db_pool_recycle_seconds: int = Field(default=300, alias="DB_POOL_RECYCLE_SECONDS")
+    # Server-side guard: any session sitting BEGIN'd with no work for this many
+    # ms gets killed by Postgres, so a forgotten commit can't pin a slot forever.
+    db_idle_in_transaction_timeout_ms: int = Field(
+        default=60_000, alias="DB_IDLE_IN_TRANSACTION_TIMEOUT_MS"
+    )
+    db_statement_timeout_ms: int = Field(default=120_000, alias="DB_STATEMENT_TIMEOUT_MS")
     secret_key: str = Field(alias="SECRET_KEY")
     access_token_expire_minutes: int = Field(alias="ACCESS_TOKEN_EXPIRE_MINUTES")
 
@@ -47,7 +59,6 @@ class Settings(BaseSettings):
     bootstrap_client_name: str | None = Field(default=None, alias="BOOTSTRAP_CLIENT_NAME")
     bootstrap_client_email: str | None = Field(default=None, alias="BOOTSTRAP_CLIENT_EMAIL")
     bootstrap_client_password: str | None = Field(default=None, alias="BOOTSTRAP_CLIENT_PASSWORD")
-    bootstrap_client_vpn_ip: str | None = Field(default=None, alias="BOOTSTRAP_CLIENT_VPN_IP")
     bootstrap_client_api_key: str | None = Field(default=None, alias="BOOTSTRAP_CLIENT_API_KEY")
     seed_default_sources: bool = Field(default=True, alias="SEED_DEFAULT_SOURCES")
 
@@ -98,20 +109,6 @@ class Settings(BaseSettings):
     elasticsearch_enabled: bool = Field(default=True, alias="ELASTICSEARCH_ENABLED")
     sigma_enabled: bool = Field(default=True, alias="SIGMA_ENABLED")
 
-    # ── WireGuard VPN feature flags ──────────────────────────────────────
-    wireguard_enabled: bool = Field(default=False, alias="WIREGUARD_ENABLED")
-    wireguard_config_dir: str | None = Field(default=None, alias="WIREGUARD_CONFIG_DIR")
-    wireguard_server_url: str = Field(default="localhost", alias="WIREGUARD_SERVER_URL")
-    wireguard_server_port: int = Field(default=51820, alias="WIREGUARD_SERVER_PORT")
-    wireguard_server_public_key: str | None = Field(default=None, alias="WIREGUARD_SERVER_PUBLIC_KEY")
-    wireguard_internal_subnet: str = Field(default="10.13.13.0/24", alias="WIREGUARD_INTERNAL_SUBNET")
-    wireguard_allowed_ips: str = Field(default="0.0.0.0/0", alias="WIREGUARD_ALLOWED_IPS")
-
-    # ── Defensive redirection feature flags ─────────────────────────────
-    redirection_enabled: bool = Field(default=False, alias="REDIRECTION_ENABLED")
-    redirection_mode: str = Field(default="recommendation_only", alias="REDIRECTION_MODE")
-    redirection_require_approval: bool = Field(default=True, alias="REDIRECTION_REQUIRE_APPROVAL")
-
     # ── Data retention policy ───────────────────────────────────────────
     retention_enabled: bool = Field(default=False, alias="RETENTION_ENABLED")
     raw_log_retention_days: int = Field(default=90, alias="RAW_LOG_RETENTION_DAYS")
@@ -123,7 +120,6 @@ class Settings(BaseSettings):
     enrichment_retention_days: int = Field(default=180, alias="ENRICHMENT_RETENTION_DAYS")
     sigma_execution_retention_days: int = Field(default=180, alias="SIGMA_EXECUTION_RETENTION_DAYS")
     health_check_retention_days: int = Field(default=90, alias="HEALTH_CHECK_RETENTION_DAYS")
-    vpn_health_retention_days: int = Field(default=90, alias="VPN_HEALTH_RETENTION_DAYS")
     report_file_auto_delete_enabled: bool = Field(default=False, alias="REPORT_FILE_AUTO_DELETE_ENABLED")
 
     model_config = SettingsConfigDict(

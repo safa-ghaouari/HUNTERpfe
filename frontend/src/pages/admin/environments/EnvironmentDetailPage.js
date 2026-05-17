@@ -25,8 +25,7 @@ const TABS = ["overview", "connectors"];
 // ── Overview Tab ──────────────────────────────────────────────────────────────
 
 function OverviewTab({ env, onCheckAccess, checking }) {
-  const isWireguard = env.access_method === "wireguard";
-  const isManual    = env.access_method === "manual";
+  const isManual = env.access_method === "manual";
 
   return (
     <>
@@ -77,24 +76,13 @@ function OverviewTab({ env, onCheckAccess, checking }) {
         </div>
       </Panel>
 
-      {(isWireguard || isManual) && (
-        <Panel title={isWireguard ? "WireGuard configuration" : "Manual access notes"}>
+      {isManual && (
+        <Panel title="Manual access notes">
           <div className="detail-section">
-            {isWireguard && (
-              <>
-                <DetailRow label="Interface"      value={env.wireguard_interface || "—"} mono />
-                <DetailRow label="Network range"  value={env.network_range || "—"} mono />
-                <DetailRow label="Gateway host"   value={env.gateway_host || "—"} mono />
-              </>
-            )}
-            <DetailRow label="Notes" value={env.access_notes || "—"} />
+            <DetailRow label="Network range" value={env.network_range || "—"} mono />
+            <DetailRow label="Gateway host"  value={env.gateway_host || "—"} mono />
+            <DetailRow label="Notes"         value={env.access_notes || "—"} />
           </div>
-          {isWireguard && (
-            <div style={{ marginTop: ".75rem", fontSize: ".85rem", color: "var(--text-2)", lineHeight: 1.5 }}>
-              WireGuard tunnels must be configured on the HUNTER server by your infrastructure team.
-              HUNTER only verifies reachability — it does not manage the VPN configuration.
-            </div>
-          )}
         </Panel>
       )}
     </>

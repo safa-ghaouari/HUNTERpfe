@@ -196,9 +196,6 @@ VPN connection.
 2. Admin schemas can still expose Vault paths where operationally needed. This
    is intentional for SOC operations, but production deployments should treat
    Vault paths as sensitive metadata in logs and screenshots.
-3. The legacy WireGuard config download route intentionally reconstructs a
-   client config for admins from Vault. This is preserved for compatibility and
-   should be reviewed before allowing broader operator roles.
 
 ## Final Documentation References
 

@@ -109,12 +109,7 @@ Categories `"File Upload"`, `"Webhook"`, and `"Syslog"` are push-based.
 The template `description` field also starts with `"PUSH-BASED:"` for these types.
 Display a message directing the user to the ingestion API instead of a run button.
 
-For private/internal APIs, set `connection_mode` to `API_VIA_VPN` and attach a
-`vpn_connection_id` from the same client environment. VPN private material is
-stored in Vault; connector responses expose only the VPN connection metadata
-identifier. See `docs/backend-vpn.md` for the WireGuard/VPN model and routes.
-
 Runtime resource planning is handled by the hunt execution-plan/preflight APIs.
 External connectors such as Secureworks and generic REST APIs usually require
-no local Docker profile; Sigma/search, CTI, SOC, AI, worker, and VPN behavior is
+no local Docker profile; Sigma/search, CTI, SOC, AI, and worker behavior is
 described in `docs/backend-hunt-runtime.md`.

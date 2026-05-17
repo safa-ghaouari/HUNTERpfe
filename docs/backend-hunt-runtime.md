@@ -33,7 +33,6 @@ manual ingestion, report metadata, and most frontend development.
 | `soc` | very heavy | TheHive, Cortex, Cassandra, Shuffle services | SOAR/case/analyzer workflows |
 | `ai` | very heavy | Ollama | Local AI/Ollama summaries |
 | `monitoring` | medium | Prometheus, Grafana, node/container/exporter services | Operational monitoring |
-| `vpn` | light | WireGuard | API via VPN connectors |
 | `proxy` | light | Reverse proxy | Optional local proxy demos |
 
 If a hunt needs multiple heavy or very-heavy profiles, the API returns a warning
@@ -49,7 +48,6 @@ because weak VMs may become unstable.
 - JSON Upload: no local Docker profile.
 - Webhook: no local Docker profile.
 - Syslog: no local profile unless a local Logstash pipeline is requested.
-- `API_VIA_VPN` or `VPN`: requires the `vpn` profile if using local WireGuard.
 - Sigma/search: requires the `search` profile.
 - Local MISP/OpenCTI: requires the `cti` profile.
 - TheHive/Cortex/Shuffle: requires the `soc` profile.

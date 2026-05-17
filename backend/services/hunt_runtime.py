@@ -35,7 +35,6 @@ PROFILE_WEIGHTS: dict[str, str] = {
     "worker": "light",
     "search": "heavy",
     "ai": "very_heavy",
-    "vpn": "light",
     "proxy": "light",
 }
 
@@ -43,7 +42,6 @@ PROFILE_SERVICES: dict[str, list[str]] = {
     "worker": ["celery-worker", "celery-beat"],
     "search": ["elasticsearch", "logstash"],
     "ai": ["ollama"],
-    "vpn": ["wireguard"],
     "proxy": ["nginx"],
 }
 
@@ -51,7 +49,6 @@ PROFILE_LOCAL_TOOLS: dict[str, list[str]] = {
     "worker": ["Celery worker", "Celery beat"],
     "search": ["Elasticsearch", "Logstash"],
     "ai": ["Ollama"],
-    "vpn": ["WireGuard"],
     "proxy": ["Reverse proxy"],
 }
 
@@ -59,7 +56,6 @@ PROFILE_HEALTH_COMPONENTS: dict[str, list[str]] = {
     "worker": ["celery", "redis"],
     "search": ["elasticsearch", "logstash"],
     "ai": ["ollama"],
-    "vpn": ["vpn"],
 }
 
 HEAVY_PROFILE_WARNINGS: dict[str, str] = {
@@ -69,7 +65,6 @@ HEAVY_PROFILE_WARNINGS: dict[str, str] = {
 
 WEIGHT_ORDER = {"light": 0, "medium": 1, "heavy": 2, "very_heavy": 3}
 OPTIONAL_DEGRADED_PROFILES = {"search", "ai"}
-LOCAL_VPN_MODES = {"API_VIA_VPN", "VPN"}
 NO_AUTH_TEMPLATE_KEYS = {"generic_json_upload", "json_upload", "generic_syslog", "syslog"}
 
 
@@ -224,12 +219,11 @@ def _apply_connector_profiles(
     required: set[str],
     reasons: list[str],
     warnings: list[str],
-) -> tuple[list[str], bool, bool]:
+) -> tuple[list[str], bool]:
     connector = info.connector
     template_key = info.template_key
     connector_profiles: set[str] = set()
     external = True
-    requires_vpn = connector.connection_mode in LOCAL_VPN_MODES or connector.vpn_connection_id is not None
 
     display_name = connector.name or getattr(connector.template, "name", "connector")
     if "secureworks" in template_key:
@@ -255,12 +249,8 @@ def _apply_connector_profiles(
     elif "json_upload" in template_key or "webhook" in template_key:
         reasons.append(f"{display_name} is push/upload based and does not require local Docker services.")
 
-    if requires_vpn:
-        connector_profiles.add("vpn")
-        reasons.append(f"{display_name} uses {connector.connection_mode} and requires VPN access.")
-
     required.update(connector_profiles)
-    return sorted(connector_profiles), external, requires_vpn
+    return sorted(connector_profiles), external
 
 
 async def _load_connector_runtime_info(
@@ -346,7 +336,7 @@ async def build_hunt_execution_plan(session: AsyncSession, hunt_id: UUID) -> dic
     local_tools: set[str] = set()
 
     for info in connectors:
-        connector_profiles, external, requires_vpn = _apply_connector_profiles(info, required_profiles, reasons, warnings)
+        connector_profiles, external = _apply_connector_profiles(info, required_profiles, reasons, warnings)
         connector = info.connector
         template = connector.template
         display_name = connector.name or template.name
@@ -365,7 +355,6 @@ async def build_hunt_execution_plan(session: AsyncSession, hunt_id: UUID) -> dic
                 "status": connector.status,
                 "required_profiles": connector_profiles,
                 "external": external,
-                "requires_vpn": requires_vpn,
                 "credential_status": info.credential_status,
                 "explicitly_selected": explicit_selection,
             }
@@ -466,19 +455,12 @@ async def build_hunt_preflight(session: AsyncSession, hunt_id: UUID) -> dict[str
                 blocking.append(f"{key} is required for hunt dispatch: {_component_message(health, key)}")
 
     for profile in sorted(required_profiles):
-        if profile in {"worker", "vpn"}:
+        if profile == "worker":
             continue
         missing = _profile_missing_from_health(profile, health)
         if missing:
             optional_missing.add(profile)
             warnings.append(f"{profile} profile is not fully available; requested optional features may be skipped. {'; '.join(missing)}")
-
-    if "vpn" in required_profiles:
-        if not settings.wireguard_enabled:
-            warnings.append("VPN profile is required by selected connector metadata, but WireGuard is disabled in config.")
-        missing = _profile_missing_from_health("vpn", health)
-        if missing:
-            warnings.append(f"VPN inventory is unavailable or degraded. {'; '.join(missing)}")
 
     status = "ok"
     if blocking:
@@ -499,7 +481,7 @@ async def build_hunt_preflight(session: AsyncSession, hunt_id: UUID) -> dict[str
             "components": {
                 key: value
                 for key, value in (health.get("components") or {}).items()
-                if key in {"configuration", "celery", "redis", "vault", "elasticsearch", "logstash", "ollama", "vpn"}
+                if key in {"configuration", "celery", "redis", "vault", "elasticsearch", "logstash", "ollama"}
             },
         }
     )

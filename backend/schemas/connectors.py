@@ -26,7 +26,7 @@ __all__ = [
 
 
 VALID_ENVIRONMENT_TYPES = {"cloud", "on_premise", "hybrid"}
-VALID_ACCESS_METHODS = {"public_api", "wireguard", "manual"}
+VALID_ACCESS_METHODS = {"public_api", "manual"}
 VALID_ACCESS_STATUSES = {"unknown", "configured", "connected", "failed"}
 HUNTER_TARGET_FIELDS = {
     "hostname", "ip_address", "source_ip", "destination_ip",
@@ -122,14 +122,12 @@ class ClientEnvironmentCreate(BaseModel):
     name: str = Field(min_length=1, max_length=255)
     # cloud | on_premise
     environment_type: str = Field(min_length=1, max_length=128)
-    # public_api | wireguard | manual
+    # public_api | manual
     access_method: str = Field(default="public_api", max_length=64)
     technology_name: str | None = Field(default=None, max_length=255)
     description: str | None = None
     network_scope: str | None = None
     timezone: str | None = Field(default=None, max_length=64)
-    # WireGuard / VPN metadata
-    wireguard_interface: str | None = Field(default=None, max_length=128)
     network_range: str | None = Field(default=None, max_length=64)
     gateway_host: str | None = Field(default=None, max_length=255)
     access_notes: str | None = None
@@ -158,7 +156,6 @@ class ClientEnvironmentUpdate(BaseModel):
     description: str | None = None
     network_scope: str | None = None
     timezone: str | None = Field(default=None, max_length=64)
-    wireguard_interface: str | None = Field(default=None, max_length=128)
     network_range: str | None = Field(default=None, max_length=64)
     gateway_host: str | None = Field(default=None, max_length=255)
     access_notes: str | None = None
@@ -199,7 +196,6 @@ class ClientConnectorCreate(BaseModel):
     base_url: str | None = None
     status: str = Field(default="pending", max_length=64)
     vault_path: str | None = Field(default=None, max_length=512)
-    vpn_connection_id: UUID | None = None
     schedule_enabled: bool = False
     schedule_interval_minutes: int | None = Field(default=None, ge=1)
 
@@ -210,7 +206,6 @@ class ClientConnectorUpdate(BaseModel):
     base_url: str | None = None
     status: str | None = Field(default=None, max_length=64)
     vault_path: str | None = Field(default=None, max_length=512)
-    vpn_connection_id: UUID | None = None
     schedule_enabled: bool | None = None
     schedule_interval_minutes: int | None = Field(default=None, ge=1)
 
@@ -223,7 +218,6 @@ class ClientConnectorRead(BaseModel):
     connection_mode: str
     base_url: str | None
     status: str
-    vpn_connection_id: UUID | None
     last_tested_at: datetime | None
     last_success_at: datetime | None
     last_error: str | None

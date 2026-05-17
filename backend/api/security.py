@@ -12,7 +12,6 @@ from backend.models.connectors import ClientConnector, ClientEnvironment
 from backend.models.correlation import CorrelationFinding
 from backend.models.report import Report
 from backend.models.user import User, UserRole
-from backend.models.vpn import VPNConnection
 
 
 def ensure_client_access(user: User, client_id: UUID) -> UUID:
@@ -88,12 +87,3 @@ async def ensure_connector_belongs_to_environment(
     return connector
 
 
-async def ensure_vpn_belongs_to_client(
-    session: AsyncSession,
-    vpn_connection_id: UUID,
-    client_id: UUID,
-) -> VPNConnection:
-    vpn_connection = await session.get(VPNConnection, vpn_connection_id)
-    if vpn_connection is None or vpn_connection.client_id != client_id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="VPN connection not found.")
-    return vpn_connection

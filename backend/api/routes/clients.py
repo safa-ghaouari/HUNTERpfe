@@ -91,7 +91,6 @@ async def create_client(
         id=client_id,
         name=payload.name,
         description=payload.description,
-        vpn_ip=payload.vpn_ip,
         api_key_vault_path=vault_path,
         connection_type=payload.connection_type.value if payload.connection_type else None,
         openvas_url=payload.openvas_url,
@@ -253,8 +252,6 @@ async def update_client(
         client.name = payload.name
     if payload.description is not None:
         client.description = payload.description
-    if payload.vpn_ip is not None:
-        client.vpn_ip = payload.vpn_ip
     if payload.connection_type is not None:
         client.connection_type = payload.connection_type.value
     if payload.openvas_url is not None:
@@ -429,26 +426,6 @@ async def test_client_connection(
                 detail=f"Secureworks connection failed: {sanitize_error_message(exc)}",
             ) from exc
 
-    if conn_type == ConnectionType.WIREGUARD.value:
-        if not client.vpn_ip or not client.wireguard_public_key:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="WireGuard peer not provisioned. Use POST /admin/vpn/{client_id}/provision first.",
-            )
-        from backend.integrations.wireguard_client import check_peer_reachability
-        reachable = await asyncio.to_thread(check_peer_reachability, client.vpn_ip)
-        return {
-            "status": "ok" if reachable else "unreachable",
-            "connection_type": conn_type,
-            "peer_ip": client.vpn_ip,
-            "reachable": reachable,
-            "message": (
-                f"VPN peer {client.vpn_ip} is reachable."
-                if reachable
-                else f"VPN peer {client.vpn_ip} did not respond — tunnel may be down."
-            ),
-        }
-
     return {
         "status": "ok",
         "connection_type": conn_type,
@@ -474,7 +451,6 @@ _CONNECTOR_TYPE_TO_AUTH: dict[str, str] = {
     "generic_rest_api":   "CUSTOM",
 }
 
-_VPN_CONNECTION_MODE = "API_VIA_VPN"
 _DIRECT_CONNECTION_MODE = "DIRECT_API"
 
 
@@ -551,7 +527,7 @@ async def onboard_client(
         ) from exc
 
     connector_ids: list[UUID] = []
-    connection_mode = _VPN_CONNECTION_MODE if payload.access_method == "wireguard" else _DIRECT_CONNECTION_MODE
+    connection_mode = _DIRECT_CONNECTION_MODE
 
     for cfg in payload.connectors:
         template_name = _CONNECTOR_TYPE_TO_TEMPLATE[cfg.connector_type]

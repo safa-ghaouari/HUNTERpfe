@@ -10,8 +10,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.services.access_methods.network_utils import (
     parse_host_port_from_url,
     tcp_check,
-    wireguard_interface_exists,
-    wireguard_interface_is_up,
 )
 
 
@@ -41,62 +39,6 @@ class AccessMethodService:
             "status": "failed",
             "step": "network_access",
             "message": "Public API is unreachable. Check URL, DNS, or firewall.",
-            "checked_at": _now_iso(),
-        }
-
-    async def check_wireguard_access(self, environment: Any, base_url: str) -> dict[str, Any]:
-        iface = getattr(environment, "wireguard_interface", None)
-        if not iface:
-            return {
-                "success": False,
-                "status": "failed",
-                "step": "network_access",
-                "message": "WireGuard interface name is not configured for this environment.",
-                "checked_at": _now_iso(),
-            }
-
-        if not wireguard_interface_exists(iface):
-            return {
-                "success": False,
-                "status": "failed",
-                "step": "network_access",
-                "message": (
-                    f"WireGuard interface '{iface}' not found on the HUNTER server. "
-                    "Ask your infrastructure team to configure the VPN tunnel."
-                ),
-                "checked_at": _now_iso(),
-            }
-
-        if not wireguard_interface_is_up(iface):
-            return {
-                "success": False,
-                "status": "failed",
-                "step": "network_access",
-                "message": (
-                    f"WireGuard interface '{iface}' exists but is not UP. "
-                    "The VPN tunnel may be down."
-                ),
-                "checked_at": _now_iso(),
-            }
-
-        host, port = parse_host_port_from_url(base_url)
-        reachable = await self._tcp(host, port)
-        if reachable:
-            return {
-                "success": True,
-                "status": "connected",
-                "step": "network_access",
-                "message": "WireGuard access is working and the client tool is reachable.",
-                "checked_at": _now_iso(),
-            }
-        return {
-            "success": False,
-            "status": "failed",
-            "step": "network_access",
-            "message": (
-                "Client private network unreachable. "
-                "Check WireGuard tunnel, routing, firewall rules, and allowed IPs."
-            ),
             "checked_at": _now_iso(),
         }
 
@@ -135,8 +77,6 @@ class AccessMethodService:
 
         if access_method == "public_api":
             result = await self.check_public_api_access(base_url)
-        elif access_method == "wireguard":
-            result = await self.check_wireguard_access(environment, base_url)
         elif access_method == "manual":
             result = await self.check_manual_access(base_url)
         else:

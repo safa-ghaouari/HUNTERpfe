@@ -20,7 +20,6 @@ class RetentionPolicyRead(BaseModel):
     enrichment_retention_days: int
     sigma_execution_retention_days: int
     health_check_retention_days: int
-    vpn_health_retention_days: int
     report_file_auto_delete_enabled: bool
 
 
