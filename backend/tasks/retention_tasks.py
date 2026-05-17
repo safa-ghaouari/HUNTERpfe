@@ -7,13 +7,13 @@ operational policy.
 
 from __future__ import annotations
 
-import asyncio
 from typing import Any
 
 from backend.db.database import AsyncSessionLocal
 from backend.services.audit.service import audit_event
 from backend.services.retention import apply_retention
 from backend.tasks.celery_app import celery_app
+from backend.tasks.loop_runner import run_async
 
 
 async def _run_retention_cleanup_async(*, dry_run: bool = True) -> dict[str, Any]:
@@ -57,4 +57,4 @@ async def _run_retention_cleanup_async(*, dry_run: bool = True) -> dict[str, Any
 
 @celery_app.task(name="backend.tasks.run_retention_cleanup")
 def run_retention_cleanup_task(dry_run: bool = True) -> dict[str, Any]:
-    return asyncio.run(_run_retention_cleanup_async(dry_run=dry_run))
+    return run_async(_run_retention_cleanup_async(dry_run=dry_run))

@@ -523,6 +523,46 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
     alerts_created = 0
     impacted_assets = 0
     platform = (job.params or {}).get("platform")
+
+    # Gap 3 — translate each hypothesis into a platform-native query so the
+    # analyst sees, per hypothesis, the exact query to run against the
+    # client's tool. Persisted on the job for the report; non-fatal.
+    if platform and (job.params or {}).get("hypothesis_ids"):
+        try:
+            from backend.services.query_translator import translate as _translate_query
+
+            raw_hyp_ids = job.params.get("hypothesis_ids") or []
+            hyp_uuids: list = []
+            for h in raw_hyp_ids:
+                try:
+                    hyp_uuids.append(_uuid_mod.UUID(str(h)))
+                except (TypeError, ValueError):
+                    continue
+
+            translated_queries: list[dict] = []
+            if hyp_uuids:
+                hyp_rows = (await session.execute(
+                    select(HuntHypothesis).where(HuntHypothesis.id.in_(hyp_uuids))
+                )).scalars().all()
+                for hyp in hyp_rows:
+                    q = _translate_query(hyp, platform)
+                    translated_queries.append({
+                        "hypothesis_id": str(hyp.id),
+                        "hypothesis": hyp.attack_name,
+                        "mitre": hyp.mitre_technique_id,
+                        "platform": platform,
+                        "query": q,
+                    })
+                    notes.append(
+                        f"[{platform}] query for '{hyp.attack_name}' ({hyp.mitre_technique_id}): "
+                        f"{q[:280]}"
+                    )
+            if translated_queries:
+                job.params["translated_queries"] = translated_queries
+                flag_modified(job, "params")
+        except Exception as _xlate_exc:
+            notes.append(f"query translation for '{platform}' failed: {_xlate_exc}")
+
     if job.client_id is not None:
         if platform:
             from backend.services.client_log_collection import collect_client_logs

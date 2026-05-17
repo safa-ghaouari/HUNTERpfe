@@ -2,48 +2,39 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 from backend.services.secrets import sanitize_error_message
 from backend.tasks.celery_app import celery_app
+from backend.tasks.loop_runner import run_async
 
 logger = logging.getLogger(__name__)
-
-
-def _run_async(coro):
-    """Run an async function in a new event loop (Celery context)."""
-    loop = asyncio.new_event_loop()
-    try:
-        return loop.run_until_complete(coro)
-    finally:
-        loop.close()
 
 
 @celery_app.task(name="backend.tasks.sync_secureworks_alerts", bind=True, max_retries=3)
 def sync_secureworks_alerts(self, client_id: str, start_time: str | None = None, end_time: str | None = None):
     """Ingest Secureworks alerts for a client."""
-    return _run_async(_sync_alerts(client_id, start_time, end_time))
+    return run_async(_sync_alerts(client_id, start_time, end_time))
 
 
 @celery_app.task(name="backend.tasks.sync_secureworks_investigations", bind=True, max_retries=3)
 def sync_secureworks_investigations(self, client_id: str, start_time: str | None = None, end_time: str | None = None):
     """Ingest Secureworks investigations for a client."""
-    return _run_async(_sync_investigations(client_id, start_time, end_time))
+    return run_async(_sync_investigations(client_id, start_time, end_time))
 
 
 @celery_app.task(name="backend.tasks.sync_secureworks_entities", bind=True, max_retries=3)
 def sync_secureworks_entities(self, client_id: str, start_time: str | None = None, end_time: str | None = None):
     """Ingest Secureworks entities for a client."""
-    return _run_async(_sync_entities(client_id, start_time, end_time))
+    return run_async(_sync_entities(client_id, start_time, end_time))
 
 
 @celery_app.task(name="backend.tasks.sync_secureworks_all", bind=True, max_retries=3)
 def sync_secureworks_all(self, client_id: str, start_time: str | None = None, end_time: str | None = None):
     """Ingest all Secureworks data types for a client, then trigger correlation."""
-    return _run_async(_sync_all(client_id, start_time, end_time))
+    return run_async(_sync_all(client_id, start_time, end_time))
 
 
 @celery_app.task(name="backend.tasks.sync_secureworks_recent", bind=True, max_retries=3)
@@ -51,7 +42,7 @@ def sync_secureworks_recent(self, client_id: str):
     """Ingest the last 24 hours of Secureworks data."""
     end_time = datetime.now(timezone.utc)
     start_time = end_time - timedelta(hours=24)
-    return _run_async(_sync_all(str(client_id), start_time.isoformat(), end_time.isoformat()))
+    return run_async(_sync_all(str(client_id), start_time.isoformat(), end_time.isoformat()))
 
 
 # ── Async implementations ──────────────────────────────────────────────────

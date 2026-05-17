@@ -2,36 +2,28 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from uuid import UUID
 
 from backend.tasks.celery_app import celery_app
+from backend.tasks.loop_runner import run_async
 
 logger = logging.getLogger(__name__)
 
 
-def _run_async(coro):
-    loop = asyncio.new_event_loop()
-    try:
-        return loop.run_until_complete(coro)
-    finally:
-        loop.close()
-
-
 @celery_app.task(name="backend.tasks.run_correlation_for_client", bind=True, max_retries=3)
 def run_correlation_for_client(self, client_id: str, hunting_job_id: str | None = None):
-    return _run_async(_correlate(client_id, hunting_job_id))
+    return run_async(_correlate(client_id, hunting_job_id))
 
 
 @celery_app.task(name="backend.tasks.secureworks_sync_all_clients", bind=True)
 def secureworks_sync_all_clients(self):
-    return _run_async(_sync_all_clients())
+    return run_async(_sync_all_clients())
 
 
 @celery_app.task(name="backend.tasks.run_scheduled_hunts", bind=True)
 def run_scheduled_hunts(self):
-    return _run_async(_run_scheduled_hunts())
+    return run_async(_run_scheduled_hunts())
 
 
 async def _correlate(client_id: str, hunting_job_id: str | None) -> dict:

@@ -6,7 +6,6 @@ only triggered by Celery Beat/worker or explicit test invocation.
 
 from __future__ import annotations
 
-import asyncio
 from typing import Any
 
 from backend.connectors.runner import ConnectorRunner
@@ -18,15 +17,12 @@ from backend.services.connector_scheduler import (
     mark_schedule_run_started,
 )
 from backend.tasks.celery_app import celery_app
-
-
-def _run_async(coro):
-    return asyncio.run(coro)
+from backend.tasks.loop_runner import run_async
 
 
 @celery_app.task(name="backend.tasks.dispatch_due_connector_runs", bind=True)
 def dispatch_due_connector_runs(self, limit: int = 50) -> dict[str, Any]:
-    return _run_async(_dispatch_due_connector_runs(limit=limit, celery_task_id=self.request.id))
+    return run_async(_dispatch_due_connector_runs(limit=limit, celery_task_id=self.request.id))
 
 
 async def _dispatch_due_connector_runs(*, limit: int = 50, celery_task_id: str | None = None) -> dict[str, Any]:

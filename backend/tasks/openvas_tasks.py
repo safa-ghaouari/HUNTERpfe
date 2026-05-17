@@ -7,21 +7,14 @@ import logging
 from uuid import UUID
 
 from backend.tasks.celery_app import celery_app
+from backend.tasks.loop_runner import run_async
 
 logger = logging.getLogger(__name__)
 
 
-def _run_async(coro):
-    loop = asyncio.new_event_loop()
-    try:
-        return loop.run_until_complete(coro)
-    finally:
-        loop.close()
-
-
 @celery_app.task(name="backend.tasks.import_openvas_for_client", bind=True, max_retries=3)
 def import_openvas_for_client(self, client_id: str):
-    return _run_async(_import_openvas(client_id))
+    return run_async(_import_openvas(client_id))
 
 
 async def _import_openvas(client_id: str) -> dict:

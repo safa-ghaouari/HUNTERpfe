@@ -195,6 +195,8 @@ services:
     restart: unless-stopped
     env_file:
       - .env
+    environment:
+      HUNTER_DB_NULL_POOL: "1"
     command: celery -A backend.tasks.celery_app.celery_app worker --loglevel=INFO --pool=prefork --concurrency=4 -Q celery
     healthcheck:
       disable: true
@@ -222,6 +224,8 @@ services:
     restart: unless-stopped
     env_file:
       - .env
+    environment:
+      HUNTER_DB_NULL_POOL: "1"
     command: celery -A backend.tasks.celery_app.celery_app worker --loglevel=INFO --pool=solo -Q enrichment -n enrichment@%h
     healthcheck:
       disable: true
@@ -249,6 +253,8 @@ services:
     restart: unless-stopped
     env_file:
       - .env
+    environment:
+      HUNTER_DB_NULL_POOL: "1"
     command: celery -A backend.tasks.celery_app.celery_app beat --loglevel=INFO
     healthcheck:
       disable: true

@@ -160,6 +160,132 @@ def _collect_source_logs(source: Source, client: Client, limit: int) -> list[Cli
     raise ValueError(f"Unsupported collector type '{source.type.value}'.")
 
 
+async def _collect_via_client_integration(
+    session: AsyncSession,
+    *,
+    client_id: UUID,
+    platform: str,
+) -> dict:
+    """Pull data via a ClientIntegration the client configured.
+
+    The client portal writes platform credentials to `client_integrations`
+    (config in JSONB, secrets in Vault). This helper finds the enabled
+    integration for the requested platform, instantiates the matching
+    built-in connector against that config + Vault secret, runs its
+    `collect_data()` for the connector's default data types, and ingests
+    the results into Elasticsearch so the hunt's downstream stages can
+    consume them.
+    """
+    # Local imports keep the connector stack out of the import path for the
+    # legacy Source-row code path used by the public route.
+    from backend.connectors.registry import CONNECTORS, connector_key as _connector_key
+    from backend.services.secrets import sanitize_error_message
+
+    key = _connector_key(platform)
+    connector_cls = CONNECTORS.get(key)
+    if connector_cls is None:
+        raise ValueError(
+            f"Platform '{platform}' has no built-in connector implementation registered."
+        )
+
+    config, secrets = await _resolve_integration(session, client_id, platform)
+    base_url = (
+        config.get("url")
+        or config.get("api_base_url")
+        or config.get(f"{key}_url")
+    )
+
+    # Minimal shim that satisfies BaseConnector's attribute access without
+    # depending on the ClientConnector ORM model.
+    shim_env = type("_EnvShim", (), {"client_id": client_id, "id": None})()
+    shim_connector = type(
+        "_ConnShim",
+        (),
+        {
+            "id": None,
+            "base_url": base_url,
+            "config": config,
+            "vault_path": None,  # secrets are passed via fallback_secret below
+            "environment": shim_env,
+            "environment_id": None,
+        },
+    )()
+    implementation = connector_cls(
+        connector=shim_connector,
+        fallback_secret=secrets,
+    )
+
+    data_types = implementation.default_data_types() or ["alerts"]
+    collected_logs: list[ClientLogEntry] = []
+    errors: list[str] = []
+    for data_type in data_types:
+        try:
+            raw_records = await asyncio.to_thread(implementation.collect_data, data_type)
+        except Exception as exc:
+            errors.append(f"{data_type}: {sanitize_error_message(exc)}")
+            continue
+        for raw in raw_records or []:
+            entry = _raw_to_client_log_entry(raw, platform=platform, data_type=data_type)
+            if entry is not None:
+                collected_logs.append(entry)
+
+    if not collected_logs:
+        if errors:
+            raise ValueError(
+                f"No logs collected from '{platform}': " + "; ".join(errors)
+            )
+        raise ValueError(f"No logs collected from '{platform}' integration.")
+
+    index_name, ingested_count = await asyncio.to_thread(
+        ingest_client_logs,
+        client_id,
+        collected_logs,
+    )
+
+    notes = [f"collected {ingested_count} records via '{platform}' (built-in connector)"]
+    notes.extend(errors)
+    return {
+        "client_id": client_id,
+        "index_name": index_name,
+        "ingested_count": ingested_count,
+        "source_ids": [],
+        "sources_processed": 1,
+        "notes": notes,
+    }
+
+
+def _raw_to_client_log_entry(
+    raw: dict,
+    *,
+    platform: str,
+    data_type: str,
+) -> ClientLogEntry | None:
+    """Convert a built-in connector's mapped record dict to a ClientLogEntry."""
+    message = (
+        raw.get("message")
+        or raw.get("description")
+        or raw.get("title")
+        or raw.get("name")
+        or f"{platform} {data_type}"
+    )
+    if not isinstance(message, str):
+        message = str(message)
+    message = message.strip()
+    if not message:
+        message = f"{platform} {data_type}"
+
+    external_id = raw.get("external_id") or raw.get("event_id") or raw.get("id")
+    return ClientLogEntry(
+        message=message[:20000],
+        hostname=raw.get("hostname"),
+        ip_address=raw.get("ip_address") or raw.get("source_ip"),
+        source=platform,
+        event_type=f"{platform}_{data_type}",
+        external_id=str(external_id)[:255] if external_id else None,
+        raw_event=raw.get("raw_event") or raw,
+    )
+
+
 async def collect_client_logs(
     session: AsyncSession,
     *,
@@ -174,10 +300,10 @@ async def collect_client_logs(
             (await session.execute(client_statement)).scalar_one_or_none(),
             client_id,
         )
-        config, _secrets = await _resolve_integration(session, client_id, platform)
         limit = payload.limit if payload is not None else 200
 
         if platform == "secureworks":
+            config, _secrets = await _resolve_integration(session, client_id, platform)
             vault_path_row = (await session.execute(
                 select(ClientIntegration.vault_path).where(
                     ClientIntegration.client_id == client_id,
@@ -196,6 +322,7 @@ async def collect_client_logs(
             collected_logs = [ClientLogEntry.model_validate(item) for item in secureworks_logs]
 
         elif platform == "openvas":
+            config, _secrets = await _resolve_integration(session, client_id, platform)
             from backend.integrations.openvas_client import pull_scan_results_for_client
             vault_path_row = (await session.execute(
                 select(ClientIntegration.vault_path).where(
@@ -220,7 +347,9 @@ async def collect_client_logs(
             ]
 
         else:
-            raise NotImplementedError(f"Pull adapter for '{platform}' not yet implemented")
+            return await _collect_via_client_integration(
+                session, client_id=client_id, platform=platform
+            )
 
         if not collected_logs:
             raise ValueError(f"No logs collected from '{platform}' integration.")
