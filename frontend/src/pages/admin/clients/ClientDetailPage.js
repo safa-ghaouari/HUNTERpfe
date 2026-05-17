@@ -3,11 +3,12 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import AdminLayout from "../../../components/layouts/AdminLayout";
 import {
   DataTable, DetailRow, EmptyState, ErrorState, FormField, FormInput,
-  FormSelect, LoadingState, Modal, Panel, PortalPageHeader, StatusPill, useToast,
+  FormSelect, LoadingState, Modal, Panel, StatusPill, useToast,
 } from "../../../components/PortalShell";
 import { clients } from "../../../services/clientsApi";
 import { connectors } from "../../../services/connectorsApi";
 import { environments } from "../../../services/environmentsApi";
+import { assets as assetsApi } from "../../../services/assetsApi";
 
 function tc(v) {
   return String(v || "").replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());
@@ -163,17 +164,151 @@ function OverviewTab({ client }) {
   return (
     <Panel title="Client details">
       <div className="detail-section">
-        <DetailRow label="Name"    value={client.name} />
-        <DetailRow label="Status"  value={<StatusPill tone={client.is_active ? "success" : "neutral"}>{client.is_active ? "Active" : "Inactive"}</StatusPill>} />
+        <DetailRow label="Name" value={client.name} />
+        <DetailRow
+          label="Status"
+          value={
+            <StatusPill tone={client.is_active ? "success" : "neutral"}>
+              {client.is_active ? "Active" : "Inactive"}
+            </StatusPill>
+          }
+        />
         {client.description && (
           <DetailRow label="Description" value={client.description} />
         )}
         <DetailRow label="Created" value={fdt(client.created_at)} />
-        {client.api_key_vault_path && (
-          <DetailRow label="API key" value={<StatusPill tone="success">Stored in Vault</StatusPill>} />
-        )}
+        <DetailRow
+          label="Client ID"
+          value={<code style={{ fontSize: ".82rem", color: "var(--text-2)" }}>{client.id}</code>}
+        />
+        <DetailRow
+          label="API key"
+          value={
+            client.api_key_vault_path
+              ? <StatusPill tone="success">Stored in Vault</StatusPill>
+              : <StatusPill tone="neutral">Not set</StatusPill>
+          }
+        />
       </div>
     </Panel>
+  );
+}
+
+// ── Client header with at-a-glance counts ─────────────────────────────────────
+
+function ClientHeader({ client, clientId, onBack, onEdit, onSelectTab, refreshKey }) {
+  const [counts, setCounts] = useState({ envs: null, connectors: null, assets: null, alerts: null });
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function load() {
+      const envsR = await environments.listForClient(clientId).catch(() => ({ data: [] }));
+      const envList = envsR.data || [];
+      if (cancelled) return;
+
+      const connectorCounts = await Promise.all(
+        envList.map((e) =>
+          environments.listConnectors(e.id)
+            .then((r) => (r.data || []).length)
+            .catch(() => 0)
+        )
+      );
+      if (cancelled) return;
+
+      const [assetsR, alertsR] = await Promise.all([
+        assetsApi.list({ client_id: clientId, limit: 200 }).catch(() => ({ data: [] })),
+        import("../../../services/alertsApi")
+          .then((m) => m.alerts.list({ client_id: clientId, status: "OPEN", limit: 200 }))
+          .catch(() => ({ data: [] })),
+      ]);
+      if (cancelled) return;
+
+      setCounts({
+        envs:       envList.length,
+        connectors: connectorCounts.reduce((a, b) => a + b, 0),
+        assets:     (assetsR.data || []).length,
+        alerts:     (alertsR.data || []).length,
+      });
+    }
+
+    load();
+    return () => { cancelled = true; };
+  }, [clientId, refreshKey]);
+
+  const items = [
+    { key: "environments", label: "Environments", value: counts.envs },
+    { key: "connectors",   label: "Connectors",   value: counts.connectors },
+    { key: "assets",       label: "Assets",       value: counts.assets },
+    { key: "alerts",       label: "Open alerts",  value: counts.alerts },
+  ];
+
+  return (
+    <div style={{
+      display: "flex", flexDirection: "column", gap: "1rem",
+      padding: "1.25rem 1.5rem", borderRadius: 10,
+      background: "var(--bg-card)", border: "1px solid var(--border)",
+    }}>
+      <div style={{
+        display: "flex", justifyContent: "space-between", alignItems: "flex-start",
+        gap: "1rem", flexWrap: "wrap",
+      }}>
+        <div style={{ minWidth: 0 }}>
+          <div style={{
+            fontSize: ".7rem", fontWeight: 700, textTransform: "uppercase",
+            letterSpacing: ".08em", color: "var(--text-2)", marginBottom: ".25rem",
+          }}>
+            Client
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: ".75rem", flexWrap: "wrap" }}>
+            <h1 style={{
+              margin: 0, fontSize: "1.5rem", fontWeight: 700,
+              color: "var(--text-1)", lineHeight: 1.2,
+            }}>
+              {client.name}
+            </h1>
+            <StatusPill tone={client.is_active ? "success" : "neutral"}>
+              {client.is_active ? "Active" : "Inactive"}
+            </StatusPill>
+          </div>
+        </div>
+        <div style={{ display: "flex", gap: ".5rem", flexShrink: 0 }}>
+          <button className="portal-button portal-button--secondary" onClick={onBack}>All clients</button>
+          <button className="portal-button portal-button--secondary" onClick={onEdit}>Edit</button>
+        </div>
+      </div>
+
+      <div style={{
+        display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))",
+        gap: ".5rem", borderTop: "1px solid var(--border)", paddingTop: "1rem",
+      }}>
+        {items.map(({ key, label, value }) => (
+          <button
+            key={key}
+            onClick={() => onSelectTab(key)}
+            style={{
+              display: "flex", flexDirection: "column", gap: ".25rem",
+              padding: ".5rem .25rem", background: "transparent", border: "none",
+              cursor: "pointer", textAlign: "left", borderRadius: 6,
+            }}
+            onMouseEnter={(e) => e.currentTarget.style.background = "var(--surface-2)"}
+            onMouseLeave={(e) => e.currentTarget.style.background = "transparent"}
+          >
+            <div style={{
+              fontSize: ".68rem", fontWeight: 600, textTransform: "uppercase",
+              letterSpacing: ".06em", color: "var(--text-2)",
+            }}>
+              {label}
+            </div>
+            <div style={{
+              fontSize: "1.5rem", fontWeight: 700, color: "var(--text-1)", lineHeight: 1,
+            }}>
+              {value === null ? "—" : value}
+            </div>
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -251,12 +386,285 @@ function EnvironmentsTab({ clientId, showAddModal, setShowAddModal }) {
   );
 }
 
-// ── Placeholder tab ───────────────────────────────────────────────────────────
+// ── Alerts tab ────────────────────────────────────────────────────────────────
 
-function PlaceholderTab({ label }) {
+function AlertsTab({ clientId }) {
+  const [list, setList]   = useState(null);
+  const [error, setError] = useState("");
+  const navigate = useNavigate();
+
+  const load = useCallback(() => {
+    setList(null);
+    import("../../../services/alertsApi")
+      .then((m) => m.alerts.list({ client_id: clientId, limit: 200 }))
+      .then((r) => { setList(r.data || []); setError(""); })
+      .catch((e) => setError(e.response?.data?.detail || "Failed to load alerts."));
+  }, [clientId]);
+
+  useEffect(() => { load(); }, [load]);
+
+  if (error) return <Panel title="Alerts"><ErrorState label="Could not load alerts." detail={error} onRetry={load} /></Panel>;
+  if (list === null) return <Panel title="Alerts"><LoadingState /></Panel>;
+  if (list.length === 0) return <Panel title="Alerts"><EmptyState label="No alerts for this client." /></Panel>;
+
   return (
-    <Panel title={label}>
-      <EmptyState label={`${label} view coming soon.`} detail="This section will be implemented in a future phase." />
+    <Panel
+      title={`Alerts (${list.length})`}
+      actions={<button className="portal-button portal-button--secondary portal-button--sm" onClick={load}>Refresh</button>}
+    >
+      <DataTable
+        columns={[
+          { key: "title",     label: "Title",    render: (a) => <span style={{ color: "var(--text-1)", fontWeight: 600 }}>{a.title || "—"}</span> },
+          { key: "severity",  label: "Severity", render: (a) => <StatusPill tone={a.severity === "critical" ? "danger" : a.severity === "high" ? "warning" : "neutral"}>{a.severity}</StatusPill> },
+          { key: "status",    label: "Status",   render: (a) => <StatusPill tone={a.status === "open" ? "warning" : a.status === "closed" ? "neutral" : "info"}>{a.status}</StatusPill> },
+          { key: "created_at", label: "Created", render: (a) => <span style={{ fontSize: ".82rem", color: "var(--text-2)" }}>{fdt(a.created_at)}</span> },
+        ]}
+        rows={list}
+        rowKey={(a) => a.id}
+        onRowClick={(a) => navigate(`/admin/alerts/${a.id}`)}
+      />
+    </Panel>
+  );
+}
+
+// ── Reports tab ───────────────────────────────────────────────────────────────
+
+function ReportsTab({ clientId }) {
+  const [list, setList]   = useState(null);
+  const [error, setError] = useState("");
+  const navigate = useNavigate();
+
+  const load = useCallback(() => {
+    setList(null);
+    import("../../../services/reportsApi")
+      .then((m) => m.reports.list({ client_id: clientId, limit: 200 }))
+      .then((r) => { setList(r.data || []); setError(""); })
+      .catch((e) => setError(e.response?.data?.detail || "Failed to load reports."));
+  }, [clientId]);
+
+  useEffect(() => { load(); }, [load]);
+
+  if (error) return <Panel title="Reports"><ErrorState label="Could not load reports." detail={error} onRetry={load} /></Panel>;
+  if (list === null) return <Panel title="Reports"><LoadingState /></Panel>;
+  if (list.length === 0) return <Panel title="Reports"><EmptyState label="No reports for this client." /></Panel>;
+
+  return (
+    <Panel
+      title={`Reports (${list.length})`}
+      actions={<button className="portal-button portal-button--secondary portal-button--sm" onClick={load}>Refresh</button>}
+    >
+      <DataTable
+        columns={[
+          { key: "title",       label: "Title",   render: (r) => <span style={{ color: "var(--text-1)", fontWeight: 600 }}>{r.title || "—"}</span> },
+          { key: "report_type", label: "Type",    render: (r) => <span style={{ fontSize: ".82rem", color: "var(--text-2)" }}>{tc(r.report_type)}</span> },
+          { key: "status",      label: "Status",  render: (r) => <StatusPill tone={r.status === "ready" ? "success" : r.status === "failed" ? "danger" : "info"}>{r.status}</StatusPill> },
+          { key: "period_end",  label: "Period",  render: (r) => <span style={{ fontSize: ".82rem", color: "var(--text-2)" }}>{r.period_start} → {r.period_end}</span> },
+          { key: "created_at",  label: "Created", render: (r) => <span style={{ fontSize: ".82rem", color: "var(--text-2)" }}>{fdt(r.created_at)}</span> },
+        ]}
+        rows={list}
+        rowKey={(r) => r.id}
+        onRowClick={(r) => navigate(`/admin/reports/${r.id}`)}
+      />
+    </Panel>
+  );
+}
+
+// ── Assets tab ────────────────────────────────────────────────────────────────
+
+const ASSET_TYPE_LABELS = {
+  server:      "Server",
+  workstation: "Workstation",
+  network:     "Network device",
+  cloud:       "Cloud instance",
+  iot:         "IoT",
+  database:    "Database",
+  application: "Application",
+  other:       "Other",
+};
+
+const CRITICALITY_PALETTE = {
+  critical: { bg: "rgba(255,77,114,0.08)",  border: "rgba(255,77,114,0.42)",  text: "#ff4d72" },
+  high:     { bg: "rgba(255,140,60,0.08)",  border: "rgba(255,140,60,0.42)",  text: "#ff8c3c" },
+  medium:   { bg: "rgba(255,184,77,0.08)",  border: "rgba(255,184,77,0.42)",  text: "#ffb84d" },
+  low:      { bg: "rgba(0,212,160,0.08)",   border: "rgba(0,212,160,0.42)",   text: "#00d4a0" },
+};
+
+function CritBadge({ value }) {
+  const c = CRITICALITY_PALETTE[String(value).toLowerCase()] || CRITICALITY_PALETTE.medium;
+  return (
+    <span style={{
+      fontSize: ".68rem", fontWeight: 700, textTransform: "uppercase",
+      padding: ".15rem .55rem", borderRadius: 999,
+      background: c.bg, color: c.text, border: `1px solid ${c.border}`,
+    }}>
+      {value}
+    </span>
+  );
+}
+
+function AssetsTab({ clientId }) {
+  const [list, setList]       = useState(null);
+  const [error, setError]     = useState("");
+  const [filterType, setFilterType] = useState("all");
+  const [filterCrit, setFilterCrit] = useState("all");
+  const [search, setSearch]   = useState("");
+
+  const load = useCallback(() => {
+    setList(null);
+    assetsApi.list({ client_id: clientId, limit: 200 })
+      .then((r) => { setList(r.data || []); setError(""); })
+      .catch((e) => setError(e.response?.data?.detail || "Failed to load assets."));
+  }, [clientId]);
+
+  useEffect(() => { load(); }, [load]);
+
+  if (error) {
+    return (
+      <Panel title="Assets">
+        <ErrorState label="Could not load assets." detail={error} onRetry={load} />
+      </Panel>
+    );
+  }
+  if (list === null) {
+    return <Panel title="Assets"><LoadingState /></Panel>;
+  }
+
+  const types = [...new Set(list.map(a => a.asset_type))].sort();
+  const crits = [...new Set(list.map(a => a.criticality))].sort();
+  const q = search.trim().toLowerCase();
+  const filtered = list.filter(a => {
+    if (filterType !== "all" && a.asset_type !== filterType) return false;
+    if (filterCrit !== "all" && a.criticality !== filterCrit) return false;
+    if (q && !(
+      (a.hostname || "").toLowerCase().includes(q) ||
+      (a.ip_address || "").toLowerCase().includes(q) ||
+      (a.os || "").toLowerCase().includes(q)
+    )) return false;
+    return true;
+  });
+
+  // Quick summary counts
+  const byCrit = { critical: 0, high: 0, medium: 0, low: 0 };
+  list.forEach(a => { byCrit[a.criticality] = (byCrit[a.criticality] || 0) + 1; });
+  const activeCount = list.filter(a => a.is_active).length;
+
+  return (
+    <Panel
+      title="Assets"
+      actions={
+        <button className="portal-button portal-button--secondary portal-button--sm" onClick={load}>
+          Refresh
+        </button>
+      }
+    >
+      {/* Summary strip */}
+      <div style={{
+        display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(130px, 1fr))",
+        gap: ".75rem", marginBottom: "1.25rem",
+      }}>
+        {[
+          { k: "Total",    v: list.length,      color: "var(--text-1)" },
+          { k: "Active",   v: activeCount,      color: "#00d4a0" },
+          { k: "Critical", v: byCrit.critical,  color: "#ff4d72" },
+          { k: "High",     v: byCrit.high,      color: "#ff8c3c" },
+          { k: "Medium",   v: byCrit.medium,    color: "#ffb84d" },
+          { k: "Low",      v: byCrit.low,       color: "#00d4a0" },
+        ].map(({ k, v, color }) => (
+          <div key={k} style={{
+            padding: ".75rem .9rem", borderRadius: 8,
+            background: "var(--surface-2)", border: "1px solid var(--border)",
+          }}>
+            <div style={{ fontSize: ".65rem", fontWeight: 700, textTransform: "uppercase", letterSpacing: ".05em", color: "var(--text-2)" }}>{k}</div>
+            <div style={{ fontSize: "1.25rem", fontWeight: 800, color, marginTop: ".15rem" }}>{v}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* Filters */}
+      {list.length > 0 && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: ".5rem", marginBottom: "1rem", alignItems: "center" }}>
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search hostname, IP, OS…"
+            style={{
+              flex: "1 1 200px", minWidth: 200, padding: ".5rem .75rem",
+              borderRadius: 6, background: "var(--bg-input)",
+              border: "1px solid var(--border-md)", color: "var(--text-1)",
+              fontSize: ".85rem",
+            }}
+          />
+          <select
+            value={filterType} onChange={(e) => setFilterType(e.target.value)}
+            className="form-select" style={{ minWidth: 140 }}
+          >
+            <option value="all">All types</option>
+            {types.map(t => <option key={t} value={t}>{ASSET_TYPE_LABELS[t] || t}</option>)}
+          </select>
+          <select
+            value={filterCrit} onChange={(e) => setFilterCrit(e.target.value)}
+            className="form-select" style={{ minWidth: 140 }}
+          >
+            <option value="all">All criticality</option>
+            {crits.map(c => <option key={c} value={c}>{tc(c)}</option>)}
+          </select>
+        </div>
+      )}
+
+      {/* Table */}
+      {list.length === 0 ? (
+        <EmptyState
+          label="No assets discovered yet."
+          detail="Assets will appear here once they're discovered via Logstash log normalisation, OpenVAS scans, or registered manually."
+        />
+      ) : filtered.length === 0 ? (
+        <EmptyState label="No assets match the current filters." />
+      ) : (
+        <DataTable
+          columns={[
+            { key: "hostname", label: "Hostname", render: (a) => (
+              <span style={{ fontFamily: "monospace", fontSize: ".85rem", color: "var(--text-1)" }}>
+                {a.hostname || <span style={{ color: "var(--text-3)" }}>—</span>}
+              </span>
+            )},
+            { key: "ip_address", label: "IP", render: (a) => (
+              <span style={{ fontFamily: "monospace", fontSize: ".82rem", color: "var(--text-2)" }}>
+                {a.ip_address || "—"}
+              </span>
+            )},
+            { key: "asset_type", label: "Type", render: (a) => (
+              <span style={{ fontSize: ".8rem", color: "var(--text-2)" }}>
+                {ASSET_TYPE_LABELS[a.asset_type] || a.asset_type}
+              </span>
+            )},
+            { key: "os", label: "OS", render: (a) => (
+              <span style={{ fontSize: ".8rem", color: "var(--text-2)" }}>
+                {a.os || "—"}
+              </span>
+            )},
+            { key: "criticality", label: "Criticality", render: (a) => <CritBadge value={a.criticality} /> },
+            { key: "is_active", label: "Status", render: (a) => (
+              <span style={{
+                fontSize: ".7rem", fontWeight: 700, textTransform: "uppercase",
+                padding: ".1rem .55rem", borderRadius: 999,
+                background: a.is_active ? "rgba(0,212,160,0.08)" : "rgba(120,120,140,0.08)",
+                color: a.is_active ? "#00d4a0" : "var(--text-3)",
+                border: `1px solid ${a.is_active ? "rgba(0,212,160,0.42)" : "var(--border-md)"}`,
+              }}>
+                {a.is_active ? "Active" : "Inactive"}
+              </span>
+            )},
+            { key: "discovered_at", label: "Discovered", render: (a) => (
+              <span style={{ fontSize: ".78rem", color: "var(--text-2)" }}>
+                {a.discovered_at ? new Date(a.discovered_at).toLocaleDateString() : "—"}
+              </span>
+            )},
+          ]}
+          rows={filtered}
+          rowKey={(a) => a.id}
+        />
+      )}
     </Panel>
   );
 }
@@ -701,26 +1109,13 @@ export default function ClientDetailPage() {
   return (
     <AdminLayout>
       <div className="portal-page-grid">
-        <PortalPageHeader
-          eyebrow="Clients"
-          title={client.name}
-          subtitle={`Client ID: ${clientId}`}
-          actions={
-            <>
-              <button
-                className="portal-button portal-button--secondary"
-                onClick={() => navigate("/admin/clients")}
-              >
-                ← All clients
-              </button>
-              <button
-                className="portal-button portal-button--secondary"
-                onClick={() => navigate(`/admin/clients/${clientId}/edit`)}
-              >
-                Edit
-              </button>
-            </>
-          }
+        <ClientHeader
+          client={client}
+          clientId={clientId}
+          onBack={() => navigate("/admin/clients")}
+          onEdit={() => navigate(`/admin/clients/${clientId}/edit`)}
+          onSelectTab={selectTab}
+          refreshKey={activeTab}
         />
 
         {/* Tab bar */}
@@ -746,9 +1141,9 @@ export default function ClientDetailPage() {
           />
         )}
         {activeTab === "connectors" && <ConnectorsTab clientId={clientId} />}
-        {activeTab === "alerts"     && <PlaceholderTab label="Alerts" />}
-        {activeTab === "reports"    && <PlaceholderTab label="Reports" />}
-        {activeTab === "assets"     && <PlaceholderTab label="Assets" />}
+        {activeTab === "alerts"     && <AlertsTab clientId={clientId} />}
+        {activeTab === "reports"    && <ReportsTab clientId={clientId} />}
+        {activeTab === "assets"     && <AssetsTab clientId={clientId} />}
       </div>
     </AdminLayout>
   );

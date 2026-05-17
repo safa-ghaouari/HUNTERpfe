@@ -43,10 +43,28 @@ PLATFORM_CATALOG: dict[str, dict] = {
         "config_fields": [
             {"key": "url", "label": "Manager URL", "type": "text", "required": True,
              "placeholder": "https://wazuh.internal:55000"},
+            {"key": "verify_tls", "label": "Verify TLS Certificate", "type": "boolean",
+             "required": False, "default": True,
+             "help_text": "Disable only if your server uses a self-signed certificate."},
         ],
         "secret_fields": [
             {"key": "username", "label": "API Username", "type": "text", "required": True},
             {"key": "password", "label": "API Password", "type": "password", "required": True},
+        ],
+    },
+    "fortinet": {
+        "display_name": "Fortinet FortiGate",
+        "category": "firewall",
+        "description": "Fortinet FortiGate next-generation firewall — Hunter collects traffic logs and security events for correlation and hunting.",
+        "config_fields": [
+            {"key": "url", "label": "FortiGate URL", "type": "text", "required": True,
+             "placeholder": "https://fortigate.client.local"},
+            {"key": "verify_tls", "label": "Verify TLS Certificate", "type": "boolean",
+             "required": False, "default": True,
+             "help_text": "Disable only if your server uses a self-signed certificate."},
+        ],
+        "secret_fields": [
+            {"key": "api_key", "label": "API Key", "type": "password", "required": True},
         ],
     },
     "elastic": {

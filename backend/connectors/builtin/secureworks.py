@@ -6,15 +6,16 @@ import logging
 from datetime import datetime
 from typing import Any
 
+from backend.config import settings
 from backend.connectors.base import BaseConnector
-
-logger = logging.getLogger(__name__)
 from backend.connectors.errors import ConnectorAuthError, ConnectorConnectionError
 from backend.integrations.vault_client import read_secret
 from backend.services.secureworks.client import SecureworksClient, _REGION_URLS
 from backend.services.secureworks.exceptions import SecureworksError
 from backend.services.secureworks.mapper import map_alert, map_entity, map_investigation
 from backend.services.secrets import sanitize_error_message
+
+logger = logging.getLogger(__name__)
 
 _MISSING_CREDENTIALS_MESSAGE = "Connector credentials are missing or invalid"
 
@@ -66,15 +67,15 @@ class SecureworksConnector(BaseConnector):
         credentials = self._load_credentials()
         client_id = credentials.get("secureworks_client_id") or credentials.get("client_id")
         client_secret = credentials.get("secureworks_client_secret") or credentials.get("client_secret")
-        if not client_id or not client_secret:
+
+        demo_enabled = settings.connector_demo_enabled
+        credentials_missing = not client_id or not client_secret
+
+        if credentials_missing and not demo_enabled:
             raise ConnectorAuthError(_MISSING_CREDENTIALS_MESSAGE)
 
         legacy = self.legacy_config
         base_url = self.connector.base_url or getattr(legacy, "api_base_url", None)
-        # Derive region from base_url by reverse-mapping the known region endpoints.
-        # This is necessary for clients onboarded via the new wizard which sets
-        # connector.base_url from the region dropdown but does not create a
-        # SecureworksConfig row (so legacy_config is None).
         _norm = (base_url or "").rstrip("/")
         region = next(
             (r for r, url in _REGION_URLS.items() if url.rstrip("/") == _norm),
@@ -83,15 +84,24 @@ class SecureworksConnector(BaseConnector):
         verify_ssl = getattr(legacy, "verify_ssl", True)
         timeout = getattr(legacy, "timeout", None) or self.timeout
 
+        mode = "demo" if (demo_enabled or credentials_missing) else "production"
+        if mode == "demo":
+            logger.info(
+                "SecureworksConnector: using demo mode for connector %s (%s)",
+                getattr(self.connector, "id", "?"),
+                "CONNECTOR_MODE=demo" if demo_enabled else "credentials missing",
+            )
+
         return SecureworksClient(
-            client_id=str(client_id),
-            client_secret=str(client_secret),
+            client_id=str(client_id or "demo"),
+            client_secret=str(client_secret or "demo"),
             region=region,
             base_url=base_url,
             verify_ssl=verify_ssl,
             timeout=timeout,
-            mode="production",
-            allow_demo=False,
+            mode=mode,
+            demo_data_path=settings.secureworks_demo_data_path,
+            allow_demo=mode == "demo",
         )
 
     def _load_credentials(self) -> dict[str, Any]:

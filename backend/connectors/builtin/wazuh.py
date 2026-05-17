@@ -61,8 +61,8 @@ class WazuhConnector(BaseConnector):
 
     def _authenticate(self) -> str:
         creds = self._load_credentials()
-        username = creds.get("username") or creds.get("openvas_username")
-        password = creds.get("password") or creds.get("openvas_password")
+        username = creds.get("username")
+        password = creds.get("password")
         if not username or not password:
             raise ConnectorAuthError(_MISSING_CREDENTIALS)
         base_url = self._base_url()
@@ -70,7 +70,7 @@ class WazuhConnector(BaseConnector):
             resp = requests.post(
                 f"{base_url}/security/user/authenticate",
                 auth=(str(username), str(password)),
-                verify=False,
+                verify=self._verify_tls(),
                 timeout=self.timeout,
             )
             resp.raise_for_status()
@@ -90,7 +90,7 @@ class WazuhConnector(BaseConnector):
             f"{base_url}/alerts",
             headers=headers,
             params=params,
-            verify=False,
+            verify=self._verify_tls(),
             timeout=self.timeout,
         )
         resp.raise_for_status()
@@ -102,7 +102,7 @@ class WazuhConnector(BaseConnector):
             f"{base_url}/agents",
             headers=headers,
             params={"limit": 500},
-            verify=False,
+            verify=self._verify_tls(),
             timeout=self.timeout,
         )
         resp.raise_for_status()
@@ -114,7 +114,7 @@ class WazuhConnector(BaseConnector):
             f"{base_url}/vulnerability",
             headers=headers,
             params={"limit": 500},
-            verify=False,
+            verify=self._verify_tls(),
             timeout=self.timeout,
         )
         resp.raise_for_status()
@@ -160,6 +160,10 @@ class WazuhConnector(BaseConnector):
         if not url:
             raise ConnectorConnectionError("Wazuh base_url is required")
         return url
+
+    def _verify_tls(self) -> bool:
+        config = getattr(self.connector, "config", None) or {}
+        return config.get("verify_tls") is not False
 
     def _vault_path(self) -> str | None:
         return (

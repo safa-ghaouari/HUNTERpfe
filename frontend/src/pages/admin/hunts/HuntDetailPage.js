@@ -6,17 +6,39 @@ import {
   Panel, PortalPageHeader, StatusPill, useToast,
 } from "../../../components/PortalShell";
 import HuntStatusBadge from "../../../components/hunts/HuntStatusBadge";
-import ResourceWeightBadge from "../../../components/hunts/ResourceWeightBadge";
-import ExecutionPlanPanel from "../../../components/hunts/ExecutionPlanPanel";
-import PreflightPanel from "../../../components/hunts/PreflightPanel";
-import HuntProgressTimeline from "../../../components/hunts/HuntProgressTimeline";
-import HuntLaunchConfirmDialog from "../../../components/hunts/HuntLaunchConfirmDialog";
 import { hunts } from "../../../services/huntsApi";
+import { iocs as iocsApi } from "../../../services/iocsApi";
+import { SEVERITY_PALETTE } from "../../../utils/badgeUtils";
 
 function fdt(v) { return v ? new Date(v).toLocaleString() : "—"; }
 function tc(v)  { return String(v || "").replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase()); }
 
-const TABS = ["overview", "execution-plan", "preflight", "progress", "results"];
+function fmtDuration(startISO, endISO) {
+  if (!startISO || !endISO) return "—";
+  const ms = new Date(endISO) - new Date(startISO);
+  if (ms < 0 || isNaN(ms)) return "—";
+  const s = Math.floor(ms / 1000);
+  if (s < 60)   return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60)   return `${m}m ${s % 60}s`;
+  const h = Math.floor(m / 60);
+  return `${h}h ${m % 60}m`;
+}
+
+function SectionHeader({ children }) {
+  return (
+    <div style={{
+      fontSize: ".68rem", fontWeight: 700, textTransform: "uppercase",
+      letterSpacing: ".09em", color: "var(--text-2)",
+      marginTop: "1.25rem", marginBottom: ".5rem",
+      paddingBottom: ".3rem", borderBottom: "1px solid var(--border)",
+    }}>
+      {children}
+    </div>
+  );
+}
+
+const TABS = ["overview", "results"];
 
 const JOB_TYPE_LABELS = {
   full_hunt:   "Full hunt",
@@ -35,6 +57,11 @@ const POLL_INTERVAL   = 5000;
 function OverviewTab({ hunt, onCancel, onRerun, cancelling }) {
   const canCancel = ACTIVE_STATUSES.has(hunt.status);
   const canRerun  = RERUNNABLE.has(hunt.status);
+
+  const p = hunt.params || {};
+  const hypNames = p.hypothesis_names || (p.hypothesis_name ? [p.hypothesis_name] : []);
+  const mitreList = p.hypothesis_mitre_techniques || (p.hypothesis_mitre ? [p.hypothesis_mitre] : []);
+  const extractTargets = p.extract_targets || [];
 
   return (
     <Panel
@@ -61,140 +88,284 @@ function OverviewTab({ hunt, onCancel, onRerun, cancelling }) {
         </div>
       }
     >
+      {/* ── Identity ──────────────────────────────────────────────────── */}
+      <SectionHeader>Identity</SectionHeader>
       <div className="detail-section">
-        <DetailRow label="Hunt ID"   value={<code style={{ fontSize: ".85rem" }}>{hunt.id}</code>} />
-        <DetailRow label="Type"      value={JOB_TYPE_LABELS[hunt.type] || tc(hunt.type)} />
-        <DetailRow label="Status"    value={<HuntStatusBadge status={hunt.status} />} />
-        <DetailRow label="Client"    value={hunt.client_id ? <code style={{ fontSize: ".85rem" }}>{hunt.client_id}</code> : "— (platform-wide)"} />
-        <DetailRow label="Theme"     value={hunt.params?.theme || "—"} />
-        <DetailRow label="Period"    value={hunt.params?.period_days ? `${hunt.params.period_days} days` : "—"} />
-        <DetailRow label="Created"   value={fdt(hunt.created_at)} />
-        <DetailRow label="Started"   value={fdt(hunt.started_at)} />
-        <DetailRow label="Finished"  value={fdt(hunt.finished_at)} />
-        {hunt.celery_task_id && (
-          <DetailRow label="Task ID" value={<code style={{ fontSize: ".82rem" }}>{hunt.celery_task_id}</code>} />
-        )}
+        <DetailRow label="Status" value={<HuntStatusBadge status={hunt.status} />} />
+        <DetailRow label="Type"   value={JOB_TYPE_LABELS[hunt.type] || tc(hunt.type)} />
+        <DetailRow label="Theme"  value={p.theme || "—"} />
+        <DetailRow label="Hunt ID" value={<code style={{ fontSize: ".82rem", color: "var(--text-2)" }}>{hunt.id}</code>} />
       </div>
+
+      {/* ── Scope ─────────────────────────────────────────────────────── */}
+      <SectionHeader>Scope</SectionHeader>
+      <div className="detail-section">
+        <DetailRow
+          label="Client"
+          value={hunt.client_id
+            ? <code style={{ fontSize: ".82rem" }}>{hunt.client_id}</code>
+            : <span style={{ color: "var(--text-2)" }}>Platform-wide</span>}
+        />
+        <DetailRow label="Data source" value={p.platform || <span style={{ color: "var(--text-2)" }}>All CTI sources</span>} />
+        <DetailRow label="Time period" value={p.period_days ? `${p.period_days} days` : "—"} />
+      </div>
+
+      {/* ── Attack patterns (hypotheses) ──────────────────────────────── */}
+      {hypNames.length > 0 && (
+        <>
+          <SectionHeader>
+            Attack pattern{hypNames.length > 1 ? `s (${hypNames.length})` : ""}
+          </SectionHeader>
+          <div className="detail-section">
+            {hypNames.map((name, idx) => (
+              <DetailRow
+                key={idx}
+                label={mitreList[idx] || `Pattern ${idx + 1}`}
+                value={name}
+              />
+            ))}
+            {p.hypothesis_tactic && hypNames.length === 1 && (
+              <DetailRow label="MITRE tactic" value={p.hypothesis_tactic} />
+            )}
+          </div>
+        </>
+      )}
+
+      {/* ── Collection config ─────────────────────────────────────────── */}
+      {extractTargets.length > 0 && (
+        <>
+          <SectionHeader>Collection config</SectionHeader>
+          <div className="detail-section">
+            <DetailRow
+              label="Extract"
+              value={
+                <div style={{ display: "flex", flexWrap: "wrap", gap: ".3rem" }}>
+                  {extractTargets.map((t) => (
+                    <span key={t} style={{
+                      fontSize: ".72rem", padding: ".15rem .55rem", borderRadius: 999,
+                      background: "rgba(77,148,255,0.08)", border: "1px solid rgba(77,148,255,0.42)",
+                      color: "#4d94ff",
+                    }}>
+                      {t}
+                    </span>
+                  ))}
+                </div>
+              }
+            />
+          </div>
+        </>
+      )}
+
+      {/* ── Timing ────────────────────────────────────────────────────── */}
+      <SectionHeader>Timing</SectionHeader>
+      <div className="detail-section">
+        <DetailRow label="Created"  value={fdt(hunt.created_at)} />
+        <DetailRow label="Started"  value={fdt(hunt.started_at)} />
+        <DetailRow label="Finished" value={fdt(hunt.finished_at)} />
+        <DetailRow label="Duration" value={fmtDuration(hunt.started_at, hunt.finished_at)} />
+      </div>
+
+      {/* ── Technical ─────────────────────────────────────────────────── */}
+      {hunt.celery_task_id && (
+        <>
+          <SectionHeader>Technical</SectionHeader>
+          <div className="detail-section">
+            <DetailRow
+              label="Celery task ID"
+              value={<code style={{ fontSize: ".8rem", color: "var(--text-2)" }}>{hunt.celery_task_id}</code>}
+            />
+          </div>
+        </>
+      )}
     </Panel>
   );
 }
 
-// ── Execution Plan Tab ────────────────────────────────────────────────────────
+// ── IoCs modal — opens when user clicks the "IoCs extracted" count ────────────
 
-function ExecutionPlanTab({ huntId }) {
-  const [plan, setPlan]       = useState(null);
-  const [loading, setLoading] = useState(false);
+function IocsModal({ huntId, onClose }) {
+  const [iocList, setIocList] = useState(null);
   const [error, setError]     = useState("");
-  const [loaded, setLoaded]   = useState(false);
+  const [filterType, setFilterType] = useState("all");
 
-  const load = useCallback(() => {
-    setLoading(true);
-    setError("");
-    hunts.getExecutionPlan(huntId)
-      .then((r) => { setPlan(r.data); setLoaded(true); })
-      .catch((e) => setError(e.response?.data?.detail || "Failed to load execution plan."))
-      .finally(() => setLoading(false));
+  useEffect(() => {
+    iocsApi.list({ hunting_job_id: huntId, limit: 500 })
+      .then((r) => setIocList(r.data || []))
+      .catch((e) => setError(e.response?.data?.detail || "Failed to load IoCs."));
   }, [huntId]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    function onKey(e) { if (e.key === "Escape") onClose(); }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
 
-  if (loading) return <LoadingState />;
-  if (error)   return <ErrorState label="Could not load execution plan." detail={error} onRetry={load} />;
-  if (!loaded) return null;
+  const types = iocList ? [...new Set(iocList.map(i => i.type))].sort() : [];
+  const filtered = (iocList || []).filter(i => filterType === "all" || i.type === filterType);
 
   return (
-    <>
-      <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: ".5rem" }}>
-        <button className="portal-button portal-button--secondary portal-button--sm" onClick={load}>
-          Refresh plan
-        </button>
-      </div>
-      <ExecutionPlanPanel plan={plan} huntId={huntId} showCommandHint />
-    </>
-  );
-}
-
-// ── Preflight Tab ─────────────────────────────────────────────────────────────
-
-function PreflightTab({ huntId, onLaunchReady }) {
-  const [preflight, setPreflight] = useState(null);
-  const [loading, setLoading]     = useState(false);
-  const [error, setError]         = useState("");
-  const [ran, setRan]             = useState(false);
-  const toast = useToast();
-
-  const run = useCallback(() => {
-    setLoading(true);
-    setError("");
-    hunts.runPreflight(huntId)
-      .then((r) => {
-        setPreflight(r.data);
-        setRan(true);
-        if (r.data.can_run) {
-          onLaunchReady(r.data, r.data.execution_plan);
-        }
-      })
-      .catch((e) => setError(e.response?.data?.detail || "Preflight failed."))
-      .finally(() => setLoading(false));
-  }, [huntId, onLaunchReady]);
-
-  if (!ran && !loading) {
-    return (
-      <Panel title="Preflight check">
-        <EmptyState
-          label="Preflight not yet run."
-          detail="Run preflight to verify that all required services are available before launching."
-        />
-        <div style={{ marginTop: "1rem" }}>
-          <button className="portal-button portal-button--primary portal-button--sm" onClick={run}>
-            Run preflight
+    <div
+      onClick={onClose}
+      style={{
+        position: "fixed", inset: 0, zIndex: 1000,
+        background: "rgba(0,0,0,0.65)", backdropFilter: "blur(4px)",
+        display: "flex", alignItems: "center", justifyContent: "center",
+      }}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          background: "var(--bg-card)", border: "1px solid var(--border-md)",
+          borderRadius: 14, width: "min(900px, 92vw)", maxHeight: "85vh",
+          display: "flex", flexDirection: "column",
+          boxShadow: "0 24px 60px rgba(0,0,0,0.5)",
+        }}
+      >
+        {/* Header */}
+        <div style={{
+          padding: "1.25rem 1.5rem", borderBottom: "1px solid var(--border)",
+          display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem",
+        }}>
+          <div>
+            <div style={{ fontSize: "1.05rem", fontWeight: 700, color: "var(--text-1)" }}>
+              IoCs extracted by this hunt
+            </div>
+            <div style={{ fontSize: ".78rem", color: "var(--text-2)", marginTop: ".15rem" }}>
+              {iocList === null
+                ? "Loading…"
+                : `${filtered.length} of ${iocList.length} shown${filterType !== "all" ? ` · filtered by ${filterType}` : ""}`}
+            </div>
+          </div>
+          <button
+            onClick={onClose}
+            style={{
+              background: "transparent", border: "1px solid var(--border-md)",
+              color: "var(--text-1)", padding: ".4rem .75rem", borderRadius: 6,
+              cursor: "pointer", fontSize: ".82rem",
+            }}
+          >
+            Close ✕
           </button>
         </div>
-      </Panel>
-    );
-  }
 
-  if (loading) return <LoadingState label="Running preflight…" />;
-  if (error)   return (
-    <>
-      <ErrorState label="Preflight failed." detail={error} onRetry={run} />
-      <div style={{ marginTop: ".75rem" }}>
-        <button className="portal-button portal-button--secondary portal-button--sm" onClick={run}>
-          Retry preflight
-        </button>
+        {/* Type filter chips */}
+        {types.length > 0 && (
+          <div style={{
+            padding: ".75rem 1.5rem", borderBottom: "1px solid var(--border)",
+            display: "flex", flexWrap: "wrap", gap: ".35rem",
+          }}>
+            <button
+              onClick={() => setFilterType("all")}
+              style={{
+                fontSize: ".72rem", padding: ".25rem .7rem", borderRadius: 999, cursor: "pointer",
+                border: `1.5px solid ${filterType === "all" ? "var(--accent)" : "var(--border)"}`,
+                background: filterType === "all" ? "rgba(77,148,255,0.08)" : "transparent",
+                color: filterType === "all" ? "var(--accent)" : "var(--text-2)",
+                fontWeight: filterType === "all" ? 700 : 500,
+              }}
+            >
+              All ({iocList?.length || 0})
+            </button>
+            {types.map((t) => {
+              const count = iocList.filter(i => i.type === t).length;
+              const active = filterType === t;
+              return (
+                <button
+                  key={t}
+                  onClick={() => setFilterType(t)}
+                  style={{
+                    fontSize: ".72rem", padding: ".25rem .7rem", borderRadius: 999, cursor: "pointer",
+                    border: `1.5px solid ${active ? "var(--accent)" : "var(--border)"}`,
+                    background: active ? "rgba(77,148,255,0.08)" : "transparent",
+                    color: active ? "var(--accent)" : "var(--text-2)",
+                    fontWeight: active ? 700 : 500,
+                  }}
+                >
+                  {t} ({count})
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Body */}
+        <div style={{ overflowY: "auto", padding: "0 1.5rem 1.25rem" }}>
+          {error && (
+            <div style={{ padding: "1rem", color: "#ff4d72" }}>{error}</div>
+          )}
+          {iocList === null && !error && (
+            <div style={{ padding: "2rem", textAlign: "center" }}><LoadingState /></div>
+          )}
+          {iocList && filtered.length === 0 && (
+            <div style={{ padding: "2rem", textAlign: "center", color: "var(--text-2)" }}>
+              {iocList.length === 0
+                ? "No IoCs extracted for this hunt."
+                : "No IoCs match the current filter."}
+            </div>
+          )}
+          {filtered.length > 0 && (
+            <table style={{
+              width: "100%", borderCollapse: "collapse", marginTop: ".75rem",
+              fontSize: ".82rem",
+            }}>
+              <thead>
+                <tr style={{ borderBottom: "1px solid var(--border)" }}>
+                  <th style={{ textAlign: "left", padding: ".55rem .25rem", color: "var(--text-2)", fontSize: ".7rem", textTransform: "uppercase", letterSpacing: ".05em", fontWeight: 700 }}>Type</th>
+                  <th style={{ textAlign: "left", padding: ".55rem .25rem", color: "var(--text-2)", fontSize: ".7rem", textTransform: "uppercase", letterSpacing: ".05em", fontWeight: 700 }}>Value</th>
+                  <th style={{ textAlign: "left", padding: ".55rem .25rem", color: "var(--text-2)", fontSize: ".7rem", textTransform: "uppercase", letterSpacing: ".05em", fontWeight: 700 }}>Severity</th>
+                  <th style={{ textAlign: "left", padding: ".55rem .25rem", color: "var(--text-2)", fontSize: ".7rem", textTransform: "uppercase", letterSpacing: ".05em", fontWeight: 700 }}>Confidence</th>
+                  <th style={{ textAlign: "left", padding: ".55rem .25rem", color: "var(--text-2)", fontSize: ".7rem", textTransform: "uppercase", letterSpacing: ".05em", fontWeight: 700 }}>Source</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map((ioc) => {
+                  const sev = SEVERITY_PALETTE[ioc.severity?.toLowerCase()] || SEVERITY_PALETTE.medium;
+                  return (
+                    <tr key={ioc.id} style={{ borderBottom: "1px solid var(--border)" }}>
+                      <td style={{ padding: ".5rem .25rem" }}>
+                        <span style={{
+                          fontSize: ".7rem", fontFamily: "monospace",
+                          padding: ".1rem .45rem", borderRadius: 4,
+                          background: "var(--bg-input)", color: "var(--text-2)",
+                        }}>
+                          {ioc.type}
+                        </span>
+                      </td>
+                      <td style={{ padding: ".5rem .25rem", fontFamily: "monospace", fontSize: ".78rem", color: "var(--text-1)", wordBreak: "break-all" }}>
+                        {ioc.value}
+                      </td>
+                      <td style={{ padding: ".5rem .25rem" }}>
+                        <span style={{
+                          fontSize: ".7rem", fontWeight: 700, textTransform: "uppercase",
+                          padding: ".1rem .55rem", borderRadius: 999,
+                          background: sev.bg, color: sev.text, border: `1px solid ${sev.border}`,
+                        }}>
+                          {ioc.severity}
+                        </span>
+                      </td>
+                      <td style={{ padding: ".5rem .25rem", color: "var(--text-2)", fontSize: ".78rem" }}>
+                        {ioc.confidence}%
+                      </td>
+                      <td style={{ padding: ".5rem .25rem", color: "var(--text-2)", fontSize: ".78rem" }}>
+                        {ioc.source_type}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </div>
       </div>
-    </>
+    </div>
   );
-
-  return (
-    <>
-      <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: ".5rem" }}>
-        <button className="portal-button portal-button--secondary portal-button--sm" onClick={run} disabled={loading}>
-          Re-run preflight
-        </button>
-      </div>
-      <PreflightPanel preflight={preflight} />
-      {preflight?.execution_plan && (
-        <ExecutionPlanPanel
-          plan={preflight.execution_plan}
-          huntId={huntId}
-          showCommandHint={!preflight.can_run}
-        />
-      )}
-    </>
-  );
-}
-
-// ── Progress Tab ──────────────────────────────────────────────────────────────
-
-function ProgressTab({ hunt, onRefresh }) {
-  return <HuntProgressTimeline hunt={hunt} onRefresh={onRefresh} />;
 }
 
 // ── Results Tab ───────────────────────────────────────────────────────────────
 
 function ResultsTab({ hunt }) {
   const navigate = useNavigate();
+  const [showIocsModal, setShowIocsModal] = useState(false);
   const rs = hunt.result_summary;
 
   if (hunt.status !== "success" || !rs) {
@@ -210,17 +381,52 @@ function ResultsTab({ hunt }) {
     );
   }
 
+  const iocsCount = rs.iocs_extracted ?? 0;
+
   return (
     <Panel title="Results">
       <div className="detail-section" style={{ marginBottom: "1.5rem" }}>
         {rs.iocs_extracted != null && (
-          <DetailRow label="IoCs extracted"  value={String(rs.iocs_extracted)} />
+          <DetailRow
+            label="IoCs extracted"
+            value={
+              iocsCount > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setShowIocsModal(true)}
+                  style={{
+                    background: "transparent", border: "none", padding: 0,
+                    color: "var(--accent)", cursor: "pointer",
+                    fontSize: ".88rem", fontWeight: 700, textDecoration: "underline",
+                    textDecorationStyle: "dotted", textUnderlineOffset: "3px",
+                  }}
+                  title="Click to view the IoC list"
+                >
+                  {iocsCount} — view list →
+                </button>
+              ) : (
+                <span>0</span>
+              )
+            }
+          />
+        )}
+        {rs.iocs_seen_before != null && (
+          <DetailRow label="IoCs seen before" value={String(rs.iocs_seen_before)} />
         )}
         {rs.alerts_created != null && (
           <DetailRow label="Alerts created"  value={String(rs.alerts_created)} />
         )}
+        {rs.matched_assets != null && (
+          <DetailRow label="Matched assets"  value={String(rs.matched_assets)} />
+        )}
+        {rs.sources_processed != null && (
+          <DetailRow label="Sources processed" value={String(rs.sources_processed)} />
+        )}
+        {rs.items_processed != null && (
+          <DetailRow label="Items processed"   value={String(rs.items_processed)} />
+        )}
         {rs.report_id && (
-          <DetailRow label="Report ID" value={<code style={{ fontSize: ".85rem" }}>{rs.report_id}</code>} />
+          <DetailRow label="Report ID" value={<code style={{ fontSize: ".82rem", color: "var(--text-2)" }}>{rs.report_id}</code>} />
         )}
       </div>
 
@@ -254,6 +460,9 @@ function ResultsTab({ hunt }) {
         )}
       </div>
 
+      {showIocsModal && (
+        <IocsModal huntId={hunt.id} onClose={() => setShowIocsModal(false)} />
+      )}
     </Panel>
   );
 }
@@ -271,11 +480,7 @@ export default function HuntDetailPage() {
   const [error, setError]       = useState("");
   const [cancelling, setCancelling] = useState(false);
 
-  // Launch (re-run) flow state
-  const [preflightResult, setPreflightResult]  = useState(null);
-  const [planResult, setPlanResult]            = useState(null);
-  const [showConfirm, setShowConfirm]          = useState(false);
-  const [launching, setLaunching]              = useState(false);
+  const [launching, setLaunching] = useState(false);
 
   const tabParam = searchParams.get("tab");
   const [activeTab, setActiveTab] = useState(
@@ -321,68 +526,19 @@ export default function HuntDetailPage() {
     }
   }
 
-  function handleRerunClick() {
-    // If we already have preflight + plan from the Preflight tab, use those
-    if (preflightResult) {
-      openLaunchFlow(preflightResult, planResult);
-    } else {
-      // Fetch preflight first, then open confirm
-      fetchPreflightThenLaunch();
-    }
-  }
-
-  async function fetchPreflightThenLaunch() {
-    setLaunching(true);
-    try {
-      const r = await hunts.runPreflight(huntId);
-      const pf = r.data;
-      if (pf.status === "blocked") {
-        toast("Preflight blocked. Cannot launch. Check the Preflight tab for details.", "error");
-        selectTab("preflight");
-        return;
-      }
-      openLaunchFlow(pf, pf.execution_plan);
-    } catch (err) {
-      toast(err.response?.data?.detail || "Preflight failed.", "error");
-    } finally {
-      setLaunching(false);
-    }
-  }
-
-  function openLaunchFlow(pf, plan) {
-    setPreflightResult(pf);
-    setPlanResult(plan);
-    const needsConfirm =
-      pf.status === "degraded" ||
-      plan?.estimated_weight === "heavy" ||
-      plan?.estimated_weight === "very_heavy";
-    if (needsConfirm) {
-      setShowConfirm(true);
-    } else {
-      doLaunch();
-    }
-  }
-
-  async function doLaunch() {
-    setShowConfirm(false);
+  async function handleRerunClick() {
     setLaunching(true);
     try {
       await hunts.run(huntId);
       toast("Hunt re-launched.", "success");
       loadHunt();
-      selectTab("progress");
+      selectTab("overview");
     } catch (err) {
       toast(err.response?.data?.detail || "Failed to launch hunt.", "error");
     } finally {
       setLaunching(false);
     }
   }
-
-  // Called from PreflightTab when preflight completes — caches results for launch flow
-  const handleLaunchReady = useCallback((pf, plan) => {
-    setPreflightResult(pf);
-    setPlanResult(plan);
-  }, []);
 
   if (loading) {
     return (
@@ -416,9 +572,6 @@ export default function HuntDetailPage() {
               <span style={{ color: "var(--text-2)", fontSize: ".9rem" }}>
                 {JOB_TYPE_LABELS[hunt.type] || tc(hunt.type)}
               </span>
-              {planResult?.estimated_weight && (
-                <ResourceWeightBadge weight={planResult.estimated_weight} />
-              )}
             </div>
           }
           actions={
@@ -435,7 +588,7 @@ export default function HuntDetailPage() {
                   onClick={handleRerunClick}
                   disabled={launching}
                 >
-                  {launching ? "Checking…" : "Re-run hunt"}
+                  {launching ? "Launching…" : "Re-run hunt"}
                 </button>
               )}
             </div>
@@ -464,28 +617,8 @@ export default function HuntDetailPage() {
             cancelling={cancelling}
           />
         )}
-        {activeTab === "execution-plan" && (
-          <ExecutionPlanTab huntId={huntId} />
-        )}
-        {activeTab === "preflight" && (
-          <PreflightTab huntId={huntId} onLaunchReady={handleLaunchReady} />
-        )}
-        {activeTab === "progress" && (
-          <ProgressTab hunt={hunt} onRefresh={loadHunt} />
-        )}
         {activeTab === "results" && (
           <ResultsTab hunt={hunt} />
-        )}
-
-        {/* Launch confirm dialog */}
-        {showConfirm && (
-          <HuntLaunchConfirmDialog
-            preflight={preflightResult}
-            plan={planResult}
-            onConfirm={doLaunch}
-            onCancel={() => setShowConfirm(false)}
-            running={launching}
-          />
         )}
       </div>
     </AdminLayout>

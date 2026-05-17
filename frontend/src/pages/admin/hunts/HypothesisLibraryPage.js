@@ -9,24 +9,24 @@ import { SEVERITY_PALETTE } from "../../../utils/badgeUtils";
 
 // ── Category display labels ───────────────────────────────────────────────
 const CATEGORY_LABELS = {
-  brute_force:      { label: "Brute Force",         icon: "🔑", color: "#f59e0b" },
-  credential_access:{ label: "Credential Access",   icon: "🔓", color: "#ef4444" },
-  lateral_movement: { label: "Lateral Movement",    icon: "➡️",  color: "#8b5cf6" },
-  persistence:      { label: "Persistence",         icon: "🔒", color: "#6366f1" },
-  execution:        { label: "Execution",            icon: "⚡", color: "#f97316" },
-  initial_access:   { label: "Initial Access",      icon: "🚪", color: "#ec4899" },
-  exfiltration:     { label: "Exfiltration",        icon: "📤", color: "#14b8a6" },
-  defense_evasion:  { label: "Defense Evasion",     icon: "🥷", color: "#64748b" },
-  discovery:        { label: "Discovery",            icon: "🔍", color: "#0ea5e9" },
-  c2:               { label: "Command & Control",   icon: "📡", color: "#dc2626" },
-  impact:           { label: "Impact",               icon: "💥", color: "#991b1b" },
+  brute_force:      { label: "Brute Force",         color: "#f59e0b" },
+  credential_access:{ label: "Credential Access",   color: "#ef4444" },
+  lateral_movement: { label: "Lateral Movement",    color: "#8b5cf6" },
+  persistence:      { label: "Persistence",         color: "#6366f1" },
+  execution:        { label: "Execution",            color: "#f97316" },
+  initial_access:   { label: "Initial Access",      color: "#ec4899" },
+  exfiltration:     { label: "Exfiltration",        color: "#14b8a6" },
+  defense_evasion:  { label: "Defense Evasion",     color: "#64748b" },
+  discovery:        { label: "Discovery",            color: "#0ea5e9" },
+  c2:               { label: "Command & Control",   color: "#dc2626" },
+  impact:           { label: "Impact",               color: "#991b1b" },
 };
 
 const SEVERITY_COLOR = SEVERITY_PALETTE;
 
 // ── Hypothesis card ───────────────────────────────────────────────────────
 function HypothesisCard({ hyp, selected, onToggle }) {
-  const cat = CATEGORY_LABELS[hyp.attack_category] || { label: hyp.attack_category, icon: "🔧", color: "#64748b" };
+  const cat = CATEGORY_LABELS[hyp.attack_category] || { label: hyp.attack_category, color: "#64748b" };
   const sev = SEVERITY_COLOR[hyp.severity_hint] || SEVERITY_COLOR.info;
   const [hovered, setHovered] = useState(false);
 
@@ -69,12 +69,9 @@ function HypothesisCard({ hyp, selected, onToggle }) {
 
       {/* Header */}
       <div style={{ display: "flex", alignItems: "flex-start", gap: ".5rem", paddingRight: "1.6rem" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: ".45rem" }}>
-          <span style={{ fontSize: "1.15rem" }}>{cat.icon}</span>
-          <span style={{ fontWeight: 700, fontSize: ".88rem", color: "var(--text-1)", lineHeight: 1.3 }}>
-            {hyp.attack_name}
-          </span>
-        </div>
+        <span style={{ fontWeight: 700, fontSize: ".88rem", color: "var(--text-1)", lineHeight: 1.3 }}>
+          {hyp.attack_name}
+        </span>
       </div>
 
       {/* MITRE badge + severity */}
@@ -273,7 +270,7 @@ export default function HypothesisLibraryPage() {
                           transition: "all .12s",
                         }}
                       >
-                        {cat === "all" ? "All patterns" : `${def.icon || ""} ${def.label || cat}`}
+                        {cat === "all" ? "All patterns" : (def.label || cat)}
                       </button>
                     );
                   })}

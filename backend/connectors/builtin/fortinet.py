@@ -29,7 +29,7 @@ class FortinetConnector(BaseConnector):
             resp = requests.get(
                 f"{base_url}/api/v2/cmdb/system/status",
                 headers=headers,
-                verify=False,
+                verify=self._verify_tls(),
                 timeout=self.timeout,
             )
             resp.raise_for_status()
@@ -91,7 +91,7 @@ class FortinetConnector(BaseConnector):
             f"{base_url}/api/v2/log/traffic",
             headers=headers,
             params={"rows": 500},
-            verify=False,
+            verify=self._verify_tls(),
             timeout=self.timeout,
         )
         resp.raise_for_status()
@@ -103,7 +103,7 @@ class FortinetConnector(BaseConnector):
             f"{base_url}/api/v2/log/security",
             headers=headers,
             params={"rows": 500},
-            verify=False,
+            verify=self._verify_tls(),
             timeout=self.timeout,
         )
         resp.raise_for_status()
@@ -128,6 +128,10 @@ class FortinetConnector(BaseConnector):
         if not url:
             raise ConnectorConnectionError("Fortinet base_url is required")
         return url
+
+    def _verify_tls(self) -> bool:
+        config = getattr(self.connector, "config", None) or {}
+        return config.get("verify_tls") is not False
 
     def _vault_path(self) -> str | None:
         return (

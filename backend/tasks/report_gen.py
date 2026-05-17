@@ -49,6 +49,30 @@ _SEVERITY_ORDER = {
 # Jinja2 environment
 # ---------------------------------------------------------------------------
 
+def _markdown_to_html(text: str) -> str:
+    """Lightweight markdown → HTML for AI-generated summaries.
+
+    Handles **bold**, *italic*, `code`, line breaks, and paragraph splitting.
+    Avoids a heavy markdown dependency for what is always short LLM output.
+    """
+    import re
+    import html as _html
+
+    if not text:
+        return ""
+
+    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
+    rendered: list[str] = []
+    for para in paragraphs:
+        safe = _html.escape(para)
+        safe = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", safe)
+        safe = re.sub(r"(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)", r"<em>\1</em>", safe)
+        safe = re.sub(r"`([^`]+)`", r"<code>\1</code>", safe)
+        safe = safe.replace("\n", "<br/>")
+        rendered.append(f"<p>{safe}</p>")
+    return "\n".join(rendered)
+
+
 def _make_jinja_env() -> Environment:
     env = Environment(
         loader=FileSystemLoader(str(_TEMPLATES_DIR)),
@@ -56,6 +80,7 @@ def _make_jinja_env() -> Environment:
         trim_blocks=True,
         lstrip_blocks=True,
     )
+    env.filters["markdown"] = _markdown_to_html
     return env
 
 

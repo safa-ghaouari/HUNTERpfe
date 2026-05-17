@@ -40,10 +40,8 @@ celery_app.conf.update(
         "backend.tasks.enrich_ioc_vt": {"queue": "enrichment"},
     },
     beat_schedule={
-        "dispatch-due-collection-jobs": {
-            "task": "backend.tasks.dispatch_due_collection_jobs",
-            "schedule": settings.collection_scheduler_interval_seconds,
-        },
+        # Collection is on-demand: a hunt run pulls fresh data from sources
+        # itself via _resolve_entries(), so no recurring auto-collection.
         "dispatch-due-connector-runs": {
             "task": "backend.tasks.dispatch_due_connector_runs",
             "schedule": settings.collection_scheduler_interval_seconds,
@@ -62,7 +60,7 @@ celery_app.conf.update(
         },
         "run-scheduled-hunts": {
             "task": "backend.tasks.run_scheduled_hunts",
-            "schedule": crontab(minute="*/30"),  # every 30 minutes
+            "schedule": crontab(minute="*/30"),  # honours per-user HuntSchedule rows
         },
         "refresh-cisa-kev-cache": {
             "task": "backend.tasks.refresh_cisa_kev_cache",

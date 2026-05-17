@@ -69,7 +69,8 @@ async def list_iocs(
     is_active: bool | None = None,
     source_type: str | None = Query(default=None),
     search: str | None = Query(default=None, max_length=200),
-    limit: int = Query(default=50, le=200),
+    hunting_job_id: UUID | None = Query(default=None),
+    limit: int = Query(default=50, le=500),
     offset: int = 0,
 ) -> list[IoCResponse]:
     stmt = select(IoC)
@@ -81,6 +82,21 @@ async def list_iocs(
         stmt = stmt.where(IoC.is_active == is_active)
     if source_type is not None:
         stmt = stmt.where(IoC.source_type == source_type)
+    if hunting_job_id is not None:
+        # Use the m2m hunt_ioc_links table so we see every IoC this hunt touched,
+        # not just the ones it was the first to insert. Fall back to the legacy
+        # iocs.hunting_job_id column too, in case the link table is empty for
+        # a very old hunt that ran before the backfill.
+        from sqlalchemy import or_, text
+        stmt = stmt.where(
+            or_(
+                IoC.hunting_job_id == hunting_job_id,
+                IoC.id.in_(
+                    select(text("ioc_id")).select_from(text("hunt_ioc_links"))
+                    .where(text("hunting_job_id = :hjid")).params(hjid=hunting_job_id)
+                ),
+            )
+        )
     if search is not None and search.strip():
         stmt = stmt.where(IoC.value_normalized.ilike(f"%{search.strip()}%"))
     stmt = stmt.order_by(IoC.created_at.desc()).limit(limit).offset(offset)

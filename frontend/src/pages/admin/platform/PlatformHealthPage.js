@@ -17,18 +17,18 @@ const STATUS = {
 
 // ── Category display config (order matters) ───────────────────────────────────
 const CATEGORIES = [
-  { key: "core",        label: "Core Platform",    icon: "🗄️" },
-  { key: "queue",       label: "Task Queue",        icon: "⚡" },
-  { key: "storage",     label: "Storage",           icon: "💾" },
-  { key: "secrets",     label: "Secrets & Vault",   icon: "🔐" },
-  { key: "search",      label: "Search & Logs",     icon: "🔎" },
-  { key: "logs",        label: "Logs",              icon: "📋" },
-  { key: "ai",          label: "AI & NLP",          icon: "🤖" },
-  { key: "connectors",  label: "Connectors",        icon: "🔌" },
-  { key: "vpn",         label: "VPN",               icon: "🌐" },
-  { key: "reports",     label: "Reports",           icon: "📄" },
-  { key: "retention",   label: "Data Retention",    icon: "🗂️" },
-  { key: "configuration", label: "Configuration",   icon: "⚙️" },
+  { key: "core",          label: "Core Platform" },
+  { key: "queue",         label: "Task Queue" },
+  { key: "storage",       label: "Storage" },
+  { key: "secrets",       label: "Secrets & Vault" },
+  { key: "search",        label: "Search & Logs" },
+  { key: "logs",          label: "Logs" },
+  { key: "ai",            label: "AI & NLP" },
+  { key: "connectors",    label: "Connectors" },
+  { key: "vpn",           label: "VPN" },
+  { key: "reports",       label: "Reports" },
+  { key: "retention",     label: "Data Retention" },
+  { key: "configuration", label: "Configuration" },
 ];
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -137,12 +137,7 @@ function Section({ catDef, services }) {
   const status = sectionStatus(services);
   return (
     <Panel
-      title={
-        <span style={{ display: "flex", alignItems: "center", gap: ".45rem" }}>
-          <span style={{ fontSize: "1rem" }}>{catDef.icon}</span>
-          <span>{catDef.label}</span>
-        </span>
-      }
+      title={catDef.label}
       actions={<Badge status={status} />}
     >
       <div style={{
@@ -240,12 +235,7 @@ function MitreSyncPanel() {
 
   return (
     <Panel
-      title={
-        <span style={{ display: "flex", alignItems: "center", gap: ".45rem" }}>
-          <span style={{ fontSize: "1rem" }}>🛡️</span>
-          <span>MITRE ATT&amp;CK Catalog</span>
-        </span>
-      }
+      title="MITRE ATT&CK Catalog"
       actions={
         <span style={{
           fontSize: ".72rem", fontWeight: 600, padding: ".18rem .55rem", borderRadius: 999,
@@ -339,7 +329,7 @@ export default function PlatformHealthPage() {
   const extraKeys = Object.keys(groups).filter((k) => !knownKeys.includes(k));
   const orderedCats = [
     ...CATEGORIES.filter((c) => groups[c.key]),
-    ...extraKeys.map((k) => ({ key: k, label: k.charAt(0).toUpperCase() + k.slice(1), icon: "🔧" })),
+    ...extraKeys.map((k) => ({ key: k, label: k.charAt(0).toUpperCase() + k.slice(1) })),
   ];
 
   return (

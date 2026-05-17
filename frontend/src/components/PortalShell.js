@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useNavigate } from "react-router-dom";
 
 import { platform } from "../services/api";
 
@@ -491,7 +492,6 @@ export function ErrorState({ label, detail, onRetry }) {
 export function EmptyState({ label, detail }) {
   return (
     <div className="empty-state">
-      <div className="empty-state__icon">0</div>
       <div>{label}</div>
       {detail ? <div className="empty-state__detail">{detail}</div> : null}
     </div>
@@ -562,6 +562,7 @@ function groupItems(items) {
 }
 
 export default function PortalShell({ title, subtitle, role, user, items, activeKey, onNavigate, onLogout, children }) {
+  const navigate = useNavigate();
   const [theme, setTheme] = useState(() => window.localStorage.getItem("hunter-theme") || "dark");
   const [tweaks, setTweaks] = useState(() => ({
     ...TWEAK_DEFAULTS,
@@ -626,6 +627,47 @@ export default function PortalShell({ title, subtitle, role, user, items, active
       window.clearInterval(timer);
     };
   }, [role]);
+
+  // ── Open alerts (count + list for the topbar bell panel) ────────────────────
+  const [openAlerts, setOpenAlerts] = useState([]);
+  const [bellOpen, setBellOpen] = useState(false);
+  const bellRef = useRef(null);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    function loadAlerts() {
+      import("../services/alertsApi")
+        .then((m) => (role === "admin_soc"
+          ? m.alerts.list({ status: "OPEN", limit: 200 })
+          : m.alerts.clientList({ status: "OPEN", limit: 200 })))
+        .then((r) => { if (!cancelled) setOpenAlerts(r.data || []); })
+        .catch(() => { if (!cancelled) setOpenAlerts([]); });
+    }
+
+    loadAlerts();
+    const timer = window.setInterval(loadAlerts, 30000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [role]);
+
+  useEffect(() => {
+    if (!bellOpen) return undefined;
+    function onDocClick(e) {
+      if (bellRef.current && !bellRef.current.contains(e.target)) setBellOpen(false);
+    }
+    function onKey(e) { if (e.key === "Escape") setBellOpen(false); }
+    document.addEventListener("mousedown", onDocClick);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDocClick);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [bellOpen]);
+
+  const openAlertCount = openAlerts.length;
 
   const updateTweak = (key, value) => {
     setTweaks((current) => ({ ...current, [key]: value }));
@@ -716,10 +758,131 @@ export default function PortalShell({ title, subtitle, role, user, items, active
                   <input readOnly value="" placeholder="Search..." />
                 </div>
 
-                <button className="topbar-bell" type="button" aria-label="Notifications">
-                  <Icon name="bell" size={15} color="currentColor" />
-                  <span className="topbar-bell__dot" />
-                </button>
+                <div ref={bellRef} style={{ position: "relative" }}>
+                  <button
+                    className="topbar-bell"
+                    type="button"
+                    aria-label={openAlertCount > 0 ? `${openAlertCount} open alerts` : "No open alerts"}
+                    onClick={() => setBellOpen((o) => !o)}
+                    title={openAlertCount > 0 ? `${openAlertCount} open alert${openAlertCount === 1 ? "" : "s"}` : "No open alerts"}
+                  >
+                    <Icon name="bell" size={15} color="currentColor" />
+                    {openAlertCount > 0 && <span className="topbar-bell__dot" />}
+                  </button>
+                  {bellOpen && (
+                    <div
+                      role="dialog"
+                      aria-label="Open alerts"
+                      style={{
+                        position: "absolute", top: "calc(100% + 8px)", right: 0, zIndex: 1000,
+                        width: 380, maxHeight: 480,
+                        background: "var(--bg-card)", border: "1px solid var(--border-md)",
+                        borderRadius: 10, boxShadow: "0 12px 36px rgba(0,0,0,0.45)",
+                        display: "flex", flexDirection: "column",
+                      }}
+                    >
+                      <div style={{
+                        padding: ".85rem 1rem", borderBottom: "1px solid var(--border)",
+                        display: "flex", alignItems: "center", justifyContent: "space-between",
+                      }}>
+                        <div style={{ fontSize: ".88rem", fontWeight: 700, color: "var(--text-1)" }}>
+                          Open alerts
+                        </div>
+                        <div style={{ fontSize: ".75rem", color: "var(--text-2)" }}>
+                          {openAlertCount === 0
+                            ? "No open alerts"
+                            : `${openAlertCount} total`}
+                        </div>
+                      </div>
+
+                      <div style={{ overflowY: "auto", flex: 1 }}>
+                        {openAlerts.length === 0 ? (
+                          <div style={{
+                            padding: "1.75rem 1rem", textAlign: "center",
+                            fontSize: ".82rem", color: "var(--text-3)",
+                          }}>
+                            Nothing to triage right now.
+                          </div>
+                        ) : (
+                          openAlerts.slice(0, 10).map((a) => {
+                            const sevColor = a.severity === "critical" ? "#ff4d72"
+                              : a.severity === "high"   ? "#ff8c3c"
+                              : a.severity === "medium" ? "#ffb84d"
+                              : a.severity === "low"    ? "#00d4a0"
+                              :                            "#4d94ff";
+                            return (
+                              <button
+                                key={a.id}
+                                type="button"
+                                onClick={() => {
+                                  setBellOpen(false);
+                                  navigate(role === "admin_soc"
+                                    ? `/admin/alerts/${a.id}`
+                                    : `/client/alerts/${a.id}`);
+                                }}
+                                style={{
+                                  display: "block", width: "100%", textAlign: "left",
+                                  padding: ".7rem 1rem", border: "none",
+                                  background: "transparent", cursor: "pointer",
+                                  borderBottom: "1px solid var(--border)",
+                                  transition: "background .1s",
+                                }}
+                                onMouseEnter={(e) => e.currentTarget.style.background = "var(--surface-2)"}
+                                onMouseLeave={(e) => e.currentTarget.style.background = "transparent"}
+                              >
+                                <div style={{ display: "flex", alignItems: "flex-start", gap: ".55rem" }}>
+                                  <span style={{
+                                    flexShrink: 0, marginTop: ".25rem",
+                                    width: 6, height: 6, borderRadius: "50%",
+                                    background: sevColor,
+                                  }} />
+                                  <div style={{ minWidth: 0, flex: 1 }}>
+                                    <div style={{
+                                      fontSize: ".82rem", fontWeight: 600, color: "var(--text-1)",
+                                      overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+                                    }}>
+                                      {a.title || "Untitled alert"}
+                                    </div>
+                                    <div style={{
+                                      fontSize: ".7rem", color: "var(--text-2)", marginTop: ".15rem",
+                                      display: "flex", gap: ".55rem", alignItems: "center",
+                                    }}>
+                                      <span style={{
+                                        fontWeight: 700, color: sevColor, textTransform: "uppercase",
+                                        letterSpacing: ".04em",
+                                      }}>
+                                        {a.severity}
+                                      </span>
+                                      <span>•</span>
+                                      <span>{new Date(a.created_at).toLocaleString()}</span>
+                                    </div>
+                                  </div>
+                                </div>
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBellOpen(false);
+                          if (typeof onNavigate === "function") onNavigate("alerts");
+                        }}
+                        style={{
+                          padding: ".7rem 1rem", border: "none",
+                          borderTop: "1px solid var(--border)",
+                          background: "var(--surface-2)", color: "var(--accent)",
+                          fontSize: ".8rem", fontWeight: 600, cursor: "pointer",
+                          textAlign: "center",
+                        }}
+                      >
+                        View all alerts →
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
             </header>
             <div className="portal-content">{children}</div>

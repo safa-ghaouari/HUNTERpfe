@@ -15,7 +15,7 @@ from backend.models.report import Report
 from backend.models.source import Source
 from backend.models.threat import Threat
 from backend.models.hunt_hypothesis import HuntHypothesis
-from backend.services.correlation import correlate_iocs_for_client
+from backend.services.correlation import collect_connector_warnings, correlate_iocs_for_client
 from backend.services.ioc_extraction import extract_iocs
 from backend.services.source_collection import collect_source_entries
 from backend.tasks.nlp_pipeline import run_nlp_for_job
@@ -25,6 +25,61 @@ _VT_ELIGIBLE_TYPES = frozenset({
     _IocType.IP, _IocType.DOMAIN, _IocType.URL,
     _IocType.MD5, _IocType.SHA1, _IocType.SHA256,
 })
+
+# ── Focus category → seed keywords injected into hunt theme ──────────────────
+_FOCUS_CATEGORY_SEEDS: dict[str, str] = {
+    "ransomware":           "ransomware encryption ransom extortion wiper lockbit blackcat",
+    "c2":                   "command control c2 beaconing cobalt strike callback beacon",
+    "credential_theft":     "credential theft password dumping mimikatz lsass harvesting ntlm",
+    "lateral_movement":     "lateral movement pass-the-hash smb rdp wmi pivoting impacket",
+    "initial_access":       "initial access phishing spear-phishing exploit drive-by download",
+    "exfiltration":         "data exfiltration dns tunneling cloud upload theft staging",
+    "persistence":          "persistence registry scheduled task web shell startup cron",
+    "defense_evasion":      "defense evasion lolbins obfuscation timestomping process injection",
+    "privilege_escalation": "privilege escalation local exploit token manipulation uac bypass",
+    "reconnaissance":       "reconnaissance scanning osint port enumeration nmap shodan",
+    "impact":               "impact destruction ddos wiper damage disruption sabotage",
+    "supply_chain":         "supply chain compromised package vendor attack dependency solarwinds",
+}
+
+# ── Extract target key → IocType set ─────────────────────────────────────────
+_EXTRACT_TARGET_TYPES: dict[str, frozenset] = {
+    "ip":          frozenset({_IocType.IP}),
+    "domain":      frozenset({_IocType.DOMAIN, _IocType.URL}),
+    "hash":        frozenset({_IocType.MD5, _IocType.SHA1, _IocType.SHA256}),
+    "email":       frozenset({_IocType.EMAIL}),
+    "cve":         frozenset({_IocType.CVE}),
+    "filename":    frozenset({_IocType.FILENAME}),
+    # Shodan / OTX targets fall back to their closest IoC types
+    "shodan_ip":   frozenset({_IocType.IP}),
+    "shodan_vuln": frozenset({_IocType.CVE}),
+    "otx_pulse":   frozenset({_IocType.IP, _IocType.DOMAIN, _IocType.MD5, _IocType.SHA256}),
+    "vt_sample":   frozenset({_IocType.MD5, _IocType.SHA1, _IocType.SHA256}),
+    # targets with no mapped type are ignored (yara, useragent, registry, etc.)
+}
+
+
+def _build_allowed_ioc_types(extract_targets: list[str]) -> frozenset | None:
+    """Return the union of IoC types for the given extract target keys.
+
+    Returns None if no targets were selected (meaning: extract everything).
+    """
+    if not extract_targets:
+        return None
+    allowed: set = set()
+    for key in extract_targets:
+        allowed |= _EXTRACT_TARGET_TYPES.get(key, frozenset())
+    return frozenset(allowed) if allowed else None
+
+
+def _enrich_theme_from_focus(base_theme: str, focus_categories: list[str]) -> str:
+    """Append focus-category keyword seeds to the hunt theme string."""
+    if not focus_categories:
+        return base_theme
+    seed_parts = [_FOCUS_CATEGORY_SEEDS[cat] for cat in focus_categories if cat in _FOCUS_CATEGORY_SEEDS]
+    if not seed_parts:
+        return base_theme
+    return f"{base_theme} {' '.join(seed_parts)}"
 
 _SOURCE_AUTO_DISABLE_FAILURE_THRESHOLD = 5
 _SOURCE_ERROR_MESSAGE_LIMIT = 1000
@@ -70,18 +125,26 @@ def _record_source_failure(source: Source, *, error: Exception, failed_at: datet
     )
 
 
-def _iocs_from_entry(entry: dict, job_id: UUID) -> list[IoC]:
+def _iocs_from_entry(
+    entry: dict,
+    job_id: UUID,
+    allowed_types: frozenset | None = None,
+) -> list[IoC]:
     """Build IoC ORM objects from a collection entry.
 
     Entries produced by structured sources (OTX, CIRCL) carry a `raw_iocs` list
     of pre-typed dicts so we skip regex.  RSS and Abuse.ch entries carry free-text
     `content` and go through the regex extractor.
+
+    If `allowed_types` is provided, only IoCs whose type is in that set are kept.
     """
     description_prefix = f"{entry['source_name']} :: {entry.get('title', '')}"
     ioc_objects: list[IoC] = []
 
     if entry.get("raw_iocs"):
         for ioc_data in entry["raw_iocs"]:
+            if allowed_types and ioc_data["type"] not in allowed_types:
+                continue
             ioc_objects.append(IoC(
                 type=ioc_data["type"],
                 value=ioc_data["value"],
@@ -100,6 +163,8 @@ def _iocs_from_entry(entry: dict, job_id: UUID) -> list[IoC]:
             source_type=entry["source_type"],
             description_prefix=description_prefix,
         ):
+            if allowed_types and extracted["type"] not in allowed_types:
+                continue
             ioc_objects.append(IoC(
                 type=extracted["type"],
                 value=extracted["value"],
@@ -157,9 +222,11 @@ async def _upsert_iocs(session, new_iocs: list[IoC]) -> tuple[list[IoC], int]:
             to_insert.append(ioc)
 
     if ids_to_touch:
-        await session.execute(
-            update(IoC).where(IoC.id.in_(ids_to_touch)).values(last_seen_at=now)
-        )
+        _ID_BATCH = 32767
+        for i in range(0, len(ids_to_touch), _ID_BATCH):
+            await session.execute(
+                update(IoC).where(IoC.id.in_(ids_to_touch[i : i + _ID_BATCH])).values(last_seen_at=now)
+            )
 
     if to_insert:
         rows = []
@@ -184,17 +251,63 @@ async def _upsert_iocs(session, new_iocs: list[IoC]) -> tuple[list[IoC], int]:
                 "enrichment": ioc.enrichment or None,
                 "hunting_job_id": ioc.hunting_job_id,
             })
-        await session.execute(
-            pg_insert(IoC)
-            .values(rows)
-            .on_conflict_do_update(
-                index_elements=[IoC.type, func.lower(IoC.value_normalized)],
-                set_={"last_seen_at": now},
+        # asyncpg caps query arguments at 32767; with 16 columns per row the
+        # safe batch ceiling is 32767 // 16 = 2047 rows.
+        _BATCH = 2000
+        for i in range(0, len(rows), _BATCH):
+            await session.execute(
+                pg_insert(IoC)
+                .values(rows[i : i + _BATCH])
+                .on_conflict_do_update(
+                    index_elements=[IoC.type, func.lower(IoC.value_normalized)],
+                    set_={"last_seen_at": now},
+                )
             )
-        )
         await session.flush()
 
     return to_insert, len(ids_to_touch)
+
+
+async def _link_iocs_to_hunt(session, hunt_id: UUID, ioc_ids: list) -> None:
+    """Record (hunt_id, ioc_id) in hunt_ioc_links for every IoC the hunt touched.
+
+    Uses ON CONFLICT DO NOTHING so re-running a hunt is idempotent. This is the
+    authoritative record of which IoCs a given hunt extracted — the legacy
+    iocs.hunting_job_id column only points to the FIRST hunt that ever inserted
+    the IoC, so it under-counts every hunt that re-extracts a known IoC.
+    """
+    if not ioc_ids:
+        return
+    now = datetime.now(timezone.utc)
+    rows = [{"hunting_job_id": hunt_id, "ioc_id": ioc_id, "first_extracted_at": now} for ioc_id in ioc_ids]
+    # 3 columns per row → safe batch ceiling is 32767 // 3
+    _BATCH = 10000
+    from sqlalchemy import text
+    for i in range(0, len(rows), _BATCH):
+        await session.execute(
+            text(
+                "INSERT INTO hunt_ioc_links (hunting_job_id, ioc_id, first_extracted_at) "
+                "VALUES (:hunting_job_id, :ioc_id, :first_extracted_at) "
+                "ON CONFLICT DO NOTHING"
+            ),
+            rows[i : i + _BATCH],
+        )
+
+
+async def _resolve_ioc_ids_for_hunt(session, deduplicated_iocs: list[IoC]) -> list:
+    """Return all IoC IDs for the given (type, value_normalized) pairs.
+
+    Used after _upsert_iocs to find IDs of pre-existing IoCs (which keep their
+    original DB id) so they can be linked to the current hunt via hunt_ioc_links.
+    """
+    if not deduplicated_iocs:
+        return []
+    norm_values = list({i.value_normalized for i in deduplicated_iocs})
+    rows = (await session.execute(
+        select(IoC.id, IoC.type, IoC.value_normalized).where(IoC.value_normalized.in_(norm_values))
+    )).all()
+    wanted = {(i.type.value, i.value_normalized.lower()) for i in deduplicated_iocs}
+    return [row.id for row in rows if (row.type.value, row.value_normalized.lower()) in wanted]
 
 
 async def _resolve_entries(job: HuntingJob, session) -> tuple[list[dict[str, str]], list[str]]:
@@ -266,14 +379,21 @@ def _deduplicate_iocs(extracted_iocs: list[IoC]) -> list[IoC]:
 
 
 async def _run_collection_job(job: HuntingJob, session, entries: list[dict[str, str]], notes: list[str]) -> None:
+    extract_targets = list(job.params.get("extract_targets") or [])
+    allowed_types = _build_allowed_ioc_types(extract_targets)
     source_names = sorted({entry["source_name"] for entry in entries})
     raw_iocs: list[IoC] = []
     for entry in entries:
-        raw_iocs.extend(_iocs_from_entry(entry, job.id))
+        raw_iocs.extend(_iocs_from_entry(entry, job.id, allowed_types))
 
     deduplicated_iocs = _deduplicate_iocs(raw_iocs)
     inserted, updated = await _upsert_iocs(session, deduplicated_iocs)
     sync_summary: dict = {"iocs_updated_existing": updated}
+
+    # Record m2m link for every IoC this hunt touched (new + re-extracted),
+    # so the "IoCs from this hunt" view stays accurate as IoCs are reused.
+    touched_ids = await _resolve_ioc_ids_for_hunt(session, deduplicated_iocs)
+    await _link_iocs_to_hunt(session, job.id, touched_ids)
 
     # Queue async VT enrichment for each newly inserted eligible IoC
     if inserted:
@@ -294,12 +414,14 @@ async def _run_collection_job(job: HuntingJob, session, entries: list[dict[str, 
     # Run NLP pipeline on collected entries (classification, NER, clustering)
     nlp_result: dict = {}
     try:
+        base_theme = str(job.params.get("theme") or "threat intelligence")
+        focus_cats = list(job.params.get("focus_categories") or [])
         nlp_result = await run_nlp_for_job(
             session,
             job=job,
             entries=entries,
             iocs=inserted or deduplicated_iocs,
-            theme=str(job.params.get("theme") or "threat intelligence"),
+            theme=_enrich_theme_from_focus(base_theme, focus_cats),
         )
     except Exception as nlp_exc:
         nlp_result = {"error": str(nlp_exc)}
@@ -318,19 +440,27 @@ async def _run_collection_job(job: HuntingJob, session, entries: list[dict[str, 
 
 
 async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, str]], notes: list[str]) -> None:
-    theme = str(job.params.get("theme") or "threat activity").strip() or "threat activity"
+    base_theme = str(job.params.get("theme") or "threat activity").strip() or "threat activity"
+    focus_categories = list(job.params.get("focus_categories") or [])
+    extract_targets = list(job.params.get("extract_targets") or [])
+    theme = _enrich_theme_from_focus(base_theme, focus_categories)
+    allowed_types = _build_allowed_ioc_types(extract_targets)
+
     source_names: set[str] = set()
     raw_iocs: list[IoC] = []
 
     for entry in entries:
         source_names.add(entry["source_name"])
-        raw_iocs.extend(_iocs_from_entry(entry, job.id))
+        raw_iocs.extend(_iocs_from_entry(entry, job.id, allowed_types))
 
     deduplicated_iocs = _deduplicate_iocs(raw_iocs)
     if not deduplicated_iocs:
         raise ValueError("The hunt ran successfully but no IoCs were extracted from the collected content.")
 
     inserted, updated = await _upsert_iocs(session, deduplicated_iocs)
+    # Record m2m link for every IoC this hunt touched (new + re-extracted).
+    touched_ids = await _resolve_ioc_ids_for_hunt(session, deduplicated_iocs)
+    await _link_iocs_to_hunt(session, job.id, touched_ids)
     # The threat needs all deduplicated IoCs (including previously seen ones fetched from DB)
     all_ioc_ids = [ioc.id for ioc in inserted]
     if updated:
@@ -344,13 +474,31 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
 
     sync_summary: dict = {"iocs_seen_before": updated}
 
+    # MITRE techniques: use the merged list from _apply_hypothesis if multi,
+    # otherwise the single technique from the chosen hypothesis, otherwise default.
+    mitre_list = (
+        list(job.params.get("hypothesis_mitre_techniques") or [])
+        or ([job.params["hypothesis_mitre"]] if job.params.get("hypothesis_mitre") else [])
+        or ["T1566.001"]
+    )
+
+    hypothesis_names = list(job.params.get("hypothesis_names") or [])
+    is_multi_hyp = len(hypothesis_names) > 1
+    if is_multi_hyp:
+        threat_description = (
+            f"Multi-pattern hunt cluster covering {len(hypothesis_names)} attack patterns "
+            f"({', '.join(hypothesis_names)}) generated from {len(entries)} collected items."
+        )
+    else:
+        threat_description = f"Real collection cluster generated from {len(entries)} collected items."
+
     _suffix = f" [{str(job.id)[:8]}]"
     _max_theme = 255 - len(_suffix)
     threat = Threat(
         name=f"{theme.title()[:_max_theme]}{_suffix}",
         type=ThreatType.CAMPAIGN,
-        description=f"Real collection cluster generated from {len(entries)} collected items.",
-        mitre_techniques=["T1566.001"],
+        description=threat_description,
+        mitre_techniques=mitre_list,
         severity=Severity.MEDIUM,
         hunting_job_id=job.id,
         iocs=all_iocs_for_threat,
@@ -402,12 +550,17 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
         sigma_alerts = await _sigma_scan(job.client_id, hunting_job_id=job.id)
         alerts_created += sigma_alerts
 
+        if is_multi_hyp:
+            report_title = f"Multi-Pattern Threat Hunt — {len(hypothesis_names)} attack patterns"
+        else:
+            report_title = f"{theme.title()} Threat Hunt Report"
+
         report = Report(
             client_id=job.client_id,
             hunting_job_id=job.id,
             generated_by=job.initiated_by,
             report_type=ReportType.THREAT_HUNT,
-            title=f"{theme.title()} Threat Hunt Report",
+            title=report_title,
             period_start=date.today(),
             period_end=date.today(),
             status=ReportStatus.GENERATING,
@@ -422,10 +575,20 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
                 "hypothesis_mitre": job.params.get("hypothesis_mitre"),
                 "hypothesis_tactic": job.params.get("hypothesis_tactic"),
             }
+        if is_multi_hyp:
+            hypothesis_summary["hypothesis_names"] = hypothesis_names
+            hypothesis_summary["hypothesis_mitre_techniques"] = list(job.params.get("hypothesis_mitre_techniques") or [])
+            hypothesis_summary["hypothesis_count"] = len(hypothesis_names)
+
+        hunt_config_summary: dict = {}
+        if focus_categories:
+            hunt_config_summary["focus_categories"] = focus_categories
+        if extract_targets:
+            hunt_config_summary["extract_targets"] = extract_targets
 
         # Commit current job state so report_gen can read it back
         job.result_summary = {
-            "theme": theme,
+            "theme": base_theme,
             "sources_processed": len(source_names),
             "items_processed": len(entries),
             "iocs_extracted": len(inserted),
@@ -436,6 +599,7 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
             "nlp": nlp_result,
             **sync_summary,
             **hypothesis_summary,
+            **hunt_config_summary,
         }
         flag_modified(job, "result_summary")
         await session.commit()
@@ -457,13 +621,19 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
 
 
 async def _run_nlp_job(job: HuntingJob, session, entries: list[dict[str, str]], notes: list[str]) -> None:
-    theme = str(job.params.get("theme") or "threat activity").strip() or "threat activity"
+    base_theme = str(job.params.get("theme") or "threat activity").strip() or "threat activity"
+    focus_categories = list(job.params.get("focus_categories") or [])
+    extract_targets = list(job.params.get("extract_targets") or [])
+    theme = _enrich_theme_from_focus(base_theme, focus_categories)
+    allowed_types = _build_allowed_ioc_types(extract_targets)
     raw_iocs: list[IoC] = []
     for entry in entries:
-        raw_iocs.extend(_iocs_from_entry(entry, job.id))
+        raw_iocs.extend(_iocs_from_entry(entry, job.id, allowed_types))
 
     deduplicated_iocs = _deduplicate_iocs(raw_iocs)
     inserted, updated = await _upsert_iocs(session, deduplicated_iocs)
+    touched_ids = await _resolve_ioc_ids_for_hunt(session, deduplicated_iocs)
+    await _link_iocs_to_hunt(session, job.id, touched_ids)
 
     nlp_result = await run_nlp_for_job(
         session,
@@ -473,7 +643,7 @@ async def _run_nlp_job(job: HuntingJob, session, entries: list[dict[str, str]], 
         theme=theme,
     )
     job.result_summary = {
-        "theme": theme,
+        "theme": base_theme,
         "items_processed": len(entries),
         "iocs_extracted": len(inserted),
         "iocs_seen_before": updated,
@@ -520,6 +690,7 @@ async def _run_correlation_job(job: HuntingJob, session, entries: list[dict[str,
         "matched_assets": len({alert.asset_id for alert in alerts if alert.asset_id is not None}),
         "notes": notes,
     }
+    job.result_summary["connector_warnings"] = await collect_connector_warnings(session, job.client_id)
     flag_modified(job, "result_summary")
 
 
@@ -559,35 +730,90 @@ async def _run_report_gen_job(job: HuntingJob, session, entries: list[dict[str, 
 
 
 async def _apply_hypothesis(job: HuntingJob, session) -> None:
-    """If this job was created from a hypothesis, inject its data into params.
+    """If this job was created from one or more hypotheses, merge their data into params.
 
-    This enriches the pipeline with the hypothesis name as theme, its keywords
-    as additional seed context, and stores the MITRE technique for later mapping.
+    Supports either:
+      - `hypothesis_id` (single, legacy) — one hypothesis drives the hunt.
+      - `hypothesis_ids` (list, preferred) — N hypotheses merged into a single hunt:
+        seed_text is the union of their keywords, observable_types is the union of
+        their IoC types, and MITRE techniques become a list.
+
     Called once at the start of run_hunting_job before any phase runs.
     """
-    hypothesis_id = job.params.get("hypothesis_id")
-    if not hypothesis_id:
+    raw_ids = job.params.get("hypothesis_ids") or []
+    if not raw_ids and job.params.get("hypothesis_id"):
+        raw_ids = [job.params["hypothesis_id"]]
+
+    if not raw_ids:
         return
 
-    hyp = (await session.execute(
-        select(HuntHypothesis).where(HuntHypothesis.id == _uuid_mod.UUID(str(hypothesis_id)))
-    )).scalar_one_or_none()
-    if not hyp:
+    uuid_ids: list = []
+    for raw in raw_ids:
+        try:
+            uuid_ids.append(_uuid_mod.UUID(str(raw)))
+        except (TypeError, ValueError):
+            continue
+    if not uuid_ids:
         return
 
-    # Override theme with the hypothesis attack name so NLP + report title are accurate
-    job.params["theme"] = hyp.attack_name
+    rows = (await session.execute(
+        select(HuntHypothesis).where(HuntHypothesis.id.in_(uuid_ids))
+    )).scalars().all()
+    # Preserve user-specified order when displaying / reporting
+    by_id = {h.id: h for h in rows}
+    hyps = [by_id[i] for i in uuid_ids if i in by_id]
+    if not hyps:
+        return
 
-    # Inject keywords as seed text if no manual seed text was provided
-    if not job.params.get("seed_text") and hyp.search_keywords:
-        job.params["seed_text"] = " ".join(hyp.search_keywords)
+    is_multi = len(hyps) > 1
 
-    # Store for result_summary and downstream MITRE mapping
-    job.params["hypothesis_name"] = hyp.attack_name
-    job.params["hypothesis_mitre"] = hyp.mitre_technique_id
-    job.params["hypothesis_tactic"] = hyp.mitre_tactic
-    job.params["hypothesis_observable_types"] = hyp.observable_types
-    job.params["hypothesis_severity_hint"] = hyp.severity_hint
+    # Theme: single → attack_name; multi → "Multi-Pattern Hunt (N patterns)"
+    if is_multi:
+        job.params["theme"] = f"Multi-Pattern Hunt ({len(hyps)} patterns)"
+    else:
+        job.params["theme"] = hyps[0].attack_name
+
+    # Seed text: union of all hypothesis keywords (dedup, order-preserving)
+    if not job.params.get("seed_text"):
+        seen: set[str] = set()
+        keywords: list[str] = []
+        for h in hyps:
+            for kw in (h.search_keywords or []):
+                key = kw.lower().strip()
+                if key and key not in seen:
+                    seen.add(key)
+                    keywords.append(kw)
+        if keywords:
+            job.params["seed_text"] = " ".join(keywords)
+
+    # Observable types: union across all hypotheses
+    obs_seen: set = set()
+    merged_obs: list = []
+    for h in hyps:
+        for t in (h.observable_types or []):
+            if t not in obs_seen:
+                obs_seen.add(t)
+                merged_obs.append(t)
+
+    # Severity hint: take the worst (critical > high > medium > low) across all
+    _SEV_RANK = {"critical": 4, "high": 3, "medium": 2, "low": 1}
+    worst_sev = max(
+        (h.severity_hint for h in hyps if h.severity_hint),
+        key=lambda s: _SEV_RANK.get(str(s).lower(), 0),
+        default=hyps[0].severity_hint,
+    )
+
+    if is_multi:
+        job.params["hypothesis_names"] = [h.attack_name for h in hyps]
+        job.params["hypothesis_mitre_techniques"] = [h.mitre_technique_id for h in hyps if h.mitre_technique_id]
+        job.params["hypothesis_tactics"] = sorted({h.mitre_tactic for h in hyps if h.mitre_tactic})
+    # Legacy single-hypothesis keys (kept for downstream report code & backward compat)
+    job.params["hypothesis_name"] = hyps[0].attack_name
+    job.params["hypothesis_mitre"] = hyps[0].mitre_technique_id
+    job.params["hypothesis_tactic"] = hyps[0].mitre_tactic
+    job.params["hypothesis_observable_types"] = merged_obs
+    job.params["hypothesis_severity_hint"] = worst_sev
+
     flag_modified(job, "params")
 
 

@@ -1,0 +1,90 @@
+[
+  {
+    "id": "SW-ENTITY-001",
+    "__typename": "AlertEntityEndpoint",
+    "hostname": "WKSTN-042",
+    "ipAddresses": ["10.10.5.42"],
+    "username": "jsmith",
+    "osType": "Windows",
+    "osVersion": "Windows 11 22H2",
+    "agentVersion": "3.4.1.0",
+    "lastSeen": "2026-05-16T10:20:00Z"
+  },
+  {
+    "id": "SW-ENTITY-002",
+    "__typename": "AlertEntityEndpoint",
+    "hostname": "WKSTN-088",
+    "ipAddresses": ["10.10.6.88"],
+    "username": "helpdesk01",
+    "osType": "Windows",
+    "osVersion": "Windows 10 21H2",
+    "agentVersion": "3.4.1.0",
+    "lastSeen": "2026-05-15T23:00:00Z"
+  },
+  {
+    "id": "SW-ENTITY-003",
+    "__typename": "AlertEntityEndpoint",
+    "hostname": "SRV-FILE-01",
+    "ipAddresses": ["10.10.1.15"],
+    "username": "SYSTEM",
+    "osType": "Windows",
+    "osVersion": "Windows Server 2022",
+    "agentVersion": "3.4.1.0",
+    "lastSeen": "2026-05-16T09:55:00Z"
+  },
+  {
+    "id": "SW-ENTITY-004",
+    "__typename": "AlertEntityEndpoint",
+    "hostname": "WKSTN-031",
+    "ipAddresses": ["10.10.3.31"],
+    "username": "amoreau",
+    "osType": "Windows",
+    "osVersion": "Windows 11 23H2",
+    "agentVersion": "3.4.0.5",
+    "lastSeen": "2026-05-15T19:10:00Z"
+  },
+  {
+    "id": "SW-ENTITY-005",
+    "__typename": "AlertEntityEndpoint",
+    "hostname": "SRV-APP-03",
+    "ipAddresses": ["10.10.2.22"],
+    "username": "SYSTEM",
+    "osType": "Windows",
+    "osVersion": "Windows Server 2019",
+    "agentVersion": "3.4.1.0",
+    "lastSeen": "2026-05-14T14:15:00Z"
+  },
+  {
+    "id": "SW-ENTITY-006",
+    "__typename": "AlertEntityEndpoint",
+    "hostname": "WKSTN-055",
+    "ipAddresses": ["10.10.7.55"],
+    "username": "mwilliams",
+    "osType": "Windows",
+    "osVersion": "Windows 10 22H2",
+    "agentVersion": "3.3.9.2",
+    "lastSeen": "2026-05-13T11:30:00Z"
+  },
+  {
+    "id": "SW-ENTITY-007",
+    "__typename": "AlertEntityEndpoint",
+    "hostname": "SRV-FTP-01",
+    "ipAddresses": ["10.10.1.80"],
+    "username": "ftpuser",
+    "osType": "Linux",
+    "osVersion": "Ubuntu 22.04 LTS",
+    "agentVersion": "3.4.1.0",
+    "lastSeen": "2026-05-16T10:10:00Z"
+  },
+  {
+    "id": "SW-ENTITY-008",
+    "__typename": "AlertEntityEndpoint",
+    "hostname": "DC-01",
+    "ipAddresses": ["10.10.0.5"],
+    "username": "SYSTEM",
+    "osType": "Windows",
+    "osVersion": "Windows Server 2022",
+    "agentVersion": "3.4.1.0",
+    "lastSeen": "2026-05-16T10:25:00Z"
+  }
+]

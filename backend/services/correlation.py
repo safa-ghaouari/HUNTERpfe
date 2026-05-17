@@ -1,5 +1,6 @@
 import asyncio
-from datetime import datetime, timezone
+import logging
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 from sqlalchemy import cast, or_, select
@@ -12,6 +13,7 @@ from backend.integrations.enrichment_client import enrich_ioc
 from backend.models.alert import Alert
 from backend.models.asset import Asset
 from backend.models.client import Client
+from backend.models.connectors import ClientConnector, ClientEnvironment
 from backend.models.enums import (
     AlertStatus,
     AssetCriticality,
@@ -21,6 +23,12 @@ from backend.models.enums import (
 from backend.models.ioc import IoC
 from backend.models.threat import Threat
 from backend.services.deduplication import alert_fingerprint
+
+_logger = logging.getLogger(__name__)
+
+_CONNECTOR_STALE_AFTER = timedelta(hours=2)
+_CONNECTOR_NEVER_SUCCEEDED_GRACE = timedelta(hours=1)
+_CONNECTOR_ERROR_STATUSES = {"error", "failed"}
 
 _SEVERITY_RANK = {
     Severity.INFO: 1,
@@ -273,3 +281,60 @@ async def correlate_iocs_for_client(
         await session.flush()
 
     return created_alerts
+
+
+async def collect_connector_warnings(
+    session: AsyncSession,
+    client_id: UUID,
+) -> list[dict]:
+    """Return warnings for connectors that are erroring or stale for the given client.
+
+    A connector triggers a warning when any of:
+      - status is "error" or "failed"
+      - last_success_at is older than 2 hours
+      - last_success_at is None and the connector was created more than 1 hour ago
+    """
+    try:
+        statement = (
+            select(ClientConnector)
+            .join(ClientEnvironment, ClientConnector.environment_id == ClientEnvironment.id)
+            .where(ClientEnvironment.client_id == client_id)
+        )
+        connectors = list((await session.execute(statement)).scalars().all())
+    except Exception as exc:
+        _logger.warning("collect_connector_warnings query failed for client %s: %s", client_id, exc)
+        return []
+
+    now = datetime.now(timezone.utc)
+    warnings: list[dict] = []
+
+    for connector in connectors:
+        status = (connector.status or "").lower()
+        last_success = connector.last_success_at
+        created_at = connector.created_at
+        reason: str | None = None
+
+        if status in _CONNECTOR_ERROR_STATUSES:
+            reason = (
+                "authentication failure"
+                if connector.last_error and "auth" in connector.last_error.lower()
+                else f"connector reporting status '{status}'"
+            )
+        elif last_success is not None and (now - last_success) > _CONNECTOR_STALE_AFTER:
+            reason = "no successful collection in the last 2 hours"
+        elif last_success is None and created_at is not None and (now - created_at) > _CONNECTOR_NEVER_SUCCEEDED_GRACE:
+            reason = "connector has never completed a successful collection"
+
+        if reason is None:
+            continue
+
+        warnings.append({
+            "connector_id": str(connector.id),
+            "connector_name": connector.name,
+            "status": status or "unknown",
+            "last_success_at": last_success.isoformat() if last_success is not None else None,
+            "last_error": connector.last_error,
+            "reason": reason,
+        })
+
+    return warnings

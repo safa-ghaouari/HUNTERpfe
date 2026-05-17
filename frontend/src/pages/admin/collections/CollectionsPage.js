@@ -37,13 +37,12 @@ const IOC_LABEL = {
 };
 
 const SOURCE_OPTS = [
-  { value: "rss",         label: "RSS Feeds" },
-  { value: "otx",         label: "AlienVault OTX" },
-  { value: "circl",       label: "CIRCL" },
-  { value: "abuse_ch",    label: "Abuse.ch" },
-  { value: "nvd",         label: "NIST NVD" },
-  { value: "manual",      label: "Manual" },
-  { value: "secureworks", label: "Secureworks" },
+  { value: "rss",      label: "RSS Feeds" },
+  { value: "otx",      label: "AlienVault OTX" },
+  { value: "circl",    label: "CIRCL" },
+  { value: "abuse_ch", label: "Abuse.ch" },
+  { value: "nvd",      label: "NIST NVD" },
+  { value: "manual",   label: "Manual" },
 ];
 const TYPE_OPTS  = Object.entries(IOC_LABEL).map(([v, l]) => ({ value: v, label: l }));
 const SEV_OPTS   = ["critical", "high", "medium", "low", "info"].map((v) => ({ value: v, label: tc(v) }));

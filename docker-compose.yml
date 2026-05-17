@@ -198,7 +198,7 @@ services:
     restart: unless-stopped
     env_file:
       - .env
-    command: celery -A backend.tasks.celery_app.celery_app worker --loglevel=INFO --pool=solo -Q celery
+    command: celery -A backend.tasks.celery_app.celery_app worker --loglevel=INFO --pool=prefork --concurrency=4 -Q celery
     healthcheck:
       disable: true
     depends_on:

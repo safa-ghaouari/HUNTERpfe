@@ -12,6 +12,11 @@ class HuntingJobCreateRequest(BaseModel):
     client_id: UUID | None = None
     source_id: UUID | None = None
     hypothesis_id: UUID | None = None
+    hypothesis_ids: list[UUID] | None = Field(
+        default=None,
+        description="Multiple hypothesis IDs — produces ONE merged hunt covering all patterns. "
+                    "If provided alongside hypothesis_id, it takes precedence.",
+    )
     theme: str | None = Field(default=None, min_length=1, max_length=255)
     period_days: int | None = Field(default=None, ge=1, le=365)
     seed_text: str | None = Field(default=None, min_length=1, max_length=20000)

@@ -81,17 +81,17 @@ const JOB_TYPE_OPTS = [
 ];
 
 const CATEGORY_LABELS = {
-  brute_force:       { label: "Brute Force",       icon: "🔑", color: "#f59e0b" },
-  credential_access: { label: "Credential Access",  icon: "🔓", color: "#ef4444" },
-  lateral_movement:  { label: "Lateral Movement",   icon: "➡️",  color: "#8b5cf6" },
-  persistence:       { label: "Persistence",        icon: "🔒", color: "#6366f1" },
-  execution:         { label: "Execution",           icon: "⚡", color: "#f97316" },
-  initial_access:    { label: "Initial Access",     icon: "🚪", color: "#ec4899" },
-  exfiltration:      { label: "Exfiltration",       icon: "📤", color: "#14b8a6" },
-  defense_evasion:   { label: "Defense Evasion",    icon: "🥷", color: "#64748b" },
-  discovery:         { label: "Discovery",           icon: "🔍", color: "#0ea5e9" },
-  c2:                { label: "Command & Control",  icon: "📡", color: "#dc2626" },
-  impact:            { label: "Impact",              icon: "💥", color: "#991b1b" },
+  brute_force:       { label: "Brute Force",       color: "#f59e0b" },
+  credential_access: { label: "Credential Access",  color: "#ef4444" },
+  lateral_movement:  { label: "Lateral Movement",   color: "#8b5cf6" },
+  persistence:       { label: "Persistence",        color: "#6366f1" },
+  execution:         { label: "Execution",           color: "#f97316" },
+  initial_access:    { label: "Initial Access",     color: "#ec4899" },
+  exfiltration:      { label: "Exfiltration",       color: "#14b8a6" },
+  defense_evasion:   { label: "Defense Evasion",    color: "#64748b" },
+  discovery:         { label: "Discovery",           color: "#0ea5e9" },
+  c2:                { label: "Command & Control",  color: "#dc2626" },
+  impact:            { label: "Impact",              color: "#991b1b" },
 };
 
 const SEVERITY_COLOR = SEVERITY_PALETTE;
@@ -168,7 +168,7 @@ function ProgressBar({ current }) {
 // ── Hypothesis card ────────────────────────────────────────────────────────
 
 function HypothesisCard({ hyp, selected, onSelect }) {
-  const cat = CATEGORY_LABELS[hyp.attack_category] || { label: hyp.attack_category, icon: "🔧", color: "#64748b" };
+  const cat = CATEGORY_LABELS[hyp.attack_category] || { label: hyp.attack_category, color: "#64748b" };
   const sev = SEVERITY_COLOR[hyp.severity_hint] || SEVERITY_COLOR.info;
   const [hovered, setHovered] = useState(false);
   const active = selected || hovered;
@@ -535,156 +535,175 @@ function IntegrationStatusDot({ status }) {
   );
 }
 
-// ── Collection-focus configuration (step 4) ───────────────────────────────
+// ── Extract target labels (keyed to hypothesis.observable_types) ───────────
+const EXTRACT_TYPE_LABELS = {
+  ip:       "IP Addresses",
+  domain:   "Domains",
+  url:      "URLs",
+  hash:     "File Hashes (MD5 / SHA1 / SHA256)",
+  filename: "File Names / Paths",
+  email:    "Email Addresses",
+  cve:      "CVEs",
+  mutex:    "Mutexes",
+};
 
-const FOCUS_CATEGORIES = [
-  { key: "ransomware",           label: "Ransomware",           color: "#ff4d72", desc: "Encryption, ransom notes, extortion" },
-  { key: "c2",                   label: "C2 / Beaconing",       color: "#ef4444", desc: "Command & control, beaconing, callbacks" },
-  { key: "credential_theft",     label: "Credential Theft",     color: "#f59e0b", desc: "Password dumping, credential harvesting" },
-  { key: "lateral_movement",     label: "Lateral Movement",     color: "#8b5cf6", desc: "SMB, RDP, Pass-the-Hash, WMI" },
-  { key: "initial_access",       label: "Initial Access",       color: "#ec4899", desc: "Phishing, exploit, drive-by, supply chain" },
-  { key: "exfiltration",         label: "Exfiltration",         color: "#14b8a6", desc: "Data theft, DNS tunneling, cloud upload" },
-  { key: "persistence",          label: "Persistence",          color: "#6366f1", desc: "Registry, scheduled tasks, web shells" },
-  { key: "defense_evasion",      label: "Defense Evasion",      color: "#64748b", desc: "Obfuscation, LOLbins, timestomping" },
-  { key: "privilege_escalation", label: "Privilege Escalation", color: "#f97316", desc: "Local exploit, token manipulation" },
-  { key: "reconnaissance",       label: "Reconnaissance",       color: "#0ea5e9", desc: "Scanning, OSINT, port enumeration" },
-  { key: "impact",               label: "Impact / Destruction", color: "#dc2626", desc: "Wiper malware, DDoS, system damage" },
-  { key: "supply_chain",         label: "Supply Chain",         color: "#a855f7", desc: "Compromised packages, vendor attacks" },
-];
+function MultiSelectDropdown({ options, selected, onChange, placeholder = "Nothing selected" }) {
+  const [open, setOpen] = useState(false);
+  const ref = React.useRef(null);
 
-const EXTRACT_TARGETS = [
-  { key: "ip",          label: "IP Addresses",      color: "#4d94ff", group: "Articles & Feeds", desc: "IPv4/IPv6 from articles, reports, feeds" },
-  { key: "domain",      label: "Domains / URLs",    color: "#4d94ff", group: "Articles & Feeds", desc: "Malicious domains and URLs" },
-  { key: "hash",        label: "File Hashes",        color: "#4d94ff", group: "Articles & Feeds", desc: "MD5, SHA1, SHA256 indicators" },
-  { key: "email",       label: "Email Addresses",    color: "#4d94ff", group: "Articles & Feeds", desc: "Attacker emails, phishing senders" },
-  { key: "cve",         label: "CVEs",               color: "#ff8c3c", group: "Articles & Feeds", desc: "Vulnerability identifiers" },
-  { key: "filename",    label: "File Names / Paths", color: "#4d94ff", group: "Articles & Feeds", desc: "Malware filenames, dropped artifacts" },
-  { key: "yara",        label: "YARA Rules",         color: "#b066ff", group: "Articles & Feeds", desc: "Detection rules from threat reports" },
-  { key: "useragent",   label: "User Agents",        color: "#64748b", group: "Articles & Feeds", desc: "Suspicious HTTP user agent strings" },
-  { key: "shodan_ip",   label: "Shodan IPs",         color: "#00d4a0", group: "Shodan",           desc: "IPs from Shodan matching hypothesis keywords" },
-  { key: "shodan_port", label: "Open Ports",         color: "#00d4a0", group: "Shodan",           desc: "Exposed services and port banners" },
-  { key: "shodan_vuln", label: "Shodan Vulns",        color: "#ffb84d", group: "Shodan",           desc: "CVEs linked to Shodan-indexed IPs" },
-  { key: "shodan_asn",  label: "ASN / CIDR",         color: "#00d4a0", group: "Shodan",           desc: "Autonomous system / IP ranges" },
-  { key: "otx_pulse",   label: "OTX Pulses",         color: "#f59e0b", group: "OTX / VT",         desc: "Indicators from AlienVault OTX pulses" },
-  { key: "vt_sample",   label: "VT Samples",         color: "#f59e0b", group: "OTX / VT",         desc: "Malware samples from VirusTotal" },
-  { key: "registry",    label: "Registry Keys",      color: "#64748b", group: "OTX / VT",         desc: "Windows registry IOCs" },
-];
+  useEffect(() => {
+    function onDocClick(e) {
+      if (ref.current && !ref.current.contains(e.target)) setOpen(false);
+    }
+    if (open) document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, [open]);
 
-function ToggleChip({ item, selected, onToggle }) {
-  const [hovered, setHovered] = useState(false);
+  const allSelected = options.length > 0 && options.every(o => selected.has(o.value));
+  const someSelected = selected.size > 0 && !allSelected;
+
+  function toggle(value) {
+    const next = new Set(selected);
+    next.has(value) ? next.delete(value) : next.add(value);
+    onChange(next);
+  }
+
+  function toggleAll() {
+    if (allSelected) onChange(new Set());
+    else onChange(new Set(options.map(o => o.value)));
+  }
+
+  const summary = allSelected
+    ? `All ${options.length} selected`
+    : selected.size === 0
+      ? placeholder
+      : selected.size === 1
+        ? options.find(o => o.value === [...selected][0])?.label || "1 selected"
+        : `${selected.size} of ${options.length} selected`;
+
   return (
-    <button
-      type="button"
-      onClick={() => onToggle(item.key)}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      title={item.desc}
-      style={{
-        display: "inline-flex", alignItems: "center", gap: ".35rem",
-        padding: ".35rem .7rem", borderRadius: 999, cursor: "pointer",
-        border: `1.5px solid ${selected ? item.color : hovered ? item.color + "66" : "var(--border)"}`,
-        background: selected ? item.color + "14" : "transparent",
-        color: selected ? item.color : hovered ? item.color : "var(--text-2)",
-        fontSize: ".75rem", fontWeight: selected ? 700 : 500,
-        transition: "all .12s",
-        boxShadow: selected ? `0 0 0 2px ${item.color}22` : "none",
-      }}
-    >
-      <span>{item.icon}</span>
-      {item.label}
-      {selected && (
-        <span style={{ marginLeft: ".15rem", fontSize: ".65rem", opacity: .7 }}>✓</span>
+    <div ref={ref} style={{ position: "relative" }}>
+      <button
+        type="button"
+        onClick={() => setOpen(o => !o)}
+        style={{
+          width: "100%", padding: ".55rem .85rem", borderRadius: 6,
+          background: "var(--bg-input)", border: "1px solid var(--border-md)",
+          color: selected.size === 0 ? "var(--text-3)" : "var(--text-1)",
+          fontSize: ".85rem", textAlign: "left", cursor: "pointer",
+          display: "flex", alignItems: "center", justifyContent: "space-between",
+        }}
+      >
+        <span>{summary}</span>
+        <span style={{ color: "var(--text-3)", fontSize: ".7rem" }}>{open ? "▲" : "▼"}</span>
+      </button>
+      {open && (
+        <div style={{
+          position: "absolute", top: "calc(100% + 4px)", left: 0, right: 0, zIndex: 50,
+          background: "var(--bg-card)", border: "1px solid var(--border-md)",
+          borderRadius: 8, boxShadow: "0 8px 24px rgba(0,0,0,0.4)",
+          maxHeight: 280, overflowY: "auto",
+        }}>
+          {options.length === 0 ? (
+            <div style={{ padding: ".7rem .85rem", fontSize: ".82rem", color: "var(--text-3)" }}>
+              No options available — pick a hypothesis first.
+            </div>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={toggleAll}
+                style={{
+                  width: "100%", display: "flex", alignItems: "center", gap: ".55rem",
+                  padding: ".55rem .85rem", background: "transparent", border: "none",
+                  borderBottom: "1px solid var(--border)", cursor: "pointer",
+                  color: "var(--text-1)", fontSize: ".82rem", fontWeight: 700, textAlign: "left",
+                }}
+              >
+                <span style={{
+                  width: 14, height: 14, borderRadius: 3,
+                  border: `1.5px solid ${allSelected ? "var(--accent)" : "var(--border-md)"}`,
+                  background: allSelected ? "var(--accent)" : someSelected ? "var(--accent)" : "transparent",
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  color: "#fff", fontSize: ".7rem",
+                }}>
+                  {allSelected ? "✓" : someSelected ? "–" : ""}
+                </span>
+                Select all
+              </button>
+              {options.map(opt => {
+                const isSel = selected.has(opt.value);
+                return (
+                  <button
+                    key={opt.value} type="button" onClick={() => toggle(opt.value)}
+                    style={{
+                      width: "100%", display: "flex", alignItems: "center", gap: ".55rem",
+                      padding: ".5rem .85rem", background: "transparent", border: "none",
+                      cursor: "pointer", color: "var(--text-1)", fontSize: ".82rem", textAlign: "left",
+                    }}
+                    onMouseEnter={e => e.currentTarget.style.background = "var(--surface-2)"}
+                    onMouseLeave={e => e.currentTarget.style.background = "transparent"}
+                  >
+                    <span style={{
+                      width: 14, height: 14, borderRadius: 3,
+                      border: `1.5px solid ${isSel ? "var(--accent)" : "var(--border-md)"}`,
+                      background: isSel ? "var(--accent)" : "transparent",
+                      display: "flex", alignItems: "center", justifyContent: "center",
+                      color: "#fff", fontSize: ".7rem",
+                    }}>
+                      {isSel ? "✓" : ""}
+                    </span>
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </>
+          )}
+        </div>
       )}
-    </button>
+    </div>
   );
 }
 
 function Step4CollectionParams({
   periodDays, setPeriodDays,
-  focusCategories, setFocusCategories,
   extractTargets, setExtractTargets,
-  selectedHypArr, hyp,
+  selectedHypArr,
   onContinue,
 }) {
-  function toggleSet(setter, key) {
-    setter((prev) => { const n = new Set(prev); n.has(key) ? n.delete(key) : n.add(key); return n; });
-  }
-
-  const extractGroups = [...new Set(EXTRACT_TARGETS.map(t => t.group))];
+  // Build the dropdown options from the union of selected hypotheses' observable_types
+  const availableTypes = [...new Set(
+    selectedHypArr.flatMap(h => h.observable_types || [])
+  )];
+  const extractOptions = availableTypes.map(t => ({
+    value: t,
+    label: EXTRACT_TYPE_LABELS[t] || t,
+  }));
 
   return (
     <>
-      {/* Period */}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem", marginBottom: "1.5rem" }}>
-        <FormField label="Hunt type">
-          <div style={{ padding: ".5rem .75rem", borderRadius: 6, fontSize: ".88rem", background: "var(--surface-2)", color: "var(--text-1)", border: "1px solid var(--border-md)" }}>
-            Full hunt — all 5 phases
-          </div>
-        </FormField>
+      <div style={{ marginBottom: "1.25rem" }}>
         <FormField label="Time period (days)" hint="1–365 days of historical data.">
           <FormInput type="number" value={periodDays} onChange={setPeriodDays} placeholder="30" />
         </FormField>
       </div>
 
-      {/* ── Attack focus ── */}
       <div style={{ marginBottom: "1.5rem" }}>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: ".65rem" }}>
-          <div>
-            <div style={{ fontSize: ".82rem", fontWeight: 700, color: "var(--text-1)" }}>Attack focus categories</div>
-            <div style={{ fontSize: ".72rem", color: "var(--text-2)", marginTop: ".1rem" }}>Select what types of threats the CTI collection should prioritize. Leave blank to cover all.</div>
-          </div>
-          {focusCategories.size > 0 && (
-            <button onClick={() => setFocusCategories(new Set())} style={{ fontSize: ".7rem", color: "var(--text-2)", background: "none", border: "none", cursor: "pointer", textDecoration: "underline", padding: 0, flexShrink: 0 }}>
-              Clear ({focusCategories.size})
-            </button>
-          )}
+        <div style={{ fontSize: ".82rem", fontWeight: 700, color: "var(--text-1)", marginBottom: ".25rem" }}>
+          What to extract
         </div>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: ".45rem" }}>
-          {FOCUS_CATEGORIES.map((cat) => (
-            <ToggleChip
-              key={cat.key} item={cat}
-              selected={focusCategories.has(cat.key)}
-              onToggle={(k) => toggleSet(setFocusCategories, k)}
-            />
-          ))}
+        <div style={{ fontSize: ".72rem", color: "var(--text-2)", marginBottom: ".6rem" }}>
+          Choose which IOC types to extract from articles, OTX, and other CTI sources.
+          {extractOptions.length > 0 && ` Suggestions are based on the ${selectedHypArr.length === 1 ? "selected hypothesis" : `${selectedHypArr.length} selected hypotheses`}.`}
         </div>
-        {selectedHypArr.length > 0 && (
-          <div style={{ marginTop: ".65rem", fontSize: ".7rem", color: "var(--text-2)" }}>
-            From hypotheses: {[...new Set(selectedHypArr.map(h => h.mitre_tactic))].filter(Boolean).join(", ")}
-          </div>
-        )}
+        <MultiSelectDropdown
+          options={extractOptions}
+          selected={extractTargets}
+          onChange={setExtractTargets}
+          placeholder="Nothing selected — extract all types"
+        />
       </div>
 
-      {/* ── Extraction targets ── */}
-      <div style={{ marginBottom: "1.5rem" }}>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: ".65rem" }}>
-          <div>
-            <div style={{ fontSize: ".82rem", fontWeight: 700, color: "var(--text-1)" }}>What to extract</div>
-            <div style={{ fontSize: ".72rem", color: "var(--text-2)", marginTop: ".1rem" }}>Choose which IOC types and data to extract from articles, Shodan, OTX, and other sources.</div>
-          </div>
-          {extractTargets.size > 0 && (
-            <button onClick={() => setExtractTargets(new Set())} style={{ fontSize: ".7rem", color: "var(--text-2)", background: "none", border: "none", cursor: "pointer", textDecoration: "underline", padding: 0, flexShrink: 0 }}>
-              Clear ({extractTargets.size})
-            </button>
-          )}
-        </div>
-        {extractGroups.map((group) => (
-          <div key={group} style={{ marginBottom: ".85rem" }}>
-            <div style={{ fontSize: ".65rem", fontWeight: 700, textTransform: "uppercase", letterSpacing: ".07em", color: "var(--text-3)", marginBottom: ".4rem" }}>{group}</div>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: ".4rem" }}>
-              {EXTRACT_TARGETS.filter(t => t.group === group).map((t) => (
-                <ToggleChip
-                  key={t.key} item={t}
-                  selected={extractTargets.has(t.key)}
-                  onToggle={(k) => toggleSet(setExtractTargets, k)}
-                />
-              ))}
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* ── Continue ── */}
       <button className="portal-button portal-button--primary" onClick={onContinue}>
         Continue — Review & Launch →
       </button>
@@ -718,12 +737,11 @@ export default function HuntLaunchPage() {
   const [jobType,    setJobType]    = useState("full_hunt");
   const [periodDays, setPeriodDays] = useState("30");
 
-  // Step 4 — collection focus
-  const [focusCategories,  setFocusCategories]  = useState(new Set());
-  const [extractTargets,   setExtractTargets]   = useState(new Set());
+  const [extractTargets, setExtractTargets] = useState(new Set());
 
-  const [saving,    setSaving]    = useState(false);
-  const [saveError, setSaveError] = useState("");
+  const [saving,         setSaving]         = useState(false);
+  const [saveError,      setSaveError]      = useState("");
+  const [confirmVisible, setConfirmVisible] = useState(false);
 
   useEffect(() => {
     Promise.all([clientsApi.list(), hypothesesApi.list()])
@@ -764,6 +782,16 @@ export default function HuntLaunchPage() {
     });
   }
 
+  // When hypothesis selection changes, drop extract targets that are no longer
+  // in the union of available observable_types
+  useEffect(() => {
+    const available = new Set(selectedHypArr.flatMap(h => h.observable_types || []));
+    setExtractTargets(prev => {
+      const next = new Set([...prev].filter(t => available.has(t)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [selectedHypotheses, allHypotheses]);
+
   const categories = ["all", ...Object.keys(CATEGORY_LABELS).filter(
     (k) => allHypotheses.some((h) => h.attack_category === k)
   )];
@@ -782,39 +810,55 @@ export default function HuntLaunchPage() {
     return true;
   });
 
-  async function handleLaunch() {
+  function requestLaunch() {
     setSaveError("");
     const days = parseInt(periodDays, 10);
     if (periodDays && (isNaN(days) || days < 1 || days > 365)) {
       setSaveError("Period must be between 1 and 365 days.");
       return;
     }
-    setSaving(true);
-    let ok = 0, fail = 0, lastId = null;
-    for (const h of selectedHypArr) {
-      try {
-        const payload = { type: jobType };
-        if (selectedClientId)          payload.client_id        = selectedClientId;
-        if (periodDays)                payload.period_days      = days;
-        payload.hypothesis_id = h.id;
-        if (selectedPlatform)          payload.platform         = selectedPlatform;
-        if (focusCategories.size > 0)  payload.focus_categories = [...focusCategories];
-        if (extractTargets.size > 0)   payload.extract_targets  = [...extractTargets];
-        const r = await hunts.create(payload);
-        lastId = r.data.id;
-        ok++;
-      } catch {
-        fail++;
-      }
+    if (selectedHypArr.length > 1) {
+      setConfirmVisible(true);
+      return;
     }
-    setSaving(false);
-    if (fail === 0) {
-      if (typeof toast === "function") toast(`${ok} hunt${ok !== 1 ? "s" : ""} launched successfully.`, "success");
-      navigate(ok === 1 ? `/admin/hunts/${lastId}` : "/admin/hunts", { replace: true });
-    } else {
-      setSaveError(`${ok} launched, ${fail} failed. Check logs for details.`);
+    doLaunch();
+  }
+
+  async function doLaunch() {
+    setConfirmVisible(false);
+    setSaveError("");
+    const days = parseInt(periodDays, 10);
+    setSaving(true);
+    try {
+      const payload = { type: jobType };
+      if (selectedClientId)          payload.client_id        = selectedClientId;
+      if (periodDays)                payload.period_days      = days;
+      if (selectedPlatform)          payload.platform         = selectedPlatform;
+      if (extractTargets.size > 0)   payload.extract_targets  = [...extractTargets];
+
+      // ONE merged hunt per launch — backend resolves hypothesis_ids by union
+      if (selectedHypArr.length === 1) {
+        payload.hypothesis_id = selectedHypArr[0].id;
+      } else {
+        payload.hypothesis_ids = selectedHypArr.map((h) => h.id);
+      }
+
+      const r = await hunts.create(payload);
+      setSaving(false);
+      const msg = selectedHypArr.length === 1
+        ? "Hunt launched successfully."
+        : `Combined hunt launched, covering ${selectedHypArr.length} attack patterns.`;
+      if (typeof toast === "function") toast(msg, "success");
+      navigate(`/admin/hunts/${r.data.id}`, { replace: true });
+    } catch (err) {
+      setSaving(false);
+      const detail = err?.response?.data?.detail || err?.message || "Unknown error";
+      setSaveError(`Failed to launch hunt: ${detail}`);
     }
   }
+
+  // keep old name so existing call-sites still work
+  const handleLaunch = requestLaunch;
 
   if (loading) {
     return <AdminLayout><div className="portal-page-grid"><LoadingState /></div></AdminLayout>;
@@ -1088,7 +1132,7 @@ export default function HuntLaunchPage() {
                             fontWeight: active ? 700 : 500, fontSize: ".75rem", transition: "all .12s",
                           }}
                         >
-                          {c === "all" ? "All patterns" : `${def.icon || ""} ${def.label || c}`}
+                          {c === "all" ? "All patterns" : (def.label || c)}
                         </button>
                       );
                     })}
@@ -1173,18 +1217,15 @@ export default function HuntLaunchPage() {
                 <Step4CollectionParams
                   periodDays={periodDays}
                   setPeriodDays={setPeriodDays}
-                  focusCategories={focusCategories}
-                  setFocusCategories={setFocusCategories}
                   extractTargets={extractTargets}
                   setExtractTargets={setExtractTargets}
                   selectedHypArr={selectedHypArr}
-                  hyp={hyp}
                   onContinue={() => setStep(5)}
                 />
               ) : step > 4 ? (
                 <ConfirmedBanner
                   iconKey="parameters"
-                  label={`${periodDays}d · ${focusCategories.size > 0 ? `${focusCategories.size} categories` : "all categories"} · ${extractTargets.size > 0 ? `${extractTargets.size} extract targets` : "all IOC types"}`}
+                  label={`${periodDays}d · ${extractTargets.size > 0 ? `extract ${extractTargets.size} IOC type${extractTargets.size > 1 ? "s" : ""}` : "extract all types"}`}
                   sublabel="Collection parameters confirmed"
                   onEdit={() => setStep(4)}
                   disabled={saving}
@@ -1239,8 +1280,7 @@ export default function HuntLaunchPage() {
                       { k: "Target", v: selectedClient ? selectedClient.name : "Platform-wide" },
                       { k: "Data source", v: selectedPlatform || "All CTI sources" },
                       { k: "Period", v: `${periodDays} days` },
-                      { k: "Focus", v: focusCategories.size > 0 ? `${focusCategories.size} categories` : "All threats" },
-                      { k: "Extract", v: extractTargets.size > 0 ? `${extractTargets.size} IOC types` : "All IOC types" },
+                      { k: "Extract", v: extractTargets.size > 0 ? `${extractTargets.size} IOC type${extractTargets.size > 1 ? "s" : ""}` : "All IOC types" },
                     ].map(({ k, v }) => (
                       <div key={k}>
                         <div style={{ fontSize: ".62rem", color: "var(--text-2)", textTransform: "uppercase", letterSpacing: ".05em", marginBottom: ".2rem" }}>{k}</div>
@@ -1295,7 +1335,7 @@ export default function HuntLaunchPage() {
                       <div style={{ fontSize: ".76rem", color: "var(--text-2)" }}>
                         {selectedHypArr.length === 1
                           ? "The pipeline will start immediately and run in the background."
-                          : `${selectedHypArr.length} hunt pipelines will be queued immediately and run in the background.`}
+                          : `One combined hunt covering ${selectedHypArr.length} attack patterns will start immediately and run in the background.`}
                       </div>
                     </div>
                     <div style={{ display: "flex", gap: ".75rem" }}>
@@ -1309,7 +1349,9 @@ export default function HuntLaunchPage() {
                         {saving ? "Launching…" : (
                           <span style={{ display: "flex", alignItems: "center", gap: ".5rem" }}>
                             <LIcon iconKey="launch" size={15} color="#fff" />
-                            {selectedHypArr.length === 1 ? "Launch Hunt" : `Launch ${selectedHypArr.length} Hunts`}
+                            {selectedHypArr.length === 1
+                              ? "Launch Hunt"
+                              : `Launch combined hunt (${selectedHypArr.length} patterns)`}
                           </span>
                         )}
                       </button>
@@ -1335,6 +1377,62 @@ export default function HuntLaunchPage() {
           </div>
         </div>
       </div>
+
+      {/* ── Multi-hunt confirmation modal ─────────────────────────────────── */}
+      {confirmVisible && (
+        <div style={{
+          position: "fixed", inset: 0, zIndex: 1000,
+          background: "rgba(0,0,0,0.65)", backdropFilter: "blur(4px)",
+          display: "flex", alignItems: "center", justifyContent: "center",
+        }}>
+          <div style={{
+            background: "var(--bg-card)", border: "1px solid var(--border-md)",
+            borderRadius: 14, padding: "2rem", maxWidth: 460, width: "90%",
+            boxShadow: "0 24px 60px rgba(0,0,0,0.5)",
+          }}>
+            <div style={{ fontSize: "1.1rem", fontWeight: 700, color: "var(--text-1)", marginBottom: ".5rem" }}>
+              Launch combined hunt?
+            </div>
+            <div style={{ fontSize: ".85rem", color: "var(--text-2)", lineHeight: 1.6, marginBottom: "1.25rem" }}>
+              You selected <strong style={{ color: "var(--accent)" }}>{selectedHypArr.length} attack patterns</strong>.
+              This creates <strong>one merged hunt</strong> that runs collection, NLP, and correlation
+              just once across all patterns — sharing context and IoCs between them.
+            </div>
+            <div style={{
+              maxHeight: 180, overflowY: "auto", marginBottom: "1.25rem",
+              display: "flex", flexDirection: "column", gap: ".3rem",
+            }}>
+              {selectedHypArr.map((h) => (
+                <div key={h.id} style={{
+                  display: "flex", alignItems: "center", gap: ".6rem",
+                  fontSize: ".8rem", color: "var(--text-2)", padding: ".3rem .5rem",
+                  borderRadius: 6, background: "var(--bg-input)",
+                }}>
+                  <span style={{ color: "var(--accent)", fontFamily: "monospace", fontSize: ".75rem", flexShrink: 0 }}>
+                    {h.mitre_technique_id}
+                  </span>
+                  <span style={{ color: "var(--text-1)" }}>{h.attack_name}</span>
+                </div>
+              ))}
+            </div>
+            <div style={{ display: "flex", gap: ".75rem", justifyContent: "flex-end" }}>
+              <button
+                className="portal-button portal-button--secondary"
+                onClick={() => setConfirmVisible(false)}
+              >
+                Cancel
+              </button>
+              <button
+                className="portal-button portal-button--primary"
+                onClick={doLaunch}
+                style={{ fontWeight: 700 }}
+              >
+                Yes, launch combined hunt
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </AdminLayout>
   );
 }
