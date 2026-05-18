@@ -12,7 +12,7 @@ from backend.auth.rbac import get_current_user_with_rbac
 from backend.db.database import get_db_session
 from backend.models.user import User
 from backend.schemas.ingestion import UniversalIngestRequest, UniversalIngestResponse
-from backend.services.normalized_ingestion import IngestionError, ingest_records, parse_records
+from backend.services.ingestion.normalized import IngestionError, ingest_records, parse_records
 
 router = APIRouter(prefix="/admin/clients/{client_id}/ingest", tags=["ingestion"])
 

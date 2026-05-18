@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Panel, StatusPill } from "../PortalShell";
 import AlertVerdictBadge from "./AlertVerdictBadge";
-import { alerts } from "../../services/alertsApi";
+import { alerts } from "../../api/alertsApi";
 
 export default function VerdictSuggestionCard({ alertId, onApply }) {
   const [suggestion, setSuggestion] = useState(null);

@@ -85,7 +85,7 @@ class SecureworksClient:
         verify_ssl: bool = True,
         timeout: int = 30,
         mode: str = "live",
-        demo_data_path: str = "./dev/demo/demo_data/secureworks",
+        demo_data_path: str = "./demo_data/secureworks",
         allow_demo: bool = False,
     ) -> None:
         self.client_id = client_id
@@ -368,7 +368,7 @@ class SecureworksClient:
 
 def build_client_from_config(
     config: Any,
-    demo_data_path: str = "./dev/demo/demo_data/secureworks",
+    demo_data_path: str = "./demo_data/secureworks",
     *,
     credentials: dict[str, str] | None = None,
     allow_demo: bool = False,

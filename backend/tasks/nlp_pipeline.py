@@ -34,10 +34,10 @@ from backend.db.database import AsyncSessionLocal
 from backend.models.enums import ThreatType
 from backend.models.hunting_job import HuntingJob
 from backend.models.ioc import IoC
-from backend.services.llm_rag import generate_hunt_summary
-from backend.services.nlp_classifier import classify_threat
-from backend.services.nlp_clustering import cluster_iocs
-from backend.services.nlp_ner import extract_cyber_entities
+from backend.services.nlp.llm_rag import generate_hunt_summary
+from backend.services.nlp.classifier import classify_threat
+from backend.services.nlp.clustering import cluster_iocs
+from backend.services.nlp.ner import extract_cyber_entities
 from backend.tasks.celery_app import celery_app
 from backend.tasks.loop_runner import run_async
 

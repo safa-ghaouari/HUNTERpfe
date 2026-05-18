@@ -21,7 +21,7 @@ from backend.schemas.report import (
     ReportReviewUpdate,
 )
 from backend.services.audit.service import audit_admin_action, audit_client_action
-from backend.services.report_review import (
+from backend.services.reports.review import (
     ReportWorkflowError,
     archive_report,
     generate_report_metadata,

@@ -11,8 +11,8 @@ from sqlalchemy import select
 from backend.models.enums import JobStatus, JobType, SourceType
 from backend.models.hunting_job import HuntingJob
 from backend.models.source import Source
-from backend.services.collection_scheduler import dispatch_due_collection_jobs
-from backend.services.hunting_runner import _resolve_entries
+from backend.services.sources.scheduler import dispatch_due_collection_jobs
+from backend.services.hunting.runner import _resolve_entries
 
 pytestmark = pytest.mark.asyncio
 
@@ -36,7 +36,7 @@ class TestCollectionScheduler:
 
         task_result = MagicMock(id="scheduled-task-1")
         with (
-            patch("backend.services.collection_scheduler.AsyncSessionLocal", return_value=_session_context(db_session)),
+            patch("backend.services.sources.scheduler.AsyncSessionLocal", return_value=_session_context(db_session)),
             patch("backend.tasks.collection.run_hunting_job_task.delay", return_value=task_result),
         ):
             summary = await dispatch_due_collection_jobs()
@@ -65,7 +65,7 @@ class TestCollectionScheduler:
         await db_session.commit()
 
         with (
-            patch("backend.services.collection_scheduler.AsyncSessionLocal", return_value=_session_context(db_session)),
+            patch("backend.services.sources.scheduler.AsyncSessionLocal", return_value=_session_context(db_session)),
             patch("backend.tasks.collection.run_hunting_job_task.delay", return_value=MagicMock(id="scheduled-task-2")),
         ):
             summary = await dispatch_due_collection_jobs()
@@ -94,7 +94,7 @@ class TestSourceFailureTracking:
         def _boom(_: Source):
             raise RuntimeError("Abuse.ch URLhaus Auth-Key missing")
 
-        with patch("backend.services.hunting_runner.collect_source_entries", side_effect=_boom):
+        with patch("backend.services.hunting.runner.collect_source_entries", side_effect=_boom):
             entries, notes = await _resolve_entries(job, db_session)
 
         await db_session.refresh(source)

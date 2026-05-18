@@ -1,4 +1,4 @@
-from backend.services.collection_scheduler import dispatch_due_collection_jobs
+from backend.services.sources.scheduler import dispatch_due_collection_jobs
 from backend.tasks.celery_app import celery_app
 from backend.tasks.loop_runner import run_async
 

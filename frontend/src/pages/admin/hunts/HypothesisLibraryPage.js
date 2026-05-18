@@ -2,9 +2,9 @@ import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import AdminLayout from "../../../components/layouts/AdminLayout";
 import { LoadingState, Panel, PortalPageHeader, useToast } from "../../../components/PortalShell";
-import { hypotheses } from "../../../services/hypothesisApi";
-import { clients as clientsApi } from "../../../services/clientsApi";
-import { hunts } from "../../../services/huntsApi";
+import { hypotheses } from "../../../api/hypothesisApi";
+import { clients as clientsApi } from "../../../api/clientsApi";
+import { hunts } from "../../../api/huntsApi";
 import { SEVERITY_PALETTE } from "../../../utils/badgeUtils";
 
 // ── Category display labels ───────────────────────────────────────────────

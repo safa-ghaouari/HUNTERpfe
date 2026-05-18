@@ -22,7 +22,7 @@ from backend.models.connectors import (
     ConnectorRun,
 )
 from backend.services.access_methods.access_method_service import AccessMethodService
-from backend.services.normalized_ingestion import store_connector_records
+from backend.services.ingestion.normalized import store_connector_records
 from backend.services.secrets import sanitize_error_message
 
 # Maps connector template names (lowercased) to integration catalog keys

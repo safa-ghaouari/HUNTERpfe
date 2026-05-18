@@ -3,7 +3,7 @@ import {
   FormField, FormInput, FormSelect, FormTextarea, LoadingState, Panel, useToast,
 } from "../PortalShell";
 import AlertVerdictBadge from "./AlertVerdictBadge";
-import { alerts } from "../../services/alertsApi";
+import { alerts } from "../../api/alertsApi";
 
 function fdt(v) { return v ? new Date(v).toLocaleString() : "—"; }
 

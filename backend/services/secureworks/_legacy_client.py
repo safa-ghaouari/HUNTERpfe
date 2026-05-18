@@ -22,7 +22,7 @@ import requests
 from backend.integrations.vault_client import read_secret
 
 warnings.warn(
-    "backend.integrations.secureworks_client is deprecated. "
+    "backend.services.secureworks._legacy_client is deprecated. "
     "Use backend.services.secureworks.client.SecureworksClient instead.",
     DeprecationWarning,
     stacklevel=2,

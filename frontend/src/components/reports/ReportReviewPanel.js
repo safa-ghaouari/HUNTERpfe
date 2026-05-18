@@ -3,7 +3,7 @@ import {
   FormField, FormSelect, FormTextarea, Panel, useToast,
 } from "../PortalShell";
 import ReportReviewStatusBadge from "./ReportReviewStatusBadge";
-import { reports } from "../../services/reportsApi";
+import { reports } from "../../api/reportsApi";
 
 const REVIEW_STATUS_OPTS = [
   { value: "",               label: "— Keep current —" },

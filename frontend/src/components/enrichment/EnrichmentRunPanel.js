@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import {
   EmptyState, FormField, FormInput, FormSelect, LoadingState, Panel, StatusPill, useToast,
 } from "../PortalShell";
-import { enrichment } from "../../services/enrichmentApi";
+import { enrichment } from "../../api/enrichmentApi";
 
 function fdt(v) { return v ? new Date(v).toLocaleString() : "—"; }
 

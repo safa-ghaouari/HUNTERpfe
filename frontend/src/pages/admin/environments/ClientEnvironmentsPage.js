@@ -5,8 +5,8 @@ import {
   DataTable, EmptyState, ErrorState, FormField, FormInput, FormSelect,
   LoadingState, Modal, Panel, PortalPageHeader, StatusPill, useToast,
 } from "../../../components/PortalShell";
-import { clients } from "../../../services/clientsApi";
-import { environments } from "../../../services/environmentsApi";
+import { clients } from "../../../api/clientsApi";
+import { environments } from "../../../api/environmentsApi";
 
 function tc(v) {
   return String(v || "").replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());

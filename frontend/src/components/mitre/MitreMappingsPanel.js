@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { EmptyState, FormField, FormInput, FormSelect, LoadingState, Panel, useToast } from "../PortalShell";
 import MitreTechniqueBadge from "./MitreTechniqueBadge";
-import { mitre } from "../../services/mitreApi";
+import { mitre } from "../../api/mitreApi";
 
 const CONFIDENCE_OPTS = [
   { value: "",    label: "— Confidence —" },

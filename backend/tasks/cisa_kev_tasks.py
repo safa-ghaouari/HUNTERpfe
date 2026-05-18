@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 
-from backend.services.cisa_kev import refresh_kev_cache
+from backend.services.sources.cisa_kev import refresh_kev_cache
 from backend.tasks.celery_app import celery_app
 from backend.tasks.loop_runner import run_async
 

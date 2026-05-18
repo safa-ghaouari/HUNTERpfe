@@ -2,7 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 
-import { platform } from "../services";
+import { platform } from "../api";
 
 const ToastCtx = createContext(null);
 const PortalUiCtx = createContext(null);
@@ -637,7 +637,7 @@ export default function PortalShell({ title, subtitle, role, user, items, active
     let cancelled = false;
 
     function loadAlerts() {
-      import("../services/alertsApi")
+      import("../api/alertsApi")
         .then((m) => (role === "admin_soc"
           ? m.alerts.list({ status: "OPEN", limit: 200 })
           : m.alerts.clientList({ status: "OPEN", limit: 200 })))

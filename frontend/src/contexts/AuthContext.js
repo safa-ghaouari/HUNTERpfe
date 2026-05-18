@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 
-import api, { AUTH_STORAGE_KEY, registerLogoutHandler } from "../services";
+import api, { AUTH_STORAGE_KEY, registerLogoutHandler } from "../api";
 
 const AuthContext = createContext(null);
 

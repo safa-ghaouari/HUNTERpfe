@@ -16,8 +16,8 @@ from backend.schemas.log_ingestion import (
     ClientLogIngestResponse,
     IndexedClientLogResponse,
 )
-from backend.services.client_log_collection import collect_client_logs
-from backend.services.log_ingestion import ingest_client_logs, list_recent_client_logs
+from backend.services.ingestion.client_logs import collect_client_logs
+from backend.services.ingestion.log_pipeline import ingest_client_logs, list_recent_client_logs
 from backend.services.secrets import sanitize_error_message
 
 router = APIRouter(prefix="/admin/clients/{client_id}/logs", tags=["client-logs"])

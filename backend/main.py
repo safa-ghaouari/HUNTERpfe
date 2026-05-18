@@ -44,11 +44,11 @@ from backend.models import Base
 from backend.models.client import Client
 from backend.models.source import Source
 from backend.models.user import User, UserRole
-from backend.services.default_sources import DEFAULT_INTELLIGENCE_SOURCES, build_source_from_default
+from backend.services.sources.defaults import DEFAULT_INTELLIGENCE_SOURCES, build_source_from_default
 from backend.services.connector_templates import ensure_builtin_connector_templates
 from backend.services.enrichment_service import ensure_default_enrichment_providers
-from backend.services.mitre_mapping import ensure_default_mitre_techniques
-from backend.services.hypothesis_library import ensure_builtins as ensure_builtin_hypotheses
+from backend.services.mitre.mapping import ensure_default_mitre_techniques
+from backend.services.hunting.hypotheses import ensure_builtins as ensure_builtin_hypotheses
 from backend.storage.minio_client import init_bucket
 
 

@@ -6,7 +6,7 @@ import {
 } from "../../components/PortalShell";
 import CorrelationSeverityBadge from "../../components/correlations/CorrelationSeverityBadge";
 import RiskScoreBadge from "../../components/correlations/RiskScoreBadge";
-import { clientCorrelations } from "../../services/correlationApi";
+import { clientCorrelations } from "../../api/correlationApi";
 
 function fdt(v) { return v ? new Date(v).toLocaleString() : "—"; }
 

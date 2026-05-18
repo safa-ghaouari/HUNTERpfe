@@ -5,9 +5,9 @@ import {
   DataTable, DetailRow, EmptyState, ErrorState, FormField, FormSelect,
   LoadingState, Modal, Panel, StatusPill, useToast,
 } from "../../../components/PortalShell";
-import { clients } from "../../../services/clientsApi";
-import { assets as assetsApi } from "../../../services/assetsApi";
-import { integrations } from "../../../services/integrationsApi";
+import { clients } from "../../../api/clientsApi";
+import { assets as assetsApi } from "../../../api/assetsApi";
+import { integrations } from "../../../api/integrationsApi";
 
 function tc(v) {
   return String(v || "").replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());
@@ -149,7 +149,7 @@ function ClientHeader({ client, clientId, onBack, onEdit, onSelectTab, refreshKe
       const [intR, assetsR, alertsR] = await Promise.all([
         integrations.adminList(clientId).catch(() => ({ data: [] })),
         assetsApi.list({ client_id: clientId, limit: 200 }).catch(() => ({ data: [] })),
-        import("../../../services/alertsApi")
+        import("../../../api/alertsApi")
           .then((m) => m.alerts.list({ client_id: clientId, status: "OPEN", limit: 200 }))
           .catch(() => ({ data: [] })),
       ]);
@@ -364,7 +364,7 @@ function AlertsTab({ clientId }) {
 
   const load = useCallback(() => {
     setList(null);
-    import("../../../services/alertsApi")
+    import("../../../api/alertsApi")
       .then((m) => m.alerts.list({ client_id: clientId, limit: 200 }))
       .then((r) => { setList(r.data || []); setError(""); })
       .catch((e) => setError(e.response?.data?.detail || "Failed to load alerts."));
@@ -405,7 +405,7 @@ function ReportsTab({ clientId }) {
 
   const load = useCallback(() => {
     setList(null);
-    import("../../../services/reportsApi")
+    import("../../../api/reportsApi")
       .then((m) => m.reports.list({ client_id: clientId, limit: 200 }))
       .then((r) => { setList(r.data || []); setError(""); })
       .catch((e) => setError(e.response?.data?.detail || "Failed to load reports."));

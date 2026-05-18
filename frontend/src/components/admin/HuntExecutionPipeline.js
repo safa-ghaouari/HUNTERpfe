@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { DataTable, EmptyState, ErrorState, LoadingState, StatusPill } from "../PortalShell";
-import { hunts } from "../../services/huntsApi";
-import { iocs } from "../../services/iocsApi";
-import { correlations } from "../../services/correlationApi";
+import { hunts } from "../../api/huntsApi";
+import { iocs } from "../../api/iocsApi";
+import { correlations } from "../../api/correlationApi";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 

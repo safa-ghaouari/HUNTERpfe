@@ -28,7 +28,7 @@ from backend.models.hunting_job import HuntingJob
 from backend.models.ioc import IoC
 from backend.models.report import Report
 from backend.models.threat import Threat
-from backend.services.report_builder import populate_report_content
+from backend.services.reports.builder import populate_report_content
 from backend.storage.minio_client import upload_file
 from backend.config import settings
 from backend.tasks.celery_app import celery_app

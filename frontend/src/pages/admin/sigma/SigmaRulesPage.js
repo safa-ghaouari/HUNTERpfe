@@ -4,8 +4,8 @@ import {
   DataTable, EmptyState, ErrorState, FormField, FormInput, FormSelect, FormTextarea,
   LoadingState, Modal, Panel, PortalPageHeader, SearchBar, StatusPill, useToast,
 } from "../../../components/PortalShell";
-import { clients } from "../../../services/clientsApi";
-import { sigma } from "../../../services/sigmaApi";
+import { clients } from "../../../api/clientsApi";
+import { sigma } from "../../../api/sigmaApi";
 
 function fdt(v) { return v ? new Date(v).toLocaleString() : "-"; }
 

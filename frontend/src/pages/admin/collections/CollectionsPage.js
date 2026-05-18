@@ -5,7 +5,7 @@ import {
   FormField, FormSelect, FormTextarea, LoadingState, Modal, Pagination,
   Panel, PortalPageHeader, SearchBar, StatusPill, useToast,
 } from "../../../components/PortalShell";
-import { iocs, collections, sources } from "../../../services";
+import { iocs, collections, sources } from "../../../api";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 

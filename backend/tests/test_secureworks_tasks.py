@@ -235,10 +235,10 @@ def test_legacy_client_import_warns():
     import sys
 
     # Remove cached module to force re-import
-    sys.modules.pop("backend.integrations.secureworks_client", None)
+    sys.modules.pop("backend.services.secureworks._legacy_client", None)
 
     with pytest.warns(DeprecationWarning, match="deprecated"):
-        importlib.import_module("backend.integrations.secureworks_client")
+        importlib.import_module("backend.services.secureworks._legacy_client")
 
     # Restore so other tests aren't affected
-    sys.modules.pop("backend.integrations.secureworks_client", None)
+    sys.modules.pop("backend.services.secureworks._legacy_client", None)

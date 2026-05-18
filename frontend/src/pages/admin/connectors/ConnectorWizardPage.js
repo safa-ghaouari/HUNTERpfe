@@ -11,8 +11,8 @@ import {
   AUTH_TYPES, CONNECTION_MODE_OPTS, DATA_TYPE_OPTS,
   defaultConnectionMode, isPushConnector,
 } from "../../../utils/connectorUtils";
-import { connectors } from "../../../services/connectorsApi";
-import { environments } from "../../../services/environmentsApi";
+import { connectors } from "../../../api/connectorsApi";
+import { environments } from "../../../api/environmentsApi";
 
 const AUTH_TYPE_OPTS  = Object.entries(AUTH_TYPES).map(([value, label]) => ({ value, label }));
 const METHOD_OPTS     = ["GET", "POST", "PUT"].map((v) => ({ value: v, label: v }));

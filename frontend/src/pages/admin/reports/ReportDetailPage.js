@@ -12,7 +12,7 @@ import ReportSectionsPanel from "../../../components/reports/ReportSectionsPanel
 import ReportReviewPanel from "../../../components/reports/ReportReviewPanel";
 import ReportPublishPanel from "../../../components/reports/ReportPublishPanel";
 import ReportDownloadButton from "../../../components/reports/ReportDownloadButton";
-import { reports } from "../../../services/reportsApi";
+import { reports } from "../../../api/reportsApi";
 
 function fdt(v) { return v ? new Date(v).toLocaleString() : "—"; }
 function tc(v) {

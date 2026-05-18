@@ -10,8 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.models.enums import ReportStatus
 from backend.models.report import Report
-from backend.services.mitre_mapping import sanitize_evidence
-from backend.services.report_builder import populate_report_content
+from backend.services.mitre.mapping import sanitize_evidence
+from backend.services.reports.builder import populate_report_content
 
 REPORT_REVIEW_STATUSES = {"draft", "generated", "reviewed_by_soc", "published_to_client", "archived"}
 

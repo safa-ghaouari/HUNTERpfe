@@ -6,7 +6,7 @@ import {
   PortalPageHeader, StatusPill, useToast,
 } from "../../../components/PortalShell";
 import { ConnectorStatusBadge } from "../../../components/connectors/ConnectorTypeBadge";
-import { environments } from "../../../services/environmentsApi";
+import { environments } from "../../../api/environmentsApi";
 
 function tc(v) {
   return String(v || "").replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());

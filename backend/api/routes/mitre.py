@@ -23,7 +23,7 @@ from backend.schemas.mitre import (
     MitreTechniqueCreate,
     MitreTechniqueRead,
 )
-from backend.services.mitre_mapping import (
+from backend.services.mitre.mapping import (
     auto_map_alert,
     auto_map_correlation_finding,
     ensure_default_mitre_techniques,

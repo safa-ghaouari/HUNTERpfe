@@ -4,7 +4,7 @@ import AdminLayout from "../../../components/layouts/AdminLayout";
 import {
   FormField, FormInput, LoadingState, Panel, PortalPageHeader,
 } from "../../../components/PortalShell";
-import { clients } from "../../../services/clientsApi";
+import { clients } from "../../../api/clientsApi";
 
 export default function ClientEditPage() {
   const { clientId } = useParams();

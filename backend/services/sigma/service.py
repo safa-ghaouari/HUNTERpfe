@@ -23,7 +23,7 @@ from backend.models.hunting_job import HuntingJob
 from backend.models.sigma import SigmaExecution, SigmaMatch, SigmaRule
 from backend.services.deduplication import sigma_match_fingerprint
 from backend.models.user import User
-from backend.services.mitre_mapping import ensure_default_mitre_techniques, normalize_technique_id, sanitize_evidence
+from backend.services.mitre.mapping import ensure_default_mitre_techniques, normalize_technique_id, sanitize_evidence
 
 logger = logging.getLogger(__name__)
 

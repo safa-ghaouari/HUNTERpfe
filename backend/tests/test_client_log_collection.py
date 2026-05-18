@@ -8,7 +8,7 @@ from backend.models.client import Client
 from backend.models.enums import SourceType
 from backend.models.source import Source
 from backend.schemas.log_ingestion import ClientLogCollectionRequest
-from backend.services.client_log_collection import collect_client_logs
+from backend.services.ingestion.client_logs import collect_client_logs
 
 pytestmark = pytest.mark.asyncio
 
@@ -43,8 +43,8 @@ class TestClientLogCollection:
 
         payload_text = '{"logs":[{"message":"client-specific log","source":"manual"}]}'
         with (
-            patch("backend.services.client_log_collection._read_source_payload", return_value=payload_text) as mock_read,
-            patch("backend.services.client_log_collection.ingest_client_logs", return_value=("client-target", 1)),
+            patch("backend.services.ingestion.client_logs._read_source_payload", return_value=payload_text) as mock_read,
+            patch("backend.services.ingestion.client_logs.ingest_client_logs", return_value=("client-target", 1)),
         ):
             result = await collect_client_logs(
                 db_session,
@@ -93,8 +93,8 @@ class TestClientLogCollection:
         ]
 
         with (
-            patch("backend.services.client_log_collection.pull_alerts_for_client", return_value=alerts) as mock_pull,
-            patch("backend.services.client_log_collection.ingest_client_logs", return_value=("client-secureworks", 1)) as mock_ingest,
+            patch("backend.services.ingestion.client_logs.pull_alerts_for_client", return_value=alerts) as mock_pull,
+            patch("backend.services.ingestion.client_logs.ingest_client_logs", return_value=("client-secureworks", 1)) as mock_ingest,
         ):
             result = await collect_client_logs(
                 db_session,

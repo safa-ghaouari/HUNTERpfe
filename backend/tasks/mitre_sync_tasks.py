@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 
-from backend.services.mitre_sync import sync_mitre_attack
+from backend.services.mitre.sync import sync_mitre_attack
 from backend.tasks.celery_app import celery_app
 from backend.tasks.loop_runner import run_async
 

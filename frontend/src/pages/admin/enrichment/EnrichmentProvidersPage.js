@@ -5,7 +5,7 @@ import {
   LoadingState, Modal, Panel, PortalPageHeader, SearchBar, StatusPill, useToast,
 } from "../../../components/PortalShell";
 import SecretInput from "../../../components/connectors/SecretInput";
-import { enrichment } from "../../../services/enrichmentApi";
+import { enrichment } from "../../../api/enrichmentApi";
 
 function fdt(v) { return v ? new Date(v).toLocaleString() : "—"; }
 

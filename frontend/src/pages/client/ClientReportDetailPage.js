@@ -5,7 +5,7 @@ import {
   ErrorState, LoadingState, Panel, PortalPageHeader,
 } from "../../components/PortalShell";
 import ReportDownloadButton from "../../components/reports/ReportDownloadButton";
-import { reports } from "../../services/reportsApi";
+import { reports } from "../../api/reportsApi";
 
 function fdt(v) { return v ? new Date(v).toLocaleString() : "—"; }
 

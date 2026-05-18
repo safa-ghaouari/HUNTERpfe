@@ -26,7 +26,7 @@ from backend.models.client import Client
 from backend.models.correlation import CorrelationFinding
 from backend.models.enrichment import EnrichmentProvider, EnrichmentResult
 from backend.services.deduplication import enrichment_fingerprint, normalize_observable_value
-from backend.services.mitre_mapping import sanitize_evidence
+from backend.services.mitre.mapping import sanitize_evidence
 
 logger = logging.getLogger(__name__)
 

@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from backend.services.hunting_runner import run_hunting_job
+from backend.services.hunting.runner import run_hunting_job
 from backend.tasks.celery_app import celery_app
 from backend.tasks.loop_runner import run_async
 

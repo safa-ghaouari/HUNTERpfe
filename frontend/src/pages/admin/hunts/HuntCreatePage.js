@@ -5,9 +5,9 @@ import {
   FormField, FormInput, FormSelect, FormTextarea, LoadingState,
   Panel, PortalPageHeader, useToast,
 } from "../../../components/PortalShell";
-import { hunts } from "../../../services/huntsApi";
-import { clients } from "../../../services/clientsApi";
-import { hypotheses } from "../../../services/hypothesisApi";
+import { hunts } from "../../../api/huntsApi";
+import { clients } from "../../../api/clientsApi";
+import { hypotheses } from "../../../api/hypothesisApi";
 import { SEVERITY_PALETTE } from "../../../utils/badgeUtils";
 
 const JOB_TYPE_OPTS = [

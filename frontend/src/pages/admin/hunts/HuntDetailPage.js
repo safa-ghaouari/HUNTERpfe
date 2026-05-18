@@ -6,8 +6,8 @@ import {
   Panel, PortalPageHeader, StatusPill, useToast,
 } from "../../../components/PortalShell";
 import HuntStatusBadge from "../../../components/hunts/HuntStatusBadge";
-import { hunts } from "../../../services/huntsApi";
-import { iocs as iocsApi } from "../../../services/iocsApi";
+import { hunts } from "../../../api/huntsApi";
+import { iocs as iocsApi } from "../../../api/iocsApi";
 import { SEVERITY_PALETTE } from "../../../utils/badgeUtils";
 
 function fdt(v) { return v ? new Date(v).toLocaleString() : "—"; }

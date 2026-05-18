@@ -9,8 +9,8 @@ import ReportStatusBadge from "../../../components/reports/ReportStatusBadge";
 import ReportReviewStatusBadge from "../../../components/reports/ReportReviewStatusBadge";
 import ReportVisibilityBadge from "../../../components/reports/ReportVisibilityBadge";
 import ReportDownloadButton from "../../../components/reports/ReportDownloadButton";
-import { reports } from "../../../services/reportsApi";
-import { clients } from "../../../services/clientsApi";
+import { reports } from "../../../api/reportsApi";
+import { clients } from "../../../api/clientsApi";
 
 function fdt(v) { return v ? new Date(v).toLocaleString() : "—"; }
 

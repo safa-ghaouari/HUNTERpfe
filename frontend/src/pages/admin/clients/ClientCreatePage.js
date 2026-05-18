@@ -4,7 +4,7 @@ import AdminLayout from "../../../components/layouts/AdminLayout";
 import {
   FormField, FormInput, Panel, PortalPageHeader, StatusPill,
 } from "../../../components/PortalShell";
-import { clients } from "../../../services/clientsApi";
+import { clients } from "../../../api/clientsApi";
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 

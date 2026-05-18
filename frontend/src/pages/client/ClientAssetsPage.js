@@ -4,7 +4,7 @@ import {
   DataTable, EmptyState, ErrorState, LoadingState,
   Panel, PortalPageHeader, SearchBar, StatusPill,
 } from "../../components/PortalShell";
-import { assets } from "../../services/assetsApi";
+import { assets } from "../../api/assetsApi";
 
 function fdt(v) { return v ? new Date(v).toLocaleString() : "—"; }
 

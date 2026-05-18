@@ -14,7 +14,7 @@ import AlertFeedbackPanel from "../../../components/alerts/AlertFeedbackPanel";
 import VerdictSuggestionCard from "../../../components/alerts/VerdictSuggestionCard";
 import MitreMappingsPanel from "../../../components/mitre/MitreMappingsPanel";
 import EnrichmentRunPanel from "../../../components/enrichment/EnrichmentRunPanel";
-import { alerts } from "../../../services/alertsApi";
+import { alerts } from "../../../api/alertsApi";
 
 function fdt(v) { return v ? new Date(v).toLocaleString() : "—"; }
 function tc(v) {

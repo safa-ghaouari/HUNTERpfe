@@ -10,7 +10,7 @@ import RiskScoreBadge from "../../../components/correlations/RiskScoreBadge";
 import EvidencePanel from "../../../components/correlations/EvidencePanel";
 import MitreMappingsPanel from "../../../components/mitre/MitreMappingsPanel";
 import EnrichmentRunPanel from "../../../components/enrichment/EnrichmentRunPanel";
-import { correlations } from "../../../services/correlationApi";
+import { correlations } from "../../../api/correlationApi";
 
 function fdt(v) { return v ? new Date(v).toLocaleString() : "—"; }
 function tc(v) {

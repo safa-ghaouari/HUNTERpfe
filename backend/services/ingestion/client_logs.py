@@ -9,14 +9,14 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.integrations.secureworks_client import pull_alerts_for_client
+from backend.services.secureworks._legacy_client import pull_alerts_for_client
 from backend.integrations.vault_client import VaultSecretError, read_secret
 from backend.models.client import Client
 from backend.models.client_integration import ClientIntegration
 from backend.models.enums import SourceType
 from backend.models.source import Source
 from backend.schemas.log_ingestion import ClientLogCollectionRequest, ClientLogEntry
-from backend.services.log_ingestion import ingest_client_logs
+from backend.services.ingestion.log_pipeline import ingest_client_logs
 from backend.services.secureworks_mapping import build_secureworks_log_records
 
 _SUPPORTED_SOURCE_TYPES = {SourceType.SECUREWORKS, SourceType.MANUAL}

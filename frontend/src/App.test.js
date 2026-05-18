@@ -2,7 +2,7 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import { act } from "react-dom/test-utils";
 
-jest.mock("./services", () => ({
+jest.mock("./api", () => ({
   __esModule: true,
   AUTH_STORAGE_KEY: "hunter_auth_state",
   registerLogoutHandler: jest.fn(),

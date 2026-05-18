@@ -25,7 +25,7 @@ from backend.models.mitre import AlertMitreMapping, CorrelationMitreMapping
 from backend.models.normalized import Vulnerability
 from backend.models.report import Report
 from backend.models.sigma import SigmaExecution, SigmaMatch
-from backend.services.mitre_mapping import sanitize_evidence
+from backend.services.mitre.mapping import sanitize_evidence
 
 _SEVERITY_RANK = {"critical": 4, "high": 3, "medium": 2, "low": 1, "info": 0}
 

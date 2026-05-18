@@ -18,7 +18,7 @@ from backend.schemas.hunting import (
     HuntingJobCreateRequest,
     HuntingJobResponse,
 )
-from backend.services.hunt_runtime import HuntRuntimeError, build_hunt_execution_plan, build_hunt_preflight
+from backend.services.hunting.runtime import HuntRuntimeError, build_hunt_execution_plan, build_hunt_preflight
 from backend.tasks.collection import run_hunting_job_task
 
 router = APIRouter(prefix="/admin/hunting", tags=["hunting"])

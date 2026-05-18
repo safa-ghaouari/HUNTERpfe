@@ -7,7 +7,7 @@ import {
 } from "../../components/PortalShell";
 import AlertSeverityBadge from "../../components/alerts/AlertSeverityBadge";
 import AlertStatusBadge from "../../components/alerts/AlertStatusBadge";
-import { alerts } from "../../services/alertsApi";
+import { alerts } from "../../api/alertsApi";
 
 function fdt(v) { return v ? new Date(v).toLocaleString() : "—"; }
 

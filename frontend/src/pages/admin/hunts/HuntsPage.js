@@ -6,8 +6,8 @@ import {
   Panel, PortalPageHeader, SearchBar,
 } from "../../../components/PortalShell";
 import HuntStatusBadge from "../../../components/hunts/HuntStatusBadge";
-import { hunts } from "../../../services/huntsApi";
-import { clients } from "../../../services/clientsApi";
+import { hunts } from "../../../api/huntsApi";
+import { clients } from "../../../api/clientsApi";
 
 function fdt(v) { return v ? new Date(v).toLocaleString() : "—"; }
 function fid(v) { return v ? String(v).slice(0, 8) + "…" : "—"; }

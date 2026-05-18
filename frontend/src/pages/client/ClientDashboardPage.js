@@ -9,8 +9,8 @@ import ClientLayout from "../../components/layouts/ClientLayout";
 import {
   EmptyState, ErrorState, LoadingState, Panel, PortalPageHeader, StatCard,
 } from "../../components/PortalShell";
-import { alerts } from "../../services/alertsApi";
-import { reports } from "../../services/reportsApi";
+import { alerts } from "../../api/alertsApi";
+import { reports } from "../../api/reportsApi";
 
 // ── Colors aligned with severity / status semantics ───────────────────────────
 const SEVERITY_COLORS = {

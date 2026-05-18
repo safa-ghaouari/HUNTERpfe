@@ -4,7 +4,7 @@ import {
   EmptyState, ErrorState, LoadingState,
   Panel, PortalPageHeader, StatusPill, useToast,
 } from "../../components/PortalShell";
-import { integrations } from "../../services/integrationsApi";
+import { integrations } from "../../api/integrationsApi";
 
 const CATEGORY_LABELS = {
   xdr: "XDR",

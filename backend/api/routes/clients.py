@@ -408,7 +408,7 @@ async def test_client_connection(
 
     if conn_type == ConnectionType.SECUREWORKS.value:
         try:
-            from backend.integrations.secureworks_client import pull_alerts_for_client
+            from backend.services.secureworks._legacy_client import pull_alerts_for_client
             alerts = await asyncio.to_thread(
                 pull_alerts_for_client,
                 client.api_key_vault_path,

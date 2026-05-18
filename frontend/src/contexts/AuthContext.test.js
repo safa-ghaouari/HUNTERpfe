@@ -17,7 +17,7 @@ import { act } from "react-dom/test-utils";
 // Must be declared before jest.mock so the mock factory can close over it.
 let mockApiPost;
 
-jest.mock("../services", () => ({
+jest.mock("../api", () => ({
   __esModule: true,
   AUTH_STORAGE_KEY: "hunter_auth_state",
   registerLogoutHandler: jest.fn(),
@@ -31,7 +31,7 @@ jest.mock("../services", () => ({
 }));
 
 import { AuthProvider, useAuth } from "./AuthContext";
-import { AUTH_STORAGE_KEY } from "../services";
+import { AUTH_STORAGE_KEY } from "../api";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 

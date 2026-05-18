@@ -95,14 +95,14 @@ class Settings(BaseSettings):
     secureworks_timeout: int = Field(default=30, alias="SECUREWORKS_TIMEOUT")
     secureworks_page_size: int = Field(default=100, alias="SECUREWORKS_PAGE_SIZE")
     secureworks_demo_data_path: str = Field(
-        default="./dev/demo/demo_data/secureworks", alias="SECUREWORKS_DEMO_DATA_PATH"
+        default="./demo_data/secureworks", alias="SECUREWORKS_DEMO_DATA_PATH"
     )
 
     # ── OpenVAS feature flags ────────────────────────────────────────────
     openvas_enabled: bool = Field(default=True, alias="OPENVAS_ENABLED")
     openvas_mode: str = Field(default="production", alias="OPENVAS_MODE")
     openvas_demo_data_path: str = Field(
-        default="./dev/demo/demo_data/openvas", alias="OPENVAS_DEMO_DATA_PATH"
+        default="./demo_data/openvas", alias="OPENVAS_DEMO_DATA_PATH"
     )
 
     # ── Log pipeline feature flags ───────────────────────────────────────

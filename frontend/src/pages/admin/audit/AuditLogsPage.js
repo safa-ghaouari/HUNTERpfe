@@ -5,8 +5,8 @@ import {
   EmptyState, ErrorState, FilterSelect, LoadingState,
   Panel, PortalPageHeader, SearchBar, StatusPill,
 } from "../../../components/PortalShell";
-import { audit } from "../../../services/auditApi";
-import { clients } from "../../../services/clientsApi";
+import { audit } from "../../../api/auditApi";
+import { clients } from "../../../api/clientsApi";
 
 function fdt(v) { return v ? new Date(v).toLocaleString() : "—"; }
 function iso(v) { return v ? new Date(v).toISOString().replace("T", " ").slice(0, 19) : "—"; }

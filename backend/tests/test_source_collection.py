@@ -6,7 +6,7 @@ import pytest
 
 from backend.models.enums import SourceType
 from backend.models.source import Source
-from backend.services.source_collection import (
+from backend.services.sources.collection import (
     _build_abuse_ch_dataset_url,
     collect_source_entries,
 )
@@ -50,8 +50,8 @@ def test_collect_abuse_ch_entries_uses_resolved_dataset_url() -> None:
     )
 
     with (
-        patch("backend.services.source_collection.read_secret", return_value={"api_key": "test-auth-key"}),
-        patch("backend.services.source_collection._read_text_from_url", return_value=payload) as mock_read,
+        patch("backend.services.sources.collection.read_secret", return_value={"api_key": "test-auth-key"}),
+        patch("backend.services.sources.collection._read_text_from_url", return_value=payload) as mock_read,
     ):
         entries, notes = collect_source_entries(source)
 

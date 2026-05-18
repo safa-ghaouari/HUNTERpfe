@@ -3,7 +3,7 @@ import AdminLayout from "../../../components/layouts/AdminLayout";
 import {
   EmptyState, ErrorState, LoadingState, Panel, PortalPageHeader,
 } from "../../../components/PortalShell";
-import { triageRules } from "../../../services/triageRulesApi";
+import { triageRules } from "../../../api/triageRulesApi";
 import { SEVERITY_PALETTE } from "../../../utils/badgeUtils";
 
 // ── Constants ──────────────────────────────────────────────────────────────────

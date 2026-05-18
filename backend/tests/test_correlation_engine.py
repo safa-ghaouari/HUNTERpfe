@@ -446,7 +446,7 @@ class TestSigmaStub:
         client_id = uuid.uuid4()
         mock_session = AsyncMock()
 
-        with patch.dict("sys.modules", {"backend.services.sigma_runner": None}):
+        with patch.dict("sys.modules", {"backend.services.sigma.runner": None}):
             results = await match_sigma_vs_logs(mock_session, client_id=client_id)
 
         assert isinstance(results, list)

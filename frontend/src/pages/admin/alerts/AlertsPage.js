@@ -8,8 +8,8 @@ import {
 import AlertSeverityBadge from "../../../components/alerts/AlertSeverityBadge";
 import AlertStatusBadge from "../../../components/alerts/AlertStatusBadge";
 import AlertVerdictBadge from "../../../components/alerts/AlertVerdictBadge";
-import { alerts } from "../../../services/alertsApi";
-import { clients } from "../../../services/clientsApi";
+import { alerts } from "../../../api/alertsApi";
+import { clients } from "../../../api/clientsApi";
 
 function fdt(v) { return v ? new Date(v).toLocaleString() : "—"; }
 

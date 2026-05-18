@@ -21,7 +21,7 @@ def evaluate_alert_triage_rules(self):
 
 async def _evaluate_pending() -> dict:
     from backend.db.database import AsyncSessionLocal
-    from backend.services.auto_hunt_trigger import evaluate_pending_alerts
+    from backend.services.hunting.auto_trigger import evaluate_pending_alerts
 
     async with AsyncSessionLocal() as session:
         result = await evaluate_pending_alerts(session)

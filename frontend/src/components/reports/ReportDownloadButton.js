@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { useToast } from "../PortalShell";
-import { reports } from "../../services/reportsApi";
+import { reports } from "../../api/reportsApi";
 
 function triggerBlobDownload(blob, filename) {
   const url = URL.createObjectURL(blob);

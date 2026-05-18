@@ -21,7 +21,7 @@ from backend.schemas.sigma import (
     SigmaRuleUpdate,
     SigmaRunResult,
 )
-from backend.services.sigma_service import (
+from backend.services.sigma.service import (
     SigmaServiceError,
     execute_sigma_rule,
     import_sigma_rule,

@@ -5,10 +5,10 @@ import {
   FormField, FormInput, FormSelect, Icon, LoadingState,
   PortalPageHeader, useToast,
 } from "../../components/PortalShell";
-import { hunts } from "../../services/huntsApi";
-import { clients as clientsApi } from "../../services/clientsApi";
-import { hypotheses as hypothesesApi } from "../../services/hypothesisApi";
-import { integrations } from "../../services/integrationsApi";
+import { hunts } from "../../api/huntsApi";
+import { clients as clientsApi } from "../../api/clientsApi";
+import { hypotheses as hypothesesApi } from "../../api/hypothesisApi";
+import { integrations } from "../../api/integrationsApi";
 import { SEVERITY_PALETTE } from "../../utils/badgeUtils";
 
 // Inline SVG for icons not in PortalShell's set

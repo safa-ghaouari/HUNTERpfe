@@ -7,7 +7,7 @@ from backend.models.alert import Alert
 from backend.models.correlation import CorrelationFinding
 from backend.models.enums import AlertStatus, Severity
 from backend.schemas.mitre import MitreMappingClientRead
-from backend.services.mitre_mapping import (
+from backend.services.mitre.mapping import (
     DEFAULT_TECHNIQUE_BY_ID,
     sanitize_evidence,
     suggest_mitre_for_alert,

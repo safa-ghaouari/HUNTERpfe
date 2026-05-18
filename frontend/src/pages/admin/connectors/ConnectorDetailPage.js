@@ -8,7 +8,7 @@ import {
 import SecretInput from "../../../components/connectors/SecretInput";
 import { ConnectorStatusBadge } from "../../../components/connectors/ConnectorTypeBadge";
 import { AUTH_TYPES, isPushConnector } from "../../../utils/connectorUtils";
-import { connectors } from "../../../services/connectorsApi";
+import { connectors } from "../../../api/connectorsApi";
 
 function tc(v) {
   return String(v || "").replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());

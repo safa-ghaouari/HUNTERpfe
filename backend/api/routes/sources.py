@@ -14,7 +14,7 @@ from backend.models.source import Source
 from backend.models.user import User
 from backend.schemas.source import SourceCreateRequest, SourceResponse, SourceUpdateRequest
 from backend.services.audit.service import audit_admin_action
-from backend.services.source_collection import DEFAULT_ABUSE_CH_DATASET_URL
+from backend.services.sources.collection import DEFAULT_ABUSE_CH_DATASET_URL
 
 router = APIRouter(prefix="/admin/sources", tags=["sources"])
 

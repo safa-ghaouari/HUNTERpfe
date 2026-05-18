@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { ConfirmDialog, Panel, StatusPill, useToast } from "../PortalShell";
 import ReportVisibilityBadge from "./ReportVisibilityBadge";
-import { reports } from "../../services/reportsApi";
+import { reports } from "../../api/reportsApi";
 
 function fdt(v) { return v ? new Date(v).toLocaleString() : "—"; }
 

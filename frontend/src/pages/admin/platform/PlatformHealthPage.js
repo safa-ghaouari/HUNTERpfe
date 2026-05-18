@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useState } from "react";
 import AdminLayout from "../../../components/layouts/AdminLayout";
 import { DataTable, EmptyState, Panel, PortalPageHeader } from "../../../components/PortalShell";
-import { health } from "../../../services/healthApi";
-import { sourceHealth } from "../../../services/sourceHealthApi";
-import api from "../../../services/apiClient";
+import { health } from "../../../api/healthApi";
+import { sourceHealth } from "../../../api/sourceHealthApi";
+import api from "../../../api/apiClient";
 
 // ── Status config ─────────────────────────────────────────────────────────────
 const STATUS = {

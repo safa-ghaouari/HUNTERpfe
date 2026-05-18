@@ -4,8 +4,8 @@ import {
   FormField, FormInput, LoadingState, Panel, PortalPageHeader, useToast,
 } from "../../components/PortalShell";
 import { useAuth } from "../../contexts/AuthContext";
-import { auth } from "../../services/authApi";
-import { AUTH_STORAGE_KEY } from "../../services/apiClient";
+import { auth } from "../../api/authApi";
+import { AUTH_STORAGE_KEY } from "../../api/apiClient";
 
 function roleLabel(role) {
   if (role === "admin_soc") return "SOC Administrator";

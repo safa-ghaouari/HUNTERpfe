@@ -12,7 +12,7 @@ from backend.models.alert import Alert
 from backend.models.alert_triage_rule import AlertTriageRule
 from backend.models.user import User
 from backend.schemas.triage_rule import TriageRuleCreate, TriageRuleResponse, TriageRuleUpdate
-from backend.services import auto_hunt_trigger as trigger_svc
+from backend.services.hunting import auto_trigger as trigger_svc
 
 router = APIRouter(prefix="/admin/triage-rules", tags=["triage-rules"])
 

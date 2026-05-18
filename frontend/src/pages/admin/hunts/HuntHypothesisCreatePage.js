@@ -5,8 +5,8 @@ import {
   FormField, FormInput, FormSelect, FormTextarea,
   LoadingState, Panel, PortalPageHeader,
 } from "../../../components/PortalShell";
-import { hypotheses } from "../../../services/hypothesisApi";
-import { clients } from "../../../services/clientsApi";
+import { hypotheses } from "../../../api/hypothesisApi";
+import { clients } from "../../../api/clientsApi";
 
 const SEVERITY_OPTS = [
   { value: "critical", label: "Critical" },

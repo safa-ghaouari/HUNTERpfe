@@ -11,8 +11,8 @@ from backend.models.correlation import CorrelationFinding
 from backend.models.enums import ReportStatus, ReportType
 from backend.models.report import Report
 from backend.schemas.report import ReportAdminRead, ReportClientRead
-from backend.services.report_builder import build_report_content
-from backend.services.report_review import archive_report, publish_report, review_report
+from backend.services.reports.builder import build_report_content
+from backend.services.reports.review import archive_report, publish_report, review_report
 
 
 def _report(*, published: bool = False, status: ReportStatus = ReportStatus.READY) -> Report:
@@ -116,13 +116,13 @@ def test_report_builder_includes_correlation_risk_section():
 
     async def _run():
         with (
-            patch("backend.services.report_builder._load_iocs", new=AsyncMock(return_value=[])),
-            patch("backend.services.report_builder._load_alerts", new=AsyncMock(return_value=[])),
-            patch("backend.services.report_builder._load_correlations", new=AsyncMock(return_value=[finding])),
-            patch("backend.services.report_builder._load_impacted_assets", new=AsyncMock(return_value=[])),
-            patch("backend.services.report_builder._load_vulnerabilities", new=AsyncMock(return_value=[])),
-            patch("backend.services.report_builder._load_sigma_matches", new=AsyncMock(return_value=[])),
-            patch("backend.services.report_builder._load_direct_enrichments", new=AsyncMock(return_value=[])),
+            patch("backend.services.reports.builder._load_iocs", new=AsyncMock(return_value=[])),
+            patch("backend.services.reports.builder._load_alerts", new=AsyncMock(return_value=[])),
+            patch("backend.services.reports.builder._load_correlations", new=AsyncMock(return_value=[finding])),
+            patch("backend.services.reports.builder._load_impacted_assets", new=AsyncMock(return_value=[])),
+            patch("backend.services.reports.builder._load_vulnerabilities", new=AsyncMock(return_value=[])),
+            patch("backend.services.reports.builder._load_sigma_matches", new=AsyncMock(return_value=[])),
+            patch("backend.services.reports.builder._load_direct_enrichments", new=AsyncMock(return_value=[])),
         ):
             return await build_report_content(AsyncMock(), report)
 

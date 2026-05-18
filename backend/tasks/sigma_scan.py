@@ -30,7 +30,7 @@ from backend.models.asset import Asset
 from backend.models.client import Client
 from backend.models.enums import AlertStatus, AssetCriticality, AssetType
 from backend.services.correlation import _get_or_create_asset
-from backend.services.sigma_runner import run_sigma_rules_for_client
+from backend.services.sigma.runner import run_sigma_rules_for_client
 from backend.tasks.celery_app import celery_app
 from backend.tasks.loop_runner import run_async
 

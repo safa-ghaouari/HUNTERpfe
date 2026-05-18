@@ -4,7 +4,7 @@ import importlib.util
 from pathlib import Path
 
 from backend.models.enums import JobType
-from backend.services.hunt_runtime import _profile_sets_from_options, estimate_runtime_weight
+from backend.services.hunting.runtime import _profile_sets_from_options, estimate_runtime_weight
 
 
 def test_secureworks_style_default_requires_only_worker_profile():

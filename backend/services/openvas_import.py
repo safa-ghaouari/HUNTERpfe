@@ -93,7 +93,7 @@ async def import_openvas_findings(
     *,
     client_id: UUID,
     mode: str = "production",
-    demo_data_path: str = "./dev/demo/demo_data/openvas",
+    demo_data_path: str = "./demo_data/openvas",
     raw_results: list[dict] | None = None,
     allow_demo: bool = False,
 ) -> int:

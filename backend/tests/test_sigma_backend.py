@@ -10,7 +10,7 @@ from backend.api.routes.sigma import router as sigma_router
 from backend.correlation.matchers.sigma_vs_logs import match_sigma_vs_logs
 from backend.models.sigma import SigmaRule
 from backend.schemas.sigma import SigmaExecutionCreate, SigmaRuleImport, SigmaRuleRead
-from backend.services.sigma_service import (
+from backend.services.sigma.service import (
     SigmaServiceError,
     execute_sigma_rule,
     extract_mitre_techniques,
@@ -91,7 +91,7 @@ def test_sigma_execution_returns_unavailable_when_backend_disabled():
     )
 
     async def _run():
-        with patch("backend.services.sigma_service.settings") as mock_settings:
+        with patch("backend.services.sigma.service.settings") as mock_settings:
             mock_settings.sigma_enabled = False
             mock_settings.elasticsearch_enabled = False
             execution, matches, message = await execute_sigma_rule(

@@ -5,7 +5,7 @@ import {
   DataTable, EmptyState, ErrorState, FilterSelect, LoadingState,
   Modal, Panel, PortalPageHeader, SearchBar, StatusPill,
 } from "../../../components/PortalShell";
-import { enrichment } from "../../../services/enrichmentApi";
+import { enrichment } from "../../../api/enrichmentApi";
 
 function fdt(v) { return v ? new Date(v).toLocaleString() : "—"; }
 

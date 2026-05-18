@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import {
   FormField, FormInput, FormSelect, FormTextarea, Panel, useToast,
 } from "../PortalShell";
-import { alerts } from "../../services/alertsApi";
+import { alerts } from "../../api/alertsApi";
 
 const STATUS_OPTS = [
   { value: "",               label: "— Keep current —" },

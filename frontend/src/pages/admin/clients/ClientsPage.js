@@ -5,7 +5,7 @@ import {
   ActionMenu, DataTable, EmptyState, ErrorState, FilterSelect,
   LoadingState, Panel, PortalPageHeader, SearchBar, StatusPill,
 } from "../../../components/PortalShell";
-import { clients } from "../../../services/clientsApi";
+import { clients } from "../../../api/clientsApi";
 
 function tc(v) {
   return String(v || "").replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());

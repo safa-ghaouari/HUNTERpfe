@@ -35,7 +35,7 @@ from backend.services.enrichment_service import (
     validate_observable,
     write_provider_api_key,
 )
-from backend.services.mitre_mapping import sanitize_evidence
+from backend.services.mitre.mapping import sanitize_evidence
 
 router = APIRouter(tags=["enrichment"])
 

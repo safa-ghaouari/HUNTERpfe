@@ -11,15 +11,15 @@ import {
   Panel, PortalPageHeader, StatCard, StatusPill, useToast,
 } from "../../components/PortalShell";
 import HuntStatusBadge from "../../components/hunts/HuntStatusBadge";
-import { alerts }       from "../../services/alertsApi";
-import { clients }      from "../../services/clientsApi";
-import { correlations } from "../../services/correlationApi";
-import { dashboards }   from "../../services/dashboardsApi";
-import { health }       from "../../services/healthApi";
-import { hunting }      from "../../services/huntsApi";
-import { iocs }         from "../../services/iocsApi";
-import { platform }     from "../../services/platformApi";
-import { reports }      from "../../services/reportsApi";
+import { alerts }       from "../../api/alertsApi";
+import { clients }      from "../../api/clientsApi";
+import { correlations } from "../../api/correlationApi";
+import { dashboards }   from "../../api/dashboardsApi";
+import { health }       from "../../api/healthApi";
+import { hunting }      from "../../api/huntsApi";
+import { iocs }         from "../../api/iocsApi";
+import { platform }     from "../../api/platformApi";
+import { reports }      from "../../api/reportsApi";
 
 // ── Constants ────────────────────────────────────────────────────────────────
 const REFRESH_MS = 30000;

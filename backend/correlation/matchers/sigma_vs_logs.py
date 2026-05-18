@@ -44,7 +44,7 @@ async def match_sigma_vs_logs(
         return db_matches
 
     try:
-        from backend.services.sigma_runner import run_sigma_rules_for_client
+        from backend.services.sigma.runner import run_sigma_rules_for_client
 
         hits = await _run_sigma(run_sigma_rules_for_client, client_id)
         return _hits_to_match_results(hits)

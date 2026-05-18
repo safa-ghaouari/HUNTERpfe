@@ -44,7 +44,7 @@ from backend.models.secureworks import (
     SecureworksAlert,
     SecureworksInvestigation,
 )
-from backend.services.cisa_kev import get_cisa_kev_set
+from backend.services.sources.cisa_kev import get_cisa_kev_set
 from backend.services.deduplication import alert_fingerprint
 
 from .dedup import (
@@ -575,7 +575,7 @@ async def _try_auto_map_correlation_finding(
     Mapping failures must not block core correlation output or alert creation.
     """
     try:
-        from backend.services.mitre_mapping import auto_map_correlation_finding
+        from backend.services.mitre.mapping import auto_map_correlation_finding
 
         await auto_map_correlation_finding(session, finding)
     except Exception as exc:
@@ -585,7 +585,7 @@ async def _try_auto_map_correlation_finding(
 async def _try_auto_map_alert(session: AsyncSession, alert: Alert) -> None:
     """Best-effort MITRE mapping hook for alerts created from correlation."""
     try:
-        from backend.services.mitre_mapping import auto_map_alert
+        from backend.services.mitre.mapping import auto_map_alert
 
         await auto_map_alert(session, alert)
     except Exception as exc:

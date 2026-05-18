@@ -17,7 +17,7 @@ from backend.models.threat import Threat
 from backend.models.hunt_hypothesis import HuntHypothesis
 from backend.services.correlation import collect_connector_warnings, correlate_iocs_for_client
 from backend.services.ioc_extraction import extract_iocs
-from backend.services.source_collection import collect_source_entries
+from backend.services.sources.collection import collect_source_entries
 from backend.tasks.nlp_pipeline import run_nlp_for_job
 from backend.models.enums import IocType as _IocType
 
@@ -573,7 +573,7 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
 
     if job.client_id is not None:
         if platform:
-            from backend.services.client_log_collection import collect_client_logs
+            from backend.services.ingestion.client_logs import collect_client_logs
             try:
                 await collect_client_logs(
                     session,
