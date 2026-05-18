@@ -146,7 +146,7 @@ python3 -m pytest backend/tests
 ```
 
 ```bash
-python3 scripts/preflight.py
+python3 infrastructure/scripts/preflight.py
 ```
 
 ```bash
@@ -169,19 +169,19 @@ developer/operator explicitly decides to start required profiles.
 Plan only:
 
 ```bash
-python3 scripts/run_hunt_profiles.py --hunt-id <HUNT_ID> --token "$HUNTER_TOKEN" --plan-only
+python3 infrastructure/scripts/run_hunt_profiles.py --hunt-id <HUNT_ID> --token "$HUNTER_TOKEN" --plan-only
 ```
 
 Start required profiles and run:
 
 ```bash
-python3 scripts/run_hunt_profiles.py --hunt-id <HUNT_ID> --token "$HUNTER_TOKEN" --auto-up --run
+python3 infrastructure/scripts/run_hunt_profiles.py --hunt-id <HUNT_ID> --token "$HUNTER_TOKEN" --auto-up --run
 ```
 
 Start required profiles, run, then stop optional services:
 
 ```bash
-python3 scripts/run_hunt_profiles.py --hunt-id <HUNT_ID> --token "$HUNTER_TOKEN" --auto-up --run --auto-down
+python3 infrastructure/scripts/run_hunt_profiles.py --hunt-id <HUNT_ID> --token "$HUNTER_TOKEN" --auto-up --run --auto-down
 ```
 
 The script must never run `docker compose down -v` and must never remove

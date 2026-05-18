@@ -97,9 +97,9 @@ services:
       LOGSTASH_HTTP_PASSWORD: ${LOGSTASH_HTTP_PASSWORD:-logstashpass}
       LS_JAVA_OPTS: -Xms256m -Xmx256m
     volumes:
-      - ./logstash/config/logstash.yml:/usr/share/logstash/config/logstash.yml:ro
-      - ./logstash/config/pipelines.yml:/usr/share/logstash/config/pipelines.yml:ro
-      - ./logstash/pipelines:/usr/share/logstash/pipeline:ro
+      - ./infrastructure/logstash/config/logstash.yml:/usr/share/logstash/config/logstash.yml:ro
+      - ./infrastructure/logstash/config/pipelines.yml:/usr/share/logstash/config/pipelines.yml:ro
+      - ./infrastructure/logstash/pipelines:/usr/share/logstash/pipeline:ro
       - logstash_data:/usr/share/logstash/data
     ports:
       - "10.9.21.53:5044:5044"
@@ -139,7 +139,7 @@ services:
 
   vault:
     build:
-      context: ./vault
+      context: ./infrastructure/vault
       dockerfile: Dockerfile
     container_name: hunter-vault
     restart: unless-stopped
@@ -287,7 +287,7 @@ services:
 
   nginx:
     build:
-      context: ./nginx
+      context: ./infrastructure/nginx
       dockerfile: Dockerfile
     container_name: hunter-nginx
     profiles:

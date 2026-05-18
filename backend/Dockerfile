@@ -84,7 +84,7 @@ RUN pip install --no-cache-dir \
     "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.7.1/en_core_web_sm-3.7.1-py3-none-any.whl"
 
 COPY backend ./backend
-COPY scripts ./scripts
+COPY infrastructure/scripts ./scripts
 COPY sigma_rules ./sigma_rules
 COPY backend/docker-entrypoint.sh /usr/local/bin/hunter-backend-entrypoint
 RUN chmod +x /usr/local/bin/hunter-backend-entrypoint
