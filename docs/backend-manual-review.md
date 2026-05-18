@@ -5,15 +5,15 @@ performed automatically by application startup or tests.
 
 ## Database And Tests
 
-- Run `alembic upgrade head` in a controlled environment.
+- Run `alembic -c backend/alembic.ini upgrade head` in a controlled
+  environment, or use the backend container entrypoint with
+  `HUNTER_RUN_MIGRATIONS=auto`.
 - Run the full backend test suite with PostgreSQL/Redis test services.
 - Review migration results before using the upgraded database for real tenants.
-- Keep destructive cleanup disabled until retention dry-runs are reviewed.
 
 ## Vault And Secrets
 
-- Configure Vault for connector, VPN, enrichment, and external integration
-  secrets.
+- Configure Vault for connector, enrichment, and external integration secrets.
 - Migrate legacy `secureworks_configs` DB secrets into Vault.
 - Clear old DB-stored Secureworks secret values only after backup and
   verification.
@@ -44,8 +44,8 @@ performed automatically by application startup or tests.
 
 - Decide whether `/health/deep` should remain public or become admin-only in
   the deployment environment.
-- Validate optional service health for search, CTI, SOC, AI, monitoring, and
-  VPN profiles only where those profiles are used.
+- Validate optional service health for search, CTI, SOC, AI, and monitoring
+  profiles only where those profiles are used.
 - Validate Docker Compose profiles on the target host before running full hunt
   demos.
 - Review weak-VM resource limits before starting multiple heavy profiles.

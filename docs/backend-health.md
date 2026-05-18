@@ -15,7 +15,7 @@ models, or require optional SOC services to be online at startup.
   - Public structured dependency check.
   - Checks core configuration, database reachability, migration metadata when
     available, Redis TCP reachability, MinIO, Vault, Elasticsearch, CTI/SOC
-    integrations, AI/NLP status, connector inventory, VPN inventory, report
+    integrations, AI/NLP status, connector inventory, report
     inventory, and disk space.
   - Optional services return `disabled`, `degraded`, `misconfigured`, or
     `unavailable` without crashing the backend.
@@ -61,12 +61,11 @@ Optional/degraded checks:
 - MinIO/report storage
 - Vault
 - Elasticsearch/Kibana/Logstash
-- MISP/OpenCTI
+- MISP
 - TheHive/Cortex/Shuffle
-- Prometheus/Grafana
+- Prometheus
 - Ollama/NLP status
-- Connector, VPN, and report inventories
-- Retention policy state
+- Connector and report inventories
 
 Connector inventory includes scheduled connectors, due connectors, failed
 scheduled connectors, and the next scheduled connector run time. Health does
@@ -76,10 +75,6 @@ Hunt runtime preflight reuses these health components to decide whether a hunt
 can run normally, can run in degraded mode, or is blocked by required runtime
 configuration. See `docs/backend-hunt-runtime.md` for the profile mapping and
 degraded-mode policy.
-
-Retention health reports whether cleanup is enabled, confirms dry-run support,
-and lists the configured retention windows. Health checks never execute
-retention cleanup.
 
 ## Secret Safety
 

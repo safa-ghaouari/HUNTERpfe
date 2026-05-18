@@ -834,7 +834,7 @@ export default function HuntLaunchPage() {
       if (selectedClientId)          payload.client_id        = selectedClientId;
       if (periodDays)                payload.period_days      = days;
       if (selectedPlatform)          payload.platform         = selectedPlatform;
-      if (extractTargets.size > 0)   payload.extract_targets  = [...extractTargets];
+      if (extractTargets.size > 0)   payload.params           = { ...(payload.params || {}), extract_targets: [...extractTargets] };
 
       // ONE merged hunt per launch — backend resolves hypothesis_ids by union
       if (selectedHypArr.length === 1) {

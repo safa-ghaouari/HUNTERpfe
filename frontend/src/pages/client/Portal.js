@@ -6,7 +6,7 @@ import PortalShell, {
   StatCard, StatusPill, useToast,
 } from "../../components/PortalShell";
 import { useAuth } from "../../contexts/AuthContext";
-import { alerts, assets, iocs, notifications, reports } from "../../services/api";
+import { alerts, assets, iocs, notifications, reports } from "../../services";
 
 const CLIENT_ITEMS = [
   { key: "dashboard",      label: "Overview",       icon: "dashboard", section: "main" },

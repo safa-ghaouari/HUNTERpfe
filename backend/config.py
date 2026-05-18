@@ -27,6 +27,7 @@ class Settings(BaseSettings):
         default=60_000, alias="DB_IDLE_IN_TRANSACTION_TIMEOUT_MS"
     )
     db_statement_timeout_ms: int = Field(default=120_000, alias="DB_STATEMENT_TIMEOUT_MS")
+    create_all_on_startup: bool = Field(default=False, alias="HUNTER_CREATE_ALL_ON_STARTUP")
     secret_key: str = Field(alias="SECRET_KEY")
     access_token_expire_minutes: int = Field(alias="ACCESS_TOKEN_EXPIRE_MINUTES")
 
@@ -108,19 +109,6 @@ class Settings(BaseSettings):
     logstash_enabled: bool = Field(default=True, alias="LOGSTASH_ENABLED")
     elasticsearch_enabled: bool = Field(default=True, alias="ELASTICSEARCH_ENABLED")
     sigma_enabled: bool = Field(default=True, alias="SIGMA_ENABLED")
-
-    # ── Data retention policy ───────────────────────────────────────────
-    retention_enabled: bool = Field(default=False, alias="RETENTION_ENABLED")
-    raw_log_retention_days: int = Field(default=90, alias="RAW_LOG_RETENTION_DAYS")
-    normalized_event_retention_days: int = Field(default=90, alias="NORMALIZED_EVENT_RETENTION_DAYS")
-    connector_run_retention_days: int = Field(default=90, alias="CONNECTOR_RUN_RETENTION_DAYS")
-    connector_health_retention_days: int = Field(default=90, alias="CONNECTOR_HEALTH_RETENTION_DAYS")
-    audit_log_retention_days: int = Field(default=365, alias="AUDIT_LOG_RETENTION_DAYS")
-    report_retention_days: int = Field(default=1095, alias="REPORT_RETENTION_DAYS")
-    enrichment_retention_days: int = Field(default=180, alias="ENRICHMENT_RETENTION_DAYS")
-    sigma_execution_retention_days: int = Field(default=180, alias="SIGMA_EXECUTION_RETENTION_DAYS")
-    health_check_retention_days: int = Field(default=90, alias="HEALTH_CHECK_RETENTION_DAYS")
-    report_file_auto_delete_enabled: bool = Field(default=False, alias="REPORT_FILE_AUTO_DELETE_ENABLED")
 
     model_config = SettingsConfigDict(
         env_file=".env",

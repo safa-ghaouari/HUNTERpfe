@@ -103,30 +103,30 @@ class TestLoginAPI:
 class TestLoginUI:
     def test_login_page_renders_form(self, page: Page) -> None:
         page.goto(f"{UI_URL}/")
-        expect(page.locator("h2.login-form-title")).to_have_text("Sign in")
-        expect(page.locator("#login-email")).to_be_visible()
-        expect(page.locator("#login-password")).to_be_visible()
-        expect(page.locator("button.login-submit-btn")).to_be_enabled()
+        expect(page.locator("h2.hs-card-title")).to_have_text("Sign in to HUNTER")
+        expect(page.locator("#hs-email")).to_be_visible()
+        expect(page.locator("#hs-password")).to_be_visible()
+        expect(page.locator("button[type='submit']")).to_be_enabled()
 
     def test_wrong_credentials_show_error_message(self, page: Page) -> None:
         page.goto(f"{UI_URL}/")
-        page.fill("#login-email", ADMIN_EMAIL)
-        page.fill("#login-password", "definitely-wrong-password")
-        page.click("button.login-submit-btn")
-        expect(page.locator(".login-error")).to_be_visible(timeout=8_000)
+        page.fill("#hs-email", ADMIN_EMAIL)
+        page.fill("#hs-password", "definitely-wrong-password")
+        page.click("button[type='submit']")
+        expect(page.locator(".hs-error")).to_be_visible(timeout=8_000)
 
     def test_admin_login_redirects_to_admin_dashboard(self, page: Page) -> None:
         page.goto(f"{UI_URL}/")
-        page.fill("#login-email", ADMIN_EMAIL)
-        page.fill("#login-password", ADMIN_PASSWORD)
-        page.click("button.login-submit-btn")
+        page.fill("#hs-email", ADMIN_EMAIL)
+        page.fill("#hs-password", ADMIN_PASSWORD)
+        page.click("button[type='submit']")
         page.wait_for_url("**/admin/dashboard", timeout=12_000)
         assert "/admin/dashboard" in page.url
 
     def test_client_login_redirects_to_client_dashboard(self, page: Page) -> None:
         page.goto(f"{UI_URL}/")
-        page.fill("#login-email", CLIENT_EMAIL)
-        page.fill("#login-password", CLIENT_PASSWORD)
-        page.click("button.login-submit-btn")
+        page.fill("#hs-email", CLIENT_EMAIL)
+        page.fill("#hs-password", CLIENT_PASSWORD)
+        page.click("button[type='submit']")
         page.wait_for_url("**/client/dashboard", timeout=12_000)
         assert "/client/dashboard" in page.url

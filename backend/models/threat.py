@@ -10,8 +10,6 @@ A Threat represents a named, classified piece of threat intelligence:
 Relationship to the pipeline:
   NLP pipeline (SecBERT + sklearn clustering) groups extracted IoCs into
   a Threat entity and maps them to MITRE ATT&CK techniques.
-  The Threat is then pushed to OpenCTI as a STIX 2.1 threat-actor /
-  malware / campaign object.
 
 `mitre_techniques` stores an array of ATT&CK technique IDs so the
 MITRE ATT&CK Navigator can render the detection coverage heatmap.

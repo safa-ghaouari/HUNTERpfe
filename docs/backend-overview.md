@@ -7,14 +7,14 @@ turn reviewed results into client-safe reports.
 
 ## Roles
 
-- **SOC admin / SOC analyst**: manages clients, environments, connectors, VPN,
+- **SOC admin / SOC analyst**: manages clients, environments, connectors,
   hunts, correlations, alerts, MITRE mappings, Sigma rules, enrichment,
-  reports, audit logs, health checks, scheduling, and retention.
+  reports, audit logs, health checks, and scheduling.
 - **Client user**: sees only their own safe data: published reports, client
   alerts, client-scoped correlations, assets, and recommendations.
 
-Client users must not see connector configuration, Vault paths, VPN metadata,
-SOC notes, false-positive reasons, internal feedback, raw provider secrets, or
+Client users must not see connector configuration, Vault paths, SOC notes,
+false-positive reasons, internal feedback, raw provider secrets, or
 unpublished/archived reports.
 
 ## Backend Data Flow
@@ -29,8 +29,8 @@ unpublished/archived reports.
 7. Alert triage lets analysts investigate, classify, escalate, and close alerts.
 8. MITRE, Sigma, and enrichment services add context when configured.
 9. Reports are generated, reviewed by SOC, then explicitly published to clients.
-10. Audit logs, health checks, scheduling, deduplication, retention, and Vault
-    secret handling support operations around that core flow.
+10. Audit logs, health checks, scheduling, deduplication, and Vault secret
+    handling support operations around that core flow.
 
 ## Core Services
 
@@ -55,10 +55,10 @@ them.
 | --- | --- | --- | --- |
 | `worker` | light | Celery worker/beat | Background hunts and scheduled connectors |
 | `search` | heavy | Elasticsearch, Logstash, Kibana | Local log search and Sigma execution |
-| `cti` | very heavy | MISP, OpenCTI, RabbitMQ, connectors | Local CTI platform workflows |
+| `cti` | very heavy | MISP, RabbitMQ, connectors | Local CTI platform workflows |
 | `soc` | very heavy | TheHive, Cortex, Cassandra, Shuffle | SOAR/case/analyzer workflows |
 | `ai` | very heavy | Ollama | Local AI summaries |
-| `monitoring` | medium | Prometheus, Grafana, exporters | Platform monitoring |
+| `monitoring` | medium | Prometheus, exporters | Platform monitoring |
 | `proxy` | light | reverse proxy | Optional local proxy layer |
 
 The backend does not run Docker. It exposes execution-plan and preflight APIs
@@ -76,7 +76,7 @@ of the main workflows:
 - alert triage
 - MITRE/Sigma/enrichment context
 - report review/publish
-- admin health, audit, retention, and runbook workflows
+- admin health, audit, and runbook workflows
 
 ## Not Production-Ready Yet
 

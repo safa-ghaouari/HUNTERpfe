@@ -127,8 +127,6 @@ section can be done later without changing the review/publish workflow.
 - Report generation queries only the report's `client_id`.
 - Generate, review, publish, archive, and download actions create sanitized
   audit records.
-- Retention dry-runs may count old archived reports, but reports and MinIO
-  objects are not deleted automatically by the Phase 21 retention service.
 
 ## Known Limitations
 

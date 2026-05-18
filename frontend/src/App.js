@@ -17,12 +17,6 @@ import ClientDetailPage   from "./pages/admin/clients/ClientDetailPage";
 import ClientCreatePage   from "./pages/admin/clients/ClientCreatePage";
 import ClientEditPage     from "./pages/admin/clients/ClientEditPage";
 
-// Phase F3 — environments & connectors
-import ClientEnvironmentsPage from "./pages/admin/environments/ClientEnvironmentsPage";
-import EnvironmentDetailPage  from "./pages/admin/environments/EnvironmentDetailPage";
-import ConnectorDetailPage    from "./pages/admin/connectors/ConnectorDetailPage";
-import ConnectorWizardPage    from "./pages/admin/connectors/ConnectorWizardPage";
-
 // Phase F4 — hunts
 import HuntsPage              from "./pages/admin/hunts/HuntsPage";
 import HuntCreatePage         from "./pages/admin/hunts/HuntCreatePage";
@@ -48,6 +42,7 @@ import ClientReportDetailPage from "./pages/client/ClientReportDetailPage";
 // Phase F6 — Enrichment
 import EnrichmentProvidersPage   from "./pages/admin/enrichment/EnrichmentProvidersPage";
 import EnrichmentResultsPage     from "./pages/admin/enrichment/EnrichmentResultsPage";
+import SigmaRulesPage            from "./pages/admin/sigma/SigmaRulesPage";
 
 // Collections
 import CollectionsPage           from "./pages/admin/collections/CollectionsPage";
@@ -136,16 +131,9 @@ export default function App() {
             element={<AdminRoute><ClientsPage /></AdminRoute>}
           />
 
-          {/* F3 — Environment routes */}
-          <Route path="/admin/clients/:clientId/environments"
-            element={<AdminRoute><ClientEnvironmentsPage /></AdminRoute>}
-          />
-          <Route path="/admin/environments/:environmentId/connectors/new"
-            element={<AdminRoute><ConnectorWizardPage /></AdminRoute>}
-          />
-          <Route path="/admin/environments/:environmentId"
-            element={<AdminRoute><EnvironmentDetailPage /></AdminRoute>}
-          />
+          {/* Connector configuration is owned by the client (/client/integrations).
+              Analyst-side wizard / environment / connector-detail routes were removed
+              in favor of the read-only Integrations tab on the client detail page. */}
 
           {/* Launch Center */}
           <Route path="/admin/launch"
@@ -206,9 +194,9 @@ export default function App() {
             element={<AdminRoute><EnrichmentResultsPage /></AdminRoute>}
           />
 
-          {/* F3 — Connector routes */}
-          <Route path="/admin/connectors/:connectorId"
-            element={<AdminRoute><ConnectorDetailPage /></AdminRoute>}
+          {/* Detection engineering and MITRE exports */}
+          <Route path="/admin/sigma"
+            element={<AdminRoute><SigmaRulesPage /></AdminRoute>}
           />
 
           {/* F8 — Platform health */}

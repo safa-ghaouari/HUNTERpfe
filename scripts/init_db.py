@@ -29,8 +29,7 @@ from sqlalchemy import select
 
 from backend.auth.password import get_password_hash
 from backend.config import settings
-from backend.db.database import AsyncSessionLocal, engine
-from backend.models import Base
+from backend.db.database import AsyncSessionLocal
 from backend.models.user import User, UserRole
 
 
@@ -41,7 +40,6 @@ from backend.models.user import User, UserRole
 def run_migrations() -> None:
     alembic_cfg = AlembicConfig(str(ROOT / "backend" / "alembic.ini"))
     alembic_cfg.set_main_option("script_location", str(ROOT / "backend" / "db" / "migrations"))
-    alembic_cfg.set_main_option("sqlalchemy.url", settings.database_url.replace("+asyncpg", "+psycopg2"))
     print("[init_db] Running Alembic migrations → HEAD …")
     alembic_command.upgrade(alembic_cfg, "head")
     print("[init_db] Migrations complete.")
@@ -52,9 +50,6 @@ def run_migrations() -> None:
 # ---------------------------------------------------------------------------
 
 async def _ensure_admin() -> None:
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-
     if not settings.bootstrap_admin_email or not settings.bootstrap_admin_password:
         print("[init_db] BOOTSTRAP_ADMIN_EMAIL / BOOTSTRAP_ADMIN_PASSWORD not set — skipping admin creation.")
         return
@@ -100,8 +95,8 @@ def main() -> None:
     try:
         run_migrations()
     except Exception as exc:
-        print(f"[init_db] WARNING: Alembic migration failed: {exc}")
-        print("[init_db] Falling back to SQLAlchemy create_all …")
+        print(f"[init_db] ERROR: Alembic migration failed: {exc}")
+        raise
 
     asyncio.run(_ensure_admin())
 

@@ -1,5 +1,5 @@
 /**
- * Unit tests for services/api.js
+ * Unit tests for services/index.js (central API aggregator)
  *
  * Verifies:
  *   - AUTH_STORAGE_KEY constant value
@@ -13,23 +13,29 @@ import {
   AUTH_STORAGE_KEY,
   alerts,
   assets,
-  auditLogs,
+  audit,
   auth,
+  clientCorrelations,
   clients,
   collections,
+  connectors,
   correlation,
+  correlations,
   dashboards,
+  enrichment,
+  environments,
+  health,
+  hunts,
   hunting,
   iocs,
   notifications,
-  openvas,
   platform,
   registerLogoutHandler,
   reports,
-  secureworks,
+  sigma,
   sourceHealth,
   sources,
-} from "./api";
+} from "./index";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -77,8 +83,8 @@ function expectMethods(service, methods) {
 // ---------------------------------------------------------------------------
 
 describe("auth service", () => {
-  test("exports login", () => {
-    expectMethods(auth, ["login"]);
+  test("exports login and account methods", () => {
+    expectMethods(auth, ["login", "refresh", "me", "changePassword"]);
   });
 });
 
@@ -90,7 +96,7 @@ describe("clients service", () => {
   test("exports CRUD and user management methods", () => {
     expectMethods(clients, [
       "list", "get", "create", "update", "delete",
-      "users", "createUser", "testConnection",
+      "users", "createUser", "testConnection", "getAgentConfig",
     ]);
   });
 });
@@ -125,6 +131,15 @@ describe("hunting service", () => {
   });
 });
 
+describe("hunts service", () => {
+  test("exports current hunt workflow methods", () => {
+    expectMethods(hunts, [
+      "list", "get", "create", "run", "cancel",
+      "getExecutionPlan", "runPreflight",
+    ]);
+  });
+});
+
 // ---------------------------------------------------------------------------
 // alerts
 // ---------------------------------------------------------------------------
@@ -132,7 +147,7 @@ describe("hunting service", () => {
 describe("alerts service", () => {
   test("exports admin and client methods", () => {
     expectMethods(alerts, [
-      "list", "get", "updateStatus",
+      "list", "get", "updateStatus", "triage", "addNote", "escalate", "close",
       "clientList", "clientGet",
     ]);
   });
@@ -153,8 +168,8 @@ describe("iocs service", () => {
 // ---------------------------------------------------------------------------
 
 describe("assets service", () => {
-  test("exports clientList", () => {
-    expectMethods(assets, ["clientList"]);
+  test("exports admin and client methods", () => {
+    expectMethods(assets, ["list", "get", "clientList"]);
   });
 });
 
@@ -165,7 +180,7 @@ describe("assets service", () => {
 describe("reports service", () => {
   test("exports admin and client methods", () => {
     expectMethods(reports, [
-      "list", "get", "download",
+      "list", "get", "generate", "review", "publish", "archive", "download",
       "clientList", "clientGet", "clientDownload",
     ]);
   });
@@ -194,25 +209,30 @@ describe("platform service", () => {
 });
 
 // ---------------------------------------------------------------------------
-// secureworks
+// environments
 // ---------------------------------------------------------------------------
 
-describe("secureworks service", () => {
-  test("exports config, test, sync, health, alerts, investigations", () => {
-    expectMethods(secureworks, [
-      "getConfig", "saveConfig", "test", "sync",
-      "health", "alerts", "investigations",
+describe("environments service", () => {
+  test("exports environment and connector helpers", () => {
+    expectMethods(environments, [
+      "listForClient", "create", "get", "update", "delete",
+      "checkAccess", "listConnectors", "createConnector",
     ]);
   });
 });
 
 // ---------------------------------------------------------------------------
-// openvas
+// connectors
 // ---------------------------------------------------------------------------
 
-describe("openvas service", () => {
-  test("exports import and findings", () => {
-    expectMethods(openvas, ["import", "findings"]);
+describe("connectors service", () => {
+  test("exports template, connector, auth, run, and schedule methods", () => {
+    expectMethods(connectors, [
+      "listTemplates", "getTemplate", "createTemplate", "updateTemplate", "deleteTemplate",
+      "get", "update", "delete", "checkReachability",
+      "getAuthProfile", "createAuthProfile", "updateAuthProfile",
+      "listRuns", "test", "run", "health", "updateSchedule",
+    ]);
   });
 });
 
@@ -226,18 +246,57 @@ describe("correlation service", () => {
   });
 });
 
+describe("correlations service", () => {
+  test("exports admin correlation helpers", () => {
+    expectMethods(correlations, [
+      "list", "get", "getMitre", "addMitre", "autoMapMitre",
+      "getEnrichment", "runEnrichment",
+    ]);
+  });
+});
+
+describe("clientCorrelations service", () => {
+  test("exports client-safe correlation helpers", () => {
+    expectMethods(clientCorrelations, ["list", "get"]);
+  });
+});
+
 // ---------------------------------------------------------------------------
 // dashboards
 // ---------------------------------------------------------------------------
 
 describe("dashboards service", () => {
-  test("exports soc and client", () => {
-    expectMethods(dashboards, ["soc", "client"]);
+  test("exports dashboard methods", () => {
+    expectMethods(dashboards, ["soc", "client", "iocStats"]);
   });
 });
 
 // ---------------------------------------------------------------------------
-// sourceHealth
+// health
+// ---------------------------------------------------------------------------
+
+describe("health service", () => {
+  test("exports health routes", () => {
+    expectMethods(health, ["basic", "deep", "platform"]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// sigma
+// ---------------------------------------------------------------------------
+
+describe("sigma service", () => {
+  test("exports Sigma rule and execution methods", () => {
+    expectMethods(sigma, [
+      "importRule", "listRules", "getRule", "updateRule",
+      "enableRule", "disableRule", "runRule",
+      "listExecutions", "getExecution", "listResults",
+    ]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// source health
 // ---------------------------------------------------------------------------
 
 describe("sourceHealth service", () => {
@@ -247,12 +306,26 @@ describe("sourceHealth service", () => {
 });
 
 // ---------------------------------------------------------------------------
-// auditLogs
+// enrichment
 // ---------------------------------------------------------------------------
 
-describe("auditLogs service", () => {
-  test("exports list", () => {
-    expectMethods(auditLogs, ["list"]);
+describe("enrichment service", () => {
+  test("exports enrichment workflow methods", () => {
+    expectMethods(enrichment, [
+      "listProviders", "createProvider", "updateProvider",
+      "run", "listResults", "getResult",
+      "listAlertEnrichment", "runAlertEnrichment",
+      "listCorrelationEnrichment", "runCorrelationEnrichment",
+    ]);
   });
 });
 
+// ---------------------------------------------------------------------------
+// audit
+// ---------------------------------------------------------------------------
+
+describe("audit service", () => {
+  test("exports list", () => {
+    expectMethods(audit, ["list"]);
+  });
+});

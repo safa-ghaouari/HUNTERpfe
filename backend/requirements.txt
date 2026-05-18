@@ -25,6 +25,7 @@ celery[redis]==5.4.0
 redis==5.0.4
 cryptography==42.0.8
 requests==2.32.3
+httpx==0.28.1
 websockets==12.0
 python-gvm==27.0.1
 
@@ -44,6 +45,7 @@ langchain==0.2.6
 langchain-community==0.2.6
 
 # Phase 4 — Sigma rule engine
+PyYAML==6.0.2
 pySigma==0.11.17
 pySigma-backend-elasticsearch==1.1.2
 
@@ -55,5 +57,4 @@ jinja2==3.1.4
 # QA
 pytest==8.2.2
 pytest-asyncio==0.23.7
-httpx==0.28.1
 pytest-mock==3.14.0

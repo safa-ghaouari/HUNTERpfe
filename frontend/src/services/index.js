@@ -23,3 +23,5 @@ export { connectors } from "./connectorsApi";
 export { health } from "./healthApi";
 export { enrichment } from "./enrichmentApi";
 export { audit } from "./auditApi";
+export { sigma } from "./sigmaApi";
+export { sourceHealth } from "./sourceHealthApi";

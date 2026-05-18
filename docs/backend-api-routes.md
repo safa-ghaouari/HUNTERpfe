@@ -21,6 +21,7 @@ For a role-aware frontend API map with purpose and safety notes, see
 - `DELETE /admin/clients/{client_id}`
 - `GET /admin/clients/{client_id}/users`
 - `POST /admin/clients/{client_id}/users`
+- `GET /admin/clients/{client_id}/agent-config`
 
 ## Environments
 
@@ -82,23 +83,6 @@ the mapping row after connector ownership validation.
 - `GET /admin/connectors/due`
 
 Connector run history is read-only and returns sanitized error messages.
-
-## VPN
-
-- `GET /admin/clients/{client_id}/vpn-connections`
-- `POST /admin/clients/{client_id}/vpn-connections`
-- `GET /admin/vpn-connections/{vpn_connection_id}`
-- `PATCH /admin/vpn-connections/{vpn_connection_id}`
-- `POST /admin/vpn-connections/{vpn_connection_id}/revoke`
-- `POST /admin/vpn-connections/{vpn_connection_id}/health-check`
-- `GET /admin/vpn-connections/{vpn_connection_id}/health`
-
-Legacy VPN routes are preserved:
-
-- `POST /admin/vpn/{client_id}/provision`
-- `DELETE /admin/vpn/{client_id}/peer`
-- `GET /admin/vpn/{client_id}/config`
-- `GET /admin/vpn/{client_id}/status`
 
 ## Ingestion
 
@@ -200,8 +184,6 @@ internal feedback.
 - `GET /admin/correlations/{correlation_id}/mitre`
 - `POST /admin/correlations/{correlation_id}/mitre`
 - `POST /admin/correlations/{correlation_id}/mitre/auto-map`
-- `GET /admin/attack-navigator/layer`
-- `GET /admin/attack-navigator/layer/download`
 
 ## Sigma
 
@@ -262,14 +244,6 @@ Legacy compatibility route:
 - `GET /admin/platform/observability`
 - `GET /client/platform/status`
 
-## Retention
-
-- `GET /admin/retention/policy`
-- `POST /admin/retention/dry-run`
-- `POST /admin/retention/run`
-
-Retention run requires explicit confirmation when `dry_run=false`.
-
 ## Client-Facing Routes
 
 - `GET /client/platform/status`
@@ -315,5 +289,5 @@ used by the client portal instead of admin routes.
 - Connector auth profile responses never return raw secret values.
 - Connector endpoint read responses sanitize secret-looking keys in endpoint
   configuration payloads.
-- VPN private key material and connector provider secrets remain Vault-backed
-  and are not returned by these routes.
+- Connector provider secrets remain Vault-backed and are not returned by these
+  routes.

@@ -90,7 +90,6 @@ class IoC {
   +tlp: TlpLevel
   +source_type: string
   +misp_event_id: string?
-  +opencti_id: string?
   +description: text?
   +is_active: bool
   +first_seen_at: datetime
@@ -166,7 +165,7 @@ User "0..1" <-- "0..*" Alert : validated_by
 
 note bottom of IoC
 The central detection artifact persisted in PostgreSQL
-and optionally synchronized to MISP and OpenCTI.
+and optionally synchronized to MISP.
 end note
 
 @enduml

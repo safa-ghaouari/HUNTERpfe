@@ -27,10 +27,8 @@ from backend.api.routes.notifications import router as notifications_router
 from backend.api.routes.openvas import router as openvas_router
 from backend.api.routes.platform import client_router as client_platform_router
 from backend.api.routes.platform import router as platform_router
-from backend.api.routes.attack_navigator import router as attack_navigator_router
 from backend.api.routes.client_assets import router as client_assets_router
 from backend.api.routes.reports import router as reports_router
-from backend.api.routes.retention import router as retention_router
 from backend.api.routes.agent_config import router as agent_config_router
 from backend.api.routes.client_integrations import router as client_integrations_router
 from backend.api.routes.secureworks import router as secureworks_router
@@ -190,8 +188,9 @@ async def _ensure_default_enrichment_providers() -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    async with engine.begin() as connection:
-        await connection.run_sync(Base.metadata.create_all)
+    if settings.create_all_on_startup:
+        async with engine.begin() as connection:
+            await connection.run_sync(Base.metadata.create_all)
 
     try:
         init_bucket(settings.minio_bucket)
@@ -253,8 +252,6 @@ app.include_router(dashboards_router)
 app.include_router(source_health_router)
 app.include_router(notifications_router)
 app.include_router(audit_logs_router)
-app.include_router(attack_navigator_router)
 app.include_router(client_assets_router)
-app.include_router(retention_router)
 app.include_router(client_integrations_router)
 app.include_router(agent_config_router)

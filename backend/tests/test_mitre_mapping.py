@@ -88,7 +88,7 @@ def test_sanitize_evidence_redacts_secret_like_keys():
     evidence = {
         "reason": "analyst mapping",
         "headers": {"Authorization": "Bearer raw-token", "User-Agent": "hunter"},
-        "vault_path": "secret/hunter/client-1/vpn",
+        "vault_path": "secret/hunter/client-1/api",
         "nested": [{"private_key": "abc"}],
     }
 

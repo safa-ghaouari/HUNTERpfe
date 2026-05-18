@@ -29,7 +29,6 @@ Admin-only groups include:
 - `/admin/connector-templates`
 - `/admin/environments`
 - `/admin/connectors`
-- `/admin/vpn-connections`
 - `/admin/hunting`
 - `/admin/correlations`
 - `/admin/alerts`
@@ -54,8 +53,8 @@ Current client-facing groups:
 - `/client/reports`
 - `/client/platform/status`
 
-Client users cannot access admin connector configuration, VPN metadata,
-auth profiles, provider setup, audit logs, or platform deep health.
+Client users cannot access admin connector configuration, auth profiles,
+provider setup, audit logs, or platform deep health.
 
 ## Object Ownership Helpers
 
@@ -68,7 +67,6 @@ Reusable helpers live in `backend/api/security.py`:
 - `ensure_correlation_belongs_to_client(session, correlation_id, client_id)`
 - `ensure_environment_belongs_to_client(session, environment_id, client_id)`
 - `ensure_connector_belongs_to_environment(session, connector_id, environment_id)`
-- `ensure_vpn_belongs_to_client(session, vpn_connection_id, client_id)`
 
 These helpers return `404` for cross-tenant object access so object existence is
 not disclosed.
@@ -91,13 +89,11 @@ Vault stores:
 - tokens
 - passwords
 - client secrets
-- VPN private keys
-- preshared keys
 - certificates
 
 Admin schemas may expose `vault_path` where operationally needed. Client
-schemas must not expose `vault_path`, raw auth headers, provider API keys, VPN
-private keys, preshared keys, or storage object keys.
+schemas must not expose `vault_path`, raw auth headers, provider API keys, or
+storage object keys.
 
 `ConnectorAuthProfileRead` excludes `secret_values`. Header config values are
 masked by connector routes and schemas. Enrichment result routes and schemas
@@ -170,9 +166,9 @@ feedback. Client evidence summaries are sanitized for secret-looking keys.
 `/correlation/findings` now also returns the client-safe view when called by a
 client user. Full evidence remains admin-only.
 
-## Connector And VPN Security
+## Connector Security
 
-Connector and VPN configuration routes are admin-only.
+Connector configuration routes are admin-only.
 
 Clients cannot:
 
@@ -180,12 +176,6 @@ Clients cannot:
 - read or modify connector configs
 - read connector auth profiles
 - test or run connectors
-- read VPN metadata
-- download VPN configs
-- revoke VPN peers
-
-API-via-VPN links validate environment and connector ownership before linking a
-VPN connection.
 
 ## Known Limitations
 

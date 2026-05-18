@@ -380,57 +380,6 @@ code { font-family: "IBM Plex Mono", monospace; font-size: .9em; }
   gap: .85rem;
 }
 
-.grafana-ops { display: flex; flex-direction: column; gap: .85rem; }
-.grafana-metrics-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: .75rem;
-}
-.grafana-metrics-grid .stat-card { min-height: 112px; }
-.grafana-metrics-grid .stat-card__value { font-size: 1.45rem; word-break: break-word; }
-.grafana-panel-frame {
-  width: 100%;
-  height: 260px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg-input);
-}
-.grafana-detail-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: .85rem;
-}
-.grafana-detail-block {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg-input);
-  padding: .85rem;
-  min-width: 0;
-}
-.grafana-detail-title {
-  font-size: .68rem;
-  font-weight: 700;
-  letter-spacing: .1em;
-  text-transform: uppercase;
-  color: var(--text-3);
-  margin-bottom: .65rem;
-}
-.grafana-target-list { display: flex; flex-direction: column; gap: .45rem; }
-.grafana-target-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: .75rem;
-  font-size: .8rem;
-  color: var(--text-1);
-  min-width: 0;
-}
-.grafana-target-row span:first-child {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
 /* ── Panel ──────────────────────────────────────────────── */
 .panel {
@@ -1097,8 +1046,6 @@ code { font-family: "IBM Plex Mono", monospace; font-size: .9em; }
 @media (max-width: 900px) {
   .stats-grid { grid-template-columns: repeat(2,1fr); }
   .dashboard-grid { grid-template-columns: 1fr; }
-  .grafana-metrics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .grafana-detail-grid { grid-template-columns: 1fr; }
   .launch-layout { grid-template-columns: 1fr; }
   .launch-form-grid { grid-template-columns: 1fr; }
   .launch-estimate__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1109,7 +1056,6 @@ code { font-family: "IBM Plex Mono", monospace; font-size: .9em; }
 }
 @media (max-width: 600px) {
   .stats-grid { grid-template-columns: 1fr 1fr; }
-  .grafana-metrics-grid { grid-template-columns: 1fr; }
   .drawer { width: 100vw; }
   .tweaks-panel, .tweaks-open-btn { right: .75rem; bottom: .75rem; }
   .launch-estimate__grid { grid-template-columns: 1fr; }

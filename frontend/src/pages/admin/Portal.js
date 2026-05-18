@@ -7,7 +7,7 @@ import PortalShell, {
   StatCard, StatusPill, useToast,
 } from "../../components/PortalShell";
 import { useAuth } from "../../contexts/AuthContext";
-import { alerts, clients, collections, correlation, dashboards, hunting, iocs, notifications, platform, reports, sources } from "../../services/api";
+import { alerts, clients, collections, correlation, dashboards, hunting, iocs, notifications, platform, reports, sources } from "../../services";
 import HuntExecutionPipeline from "../../components/admin/HuntExecutionPipeline";
 
 // ─── Nav ──────────────────────────────────────────────────────────────────────

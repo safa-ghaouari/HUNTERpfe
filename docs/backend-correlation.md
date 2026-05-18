@@ -123,7 +123,7 @@ Score is 0–100, composed of additive contributions:
 | Source | Weight |
 |--------|--------|
 | cisa_kev | 95 |
-| misp, opencti, secureworks | 90 |
+| misp, secureworks | 90 |
 | nvd, abuse_ch, urlhaus, malwarebazaar | 85 |
 | circl | 85 |
 | otx | 75 |
@@ -297,7 +297,7 @@ application-level fingerprint and existing triage state is preserved. See
    risk/evidence context.
 
 4. **Migration 0012 must be run** before using new fields (event_ids, evidence, fingerprint, etc.).
-   Run `alembic upgrade head` when ready. Until then, old CorrelationFinding records remain intact.
+   Run `alembic -c backend/alembic.ini upgrade head` when ready. Until then, old CorrelationFinding records remain intact.
 
 5. **`services/correlation.py` is not removed.** It handles the Elasticsearch alert creation path
    used by the original hunt runner. It can be unified with Phase 8 in a follow-up once the

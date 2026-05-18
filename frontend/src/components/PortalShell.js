@@ -2,7 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 
-import { platform } from "../services/api";
+import { platform } from "../services";
 
 const ToastCtx = createContext(null);
 const PortalUiCtx = createContext(null);

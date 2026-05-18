@@ -29,10 +29,10 @@ manual ingestion, report metadata, and most frontend development.
 | --- | --- | --- | --- |
 | `worker` | light | `celery-worker`, `celery-beat` | Running hunts, scheduled connectors, background tasks |
 | `search` | heavy | Elasticsearch, Logstash, Kibana | Sigma/search execution, local log pipeline |
-| `cti` | very heavy | MISP, OpenCTI, connector-misp, RabbitMQ | Local CTI platform usage |
+| `cti` | very heavy | MISP, connector-misp, RabbitMQ | Local CTI platform usage |
 | `soc` | very heavy | TheHive, Cortex, Cassandra, Shuffle services | SOAR/case/analyzer workflows |
 | `ai` | very heavy | Ollama | Local AI/Ollama summaries |
-| `monitoring` | medium | Prometheus, Grafana, node/container/exporter services | Operational monitoring |
+| `monitoring` | medium | Prometheus, node/container/exporter services | Operational monitoring |
 | `proxy` | light | Reverse proxy | Optional local proxy demos |
 
 If a hunt needs multiple heavy or very-heavy profiles, the API returns a warning
@@ -49,7 +49,7 @@ because weak VMs may become unstable.
 - Webhook: no local Docker profile.
 - Syslog: no local profile unless a local Logstash pipeline is requested.
 - Sigma/search: requires the `search` profile.
-- Local MISP/OpenCTI: requires the `cti` profile.
+- Local MISP: requires the `cti` profile.
 - TheHive/Cortex/Shuffle: requires the `soc` profile.
 - Ollama summaries: require the `ai` profile.
 
@@ -99,7 +99,7 @@ Preflight checks:
 - selected connector credential metadata
 - Celery/Redis configuration for background hunts
 - existing health components for optional profiles
-- VPN/profile availability when relevant
+- profile availability when relevant
 
 Preflight can return:
 

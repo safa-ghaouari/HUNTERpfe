@@ -2,13 +2,23 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8"/>
+<meta name="color-scheme" content="light only"/>
+<meta name="supported-color-schemes" content="light"/>
 <title>{{ report.title }}</title>
 <style>
+/* Force a light document — prevents Chrome/Edge "PDF dark mode" from
+   inverting the white background and shifting our brand colors.
+   `color-scheme: light` is the modern signal; the explicit @page background
+   below is a belt-and-braces fallback for older PDF viewers. */
+:root { color-scheme: light only; }
+html, body { background: #ffffff !important; color: #111827 !important; }
+
 /* ─────────────────────────────────────────────────────────────────────────
    PAGE SETUP
    ───────────────────────────────────────────────────────────────────────── */
 @page {
   size: A4;
+  background: #ffffff;
   margin: 20mm 18mm 22mm 18mm;
 
   @top-left {
@@ -529,14 +539,27 @@ p { margin-bottom: 6pt; }
 
 .rec-priority {
   flex-shrink: 0;
-  width: 18pt;
+  min-width: 26pt;
   height: 18pt;
-  border-radius: 50%;
+  padding: 0 5pt;
+  border-radius: 9pt;
   font-size: 8pt;
   font-weight: 800;
+  letter-spacing: 0.4pt;
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+/* IoC table: prevent rows from splitting across page boundaries (avoids the
+   half-row continuation artefacts where the Type cell is blank on a new page). */
+.ioc-table tr.ioc-row {
+  page-break-inside: avoid;
+}
+.ioc-table .col-value {
+  word-break: break-all;
+  overflow-wrap: anywhere;
+  max-width: 80mm;
 }
 
 .rec-p1 { background: #fef2f2; color: #b91c1c; border: 1.5px solid #fecaca; }
@@ -765,7 +788,19 @@ p { margin-bottom: 6pt; }
       </div>
 
       {% if threat.description %}
-        <div class="threat-desc">{{ threat.description }}</div>
+        {# Markdown bold/italic + cap at ~320 chars so the threat card stays
+           compact. Full LLM analysis lives on page 2 (Executive Summary). #}
+        <div class="threat-desc">
+          {% set _desc = threat.description %}
+          {% if _desc | length > 320 %}
+            {{ (_desc[:320] ~ '…') | markdown | safe }}
+            <div style="margin-top: 4pt; font-size: 8pt; color: #64748b; font-style: italic;">
+              See Executive Summary for the full analysis.
+            </div>
+          {% else %}
+            {{ _desc | markdown | safe }}
+          {% endif %}
+        </div>
       {% endif %}
 
       {% if threat.mitre_techniques %}
@@ -794,11 +829,17 @@ p { margin-bottom: 6pt; }
 
   <table class="detail-table">
     {% if nlp.classification %}
+      {% set _conf_raw = nlp.classification.get('confidence', nlp.classification.get('score', 0)) %}
+      {% set _conf_pct = (_conf_raw * 100) | round | int %}
       <tr>
         <td>Classification</td>
         <td>
           <strong>{{ nlp.classification.label | title }}</strong>
-          ({{ "%.0f" | format(nlp.classification.get('confidence', nlp.classification.get('score', 0)) * 100) }}% confidence)
+          {# Only expose confidence when the model is at least 50% sure;
+             low confidence numbers are noisy and look bad in client reports. #}
+          {% if _conf_pct >= 50 %}
+            <span style="color:#64748b;">({{ _conf_pct }}% confidence)</span>
+          {% endif %}
         </td>
       </tr>
     {% endif %}
@@ -825,15 +866,46 @@ p { margin-bottom: 6pt; }
     <span class="section-title">Indicators of Compromise</span>
   </div>
   {% if iocs %}
+    {# Sort by severity (critical/high first via alphabetical 'c' < 'h' < 'l' < 'm'
+       — but rank explicitly via a key) then confidence desc, then cap to 50. #}
+    {% set _sev_rank = {'critical': 0, 'high': 1, 'medium': 2, 'low': 3, 'info': 4} %}
+    {% set _iocs_sorted = iocs
+        | sort(attribute='confidence', reverse=true)
+        | sort(attribute='severity.value') %}
+    {% set _ioc_cap = 50 %}
+    {% set _iocs_shown = _iocs_sorted[:_ioc_cap] %}
+    {% set _ioc_total = iocs | length %}
+    {% set _by_type = {} %}
+    {% for i in iocs %}
+      {% if _by_type.update({i.type.value: _by_type.get(i.type.value, 0) + 1}) %}{% endif %}
+    {% endfor %}
+
     <div class="section-sub">
-      {{ iocs | length }} indicator{{ '' if iocs|length == 1 else 's' }} listed below
+      <strong>{{ _ioc_total }}</strong> indicator{{ '' if _ioc_total == 1 else 's' }} extracted
       &nbsp;&middot;&nbsp; Critical {{ iocs | selectattr('severity.value', 'equalto', 'critical') | list | length }}
       &nbsp;&middot;&nbsp; High {{ iocs | selectattr('severity.value', 'equalto', 'high') | list | length }}
       &nbsp;&middot;&nbsp; Medium {{ iocs | selectattr('severity.value', 'equalto', 'medium') | list | length }}
       &nbsp;&middot;&nbsp; Low {{ iocs | selectattr('severity.value', 'equalto', 'low') | list | length }}
     </div>
 
-    <table class="data-table">
+    {# Per-type breakdown chips — quick at-a-glance for the client. #}
+    <div style="margin: 6pt 0 10pt; display: flex; flex-wrap: wrap; gap: 6pt;">
+      {% for _type, _count in _by_type.items() | sort(attribute=1, reverse=true) %}
+        <span class="badge badge-neutral" style="font-size: 8pt;">
+          {{ _type | upper }}&nbsp;<strong>{{ _count }}</strong>
+        </span>
+      {% endfor %}
+    </div>
+
+    {% if _ioc_total > _ioc_cap %}
+      <div class="callout callout-warning" style="margin-bottom: 8pt;">
+        Showing top <strong>{{ _ioc_cap }}</strong> indicators by severity and confidence.
+        The complete list of <strong>{{ _ioc_total }}</strong> IoCs is available via the
+        HUNTER platform (IoC search, API export, or the correlation drill-down).
+      </div>
+    {% endif %}
+
+    <table class="data-table ioc-table">
       <thead>
         <tr>
           <th style="width:14mm;">Type</th>
@@ -846,10 +918,13 @@ p { margin-bottom: 6pt; }
         </tr>
       </thead>
       <tbody>
-      {% for ioc in iocs %}
-        <tr>
+      {% for ioc in _iocs_shown %}
+        {% set _val = ioc.value_normalized or '' %}
+        <tr class="ioc-row">
           <td><span class="badge badge-ioc">{{ ioc.type.value | upper }}</span></td>
-          <td class="col-value">{{ ioc.value_normalized }}</td>
+          <td class="col-value" title="{{ _val }}">
+            {% if _val | length > 72 %}{{ _val[:72] }}…{% else %}{{ _val }}{% endif %}
+          </td>
           <td><span class="badge badge-{{ ioc.severity.value }}">{{ ioc.severity.value | upper }}</span></td>
           <td><span class="badge badge-tlp-{{ ioc.tlp.value }}">TLP:{{ ioc.tlp.value | upper }}</span></td>
           <td class="col-confidence">

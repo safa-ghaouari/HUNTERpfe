@@ -19,7 +19,6 @@ celery_app = Celery(
         "backend.tasks.openvas_tasks",
         "backend.tasks.report_gen",
         "backend.tasks.cisa_kev_tasks",
-        "backend.tasks.retention_tasks",
         "backend.tasks.mitre_sync_tasks",
         "backend.tasks.vt_enrichment_tasks",
         "backend.tasks.triage_rule_tasks",

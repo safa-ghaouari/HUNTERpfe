@@ -12,7 +12,6 @@ metadata:
 - connector IDs and environment IDs
 - public base URLs and endpoint paths
 - scheduling, status, and health metadata
-- public VPN metadata such as peer public keys and allowed IP ranges
 
 Vault stores:
 
@@ -23,7 +22,6 @@ Vault stores:
 - Secureworks client secrets
 - OpenVAS passwords
 - enrichment provider keys
-- VPN private keys and preshared keys
 - certificates and private key material
 
 If Vault is unavailable, routes that need to write or read a secret must return

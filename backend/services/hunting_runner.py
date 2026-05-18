@@ -492,10 +492,10 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
     else:
         threat_description = f"Real collection cluster generated from {len(entries)} collected items."
 
-    _suffix = f" [{str(job.id)[:8]}]"
-    _max_theme = 255 - len(_suffix)
+    # Threat name shown on customer reports — keep human-readable, no UUID leak.
+    # Job ID is still on the cover page and in the hunt-details table.
     threat = Threat(
-        name=f"{theme.title()[:_max_theme]}{_suffix}",
+        name=theme.title()[:255],
         type=ThreatType.CAMPAIGN,
         description=threat_description,
         mitre_techniques=mitre_list,

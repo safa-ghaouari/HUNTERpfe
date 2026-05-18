@@ -20,9 +20,9 @@ const UI_URL = process.env.HUNTER_UI_URL || "http://localhost:3002";
 
 async function loginAsClient(page) {
   await page.goto(`${UI_URL}/login`);
-  await page.waitForSelector('#login-email', { timeout: 30_000 });
-  await page.fill('#login-email', CLIENT.email);
-  await page.fill('#login-password', CLIENT.password);
+  await page.waitForSelector('#hs-email', { timeout: 30_000 });
+  await page.fill('#hs-email', CLIENT.email);
+  await page.fill('#hs-password', CLIENT.password);
   await page.click('button[type="submit"]');
   await expect(page).toHaveURL(/\/client\/dashboard/, { timeout: 30_000 });
   // Wait for nav items to be rendered before any test interaction
@@ -31,9 +31,9 @@ async function loginAsClient(page) {
 
 async function loginAsAdmin(page) {
   await page.goto(`${UI_URL}/login`);
-  await page.waitForSelector('#login-email', { timeout: 30_000 });
-  await page.fill('#login-email', ADMIN.email);
-  await page.fill('#login-password', ADMIN.password);
+  await page.waitForSelector('#hs-email', { timeout: 30_000 });
+  await page.fill('#hs-email', ADMIN.email);
+  await page.fill('#hs-password', ADMIN.password);
   await page.click('button[type="submit"]');
   await expect(page).toHaveURL(/\/admin\/dashboard/, { timeout: 30_000 });
 }

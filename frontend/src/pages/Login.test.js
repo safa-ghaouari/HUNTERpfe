@@ -74,9 +74,9 @@ function renderLogin() {
 }
 
 function getEmailInput()    { return container.querySelector('input[type="email"]'); }
-function getPasswordInput() { return container.querySelector('input[type="password"], input[id="login-password"]'); }
+function getPasswordInput() { return container.querySelector("#hs-password"); }
 function getSubmitButton()  { return container.querySelector('button[type="submit"]'); }
-function getShowHideButton(){ return container.querySelector(".login-show-btn"); }
+function getShowHideButton(){ return container.querySelector(".hs-icon-btn"); }
 
 /** Simulate a React-controlled input change. */
 function fillInput(input, value) {
@@ -105,7 +105,7 @@ describe("Login page — structure", () => {
 
   test("renders the Sign in heading", () => {
     renderLogin();
-    expect(container.textContent).toContain("Sign in");
+    expect(container.textContent).toContain("Sign in to HUNTER");
   });
 
   test("renders an email input", () => {
@@ -115,7 +115,7 @@ describe("Login page — structure", () => {
 
   test("renders a password input", () => {
     renderLogin();
-    const pw = container.querySelector("#login-password");
+    const pw = getPasswordInput();
     expect(pw).not.toBeNull();
   });
 
@@ -124,14 +124,15 @@ describe("Login page — structure", () => {
     expect(getSubmitButton()).not.toBeNull();
   });
 
-  test("submit button label is 'Sign in'", () => {
+  test("submit button label is 'Sign In'", () => {
     renderLogin();
-    expect(getSubmitButton().textContent).toContain("Sign in");
+    expect(getSubmitButton().textContent).toContain("Sign In");
   });
 
-  test("renders preview credentials section", () => {
+  test("renders the access note", () => {
     renderLogin();
-    expect(container.querySelector(".login-preview")).not.toBeNull();
+    expect(container.querySelector(".hs-note")).not.toBeNull();
+    expect(container.textContent).toContain("authorized SOC analysts");
   });
 });
 
@@ -142,7 +143,7 @@ describe("Login page — structure", () => {
 describe("show/hide password toggle", () => {
   test("password input starts as type='password'", () => {
     renderLogin();
-    const pwInput = container.querySelector("#login-password");
+    const pwInput = getPasswordInput();
     expect(pwInput.type).toBe("password");
   });
 
@@ -153,7 +154,7 @@ describe("show/hide password toggle", () => {
 
     act(() => { showBtn.click(); });
 
-    const pwInput = container.querySelector("#login-password");
+    const pwInput = getPasswordInput();
     expect(pwInput.type).toBe("text");
   });
 
@@ -164,20 +165,20 @@ describe("show/hide password toggle", () => {
     act(() => { showBtn.click(); }); // → text
     act(() => { showBtn.click(); }); // → password
 
-    const pwInput = container.querySelector("#login-password");
+    const pwInput = getPasswordInput();
     expect(pwInput.type).toBe("password");
   });
 
-  test("button label toggles between SHOW and HIDE", () => {
+  test("button aria-label toggles between show and hide", () => {
     renderLogin();
     const showBtn = getShowHideButton();
-    expect(showBtn.textContent).toBe("SHOW");
+    expect(showBtn.getAttribute("aria-label")).toBe("Show password");
 
     act(() => { showBtn.click(); });
-    expect(showBtn.textContent).toBe("HIDE");
+    expect(showBtn.getAttribute("aria-label")).toBe("Hide password");
 
     act(() => { showBtn.click(); });
-    expect(showBtn.textContent).toBe("SHOW");
+    expect(showBtn.getAttribute("aria-label")).toBe("Show password");
   });
 });
 
@@ -191,7 +192,7 @@ describe("form submission", () => {
     renderLogin();
 
     act(() => { fillInput(getEmailInput(), "admin@hunter.test"); });
-    act(() => { fillInput(container.querySelector("#login-password"), "S3cret!"); });
+    act(() => { fillInput(getPasswordInput(), "S3cret!"); });
 
     await act(async () => {
       const form = container.querySelector("form");
@@ -206,7 +207,7 @@ describe("form submission", () => {
     renderLogin();
 
     act(() => { fillInput(getEmailInput(), "admin@hunter.test"); });
-    act(() => { fillInput(container.querySelector("#login-password"), "S3cret!"); });
+    act(() => { fillInput(getPasswordInput(), "S3cret!"); });
 
     await act(async () => {
       container.querySelector("form").dispatchEvent(
@@ -222,7 +223,7 @@ describe("form submission", () => {
     renderLogin();
 
     act(() => { fillInput(getEmailInput(), "client@hunter.test"); });
-    act(() => { fillInput(container.querySelector("#login-password"), "Pass1!"); });
+    act(() => { fillInput(getPasswordInput(), "Pass1!"); });
 
     await act(async () => {
       container.querySelector("form").dispatchEvent(
@@ -241,7 +242,7 @@ describe("form submission", () => {
     renderLogin();
 
     act(() => { fillInput(getEmailInput(), "bad@hunter.test"); });
-    act(() => { fillInput(container.querySelector("#login-password"), "wrong"); });
+    act(() => { fillInput(getPasswordInput(), "wrong"); });
 
     await act(async () => {
       container.querySelector("form").dispatchEvent(
@@ -249,7 +250,7 @@ describe("form submission", () => {
       );
     });
 
-    expect(container.querySelector(".login-error")).not.toBeNull();
+    expect(container.querySelector(".hs-error")).not.toBeNull();
     expect(container.textContent).toContain("Invalid credentials.");
   });
 
@@ -263,7 +264,7 @@ describe("form submission", () => {
       );
     });
 
-    expect(container.querySelector(".login-error")).not.toBeNull();
+    expect(container.querySelector(".hs-error")).not.toBeNull();
     expect(container.textContent).toContain("Authentication failed");
   });
 

@@ -19,3 +19,14 @@ venv/
 backups/*.tgz
 backups-manual/
 test_report.pdf
+
+# Playwright e2e outputs — regenerated on every test run, never commit
+e2e/playwright-report/
+e2e/test-results/
+e2e/node_modules/
+
+# Editor + OS
+.idea/
+.vscode/
+*.swp
+*~

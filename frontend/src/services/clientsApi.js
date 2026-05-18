@@ -11,6 +11,7 @@ export const clients = {
   users: (id) => api.get(`/admin/clients/${id}/users`),
   createUser: (id, data) => api.post(`/admin/clients/${id}/users`, data),
   testConnection: (id) => api.post(`/admin/clients/${id}/test-connection`),
+  getAgentConfig: (id) => api.get(`/admin/clients/${id}/agent-config`),
   triggerCollection: (id, data) => api.post(`/admin/clients/${id}/logs/collect`, data || {}),
   ingestLogs: (id, data) => api.post(`/admin/clients/${id}/ingest/logs`, data),
   ingestAssets: (id, data) => api.post(`/admin/clients/${id}/ingest/assets`, data),

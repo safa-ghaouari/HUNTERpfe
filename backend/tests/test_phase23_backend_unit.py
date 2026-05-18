@@ -34,7 +34,6 @@ from backend.schemas.connectors import (
 )
 from backend.schemas.enrichment import EnrichmentResultRead
 from backend.schemas.report import ReportClientRead
-from backend.services.retention import RetentionError, validate_retention_confirmation
 
 
 def _now() -> datetime:
@@ -387,8 +386,3 @@ def test_enrichment_result_read_sanitizes_provider_payloads() -> None:
     assert dumped["raw_response"]["headers"]["Authorization"] == "[redacted]"
 
 
-def test_retention_actual_run_requires_explicit_confirmation() -> None:
-    with pytest.raises(RetentionError, match="APPLY_RETENTION"):
-        validate_retention_confirmation(dry_run=False, confirm=None)
-
-    validate_retention_confirmation(dry_run=False, confirm="APPLY_RETENTION")

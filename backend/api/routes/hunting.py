@@ -78,6 +78,8 @@ def _build_job_params(payload: HuntingJobCreateRequest) -> dict:
         params["hypothesis_ids"] = [str(hid) for hid in payload.hypothesis_ids]
     if payload.platform:
         params["platform"] = payload.platform
+    if payload.extract_targets:
+        params["extract_targets"] = payload.extract_targets
     return params
 
 

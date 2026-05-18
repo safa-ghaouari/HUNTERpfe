@@ -28,7 +28,7 @@ def test_sanitize_secret_data_redacts_nested_secret_like_keys():
             "x-api-key": "abc123",
             "User-Agent": "hunter",
         },
-        "vpn": {
+        "credentials": {
             "private_key": "private",
             "preshared_key": "psk",
             "public_key": "public",
@@ -41,9 +41,9 @@ def test_sanitize_secret_data_redacts_nested_secret_like_keys():
     assert sanitized["headers"]["Authorization"] == "[redacted]"
     assert sanitized["headers"]["x-api-key"] == "[redacted]"
     assert sanitized["headers"]["User-Agent"] == "hunter"
-    assert sanitized["vpn"]["private_key"] == "[redacted]"
-    assert sanitized["vpn"]["preshared_key"] == "[redacted]"
-    assert sanitized["vpn"]["public_key"] == "public"
+    assert sanitized["credentials"]["private_key"] == "[redacted]"
+    assert sanitized["credentials"]["preshared_key"] == "[redacted]"
+    assert sanitized["credentials"]["public_key"] == "public"
     assert sanitized["vault_path"] == "[redacted]"
 
 

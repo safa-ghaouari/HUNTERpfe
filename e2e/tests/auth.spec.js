@@ -34,8 +34,8 @@ async function gotoLogin(page) {
  * Returns after the form submission resolves (navigation or error).
  */
 async function submitLogin(page, email, password) {
-  await page.fill('#login-email', email);
-  await page.fill('#login-password', password);
+  await page.fill('#hs-email', email);
+  await page.fill('#hs-password', password);
   await page.click('button[type="submit"]');
 }
 
@@ -49,39 +49,35 @@ test.describe("Login page — structure", () => {
   });
 
   test("renders the HUNTER brand", async ({ page }) => {
-    await expect(page.locator(".login-brand")).toHaveText("HUNTER");
+    await expect(page.getByText("HUNTER").first()).toBeVisible();
   });
 
   test("renders the 'Secure Access' eyebrow", async ({ page }) => {
-    await expect(page.locator(".portal-eyebrow")).toHaveText("Secure Access");
+    await expect(page.locator(".hs-badge")).toContainText("Secure Access Portal");
   });
 
   test("renders a Sign in heading", async ({ page }) => {
-    await expect(page.locator(".login-form-title")).toHaveText("Sign in");
+    await expect(page.locator(".hs-card-title")).toHaveText("Sign in to HUNTER");
   });
 
   test("renders an email input", async ({ page }) => {
-    await expect(page.locator('#login-email')).toBeVisible();
+    await expect(page.locator('#hs-email')).toBeVisible();
   });
 
   test("renders a password input with type=password", async ({ page }) => {
-    const pw = page.locator('#login-password');
+    const pw = page.locator('#hs-password');
     await expect(pw).toBeVisible();
     await expect(pw).toHaveAttribute("type", "password");
   });
 
-  test("renders a submit button labelled 'Sign in'", async ({ page }) => {
+  test("renders a submit button labelled 'Sign In'", async ({ page }) => {
     const btn = page.locator('button[type="submit"]');
     await expect(btn).toBeVisible();
-    await expect(btn).toHaveText("Sign in");
+    await expect(btn).toContainText("Sign In");
   });
 
-  test("renders the preview credentials section", async ({ page }) => {
-    await expect(page.locator(".login-preview")).toBeVisible();
-  });
-
-  test("renders two preview credential buttons", async ({ page }) => {
-    await expect(page.locator(".login-preview__btn")).toHaveCount(2);
+  test("renders the access note", async ({ page }) => {
+    await expect(page.locator(".hs-note")).toContainText("authorized SOC analysts");
   });
 });
 
@@ -92,43 +88,24 @@ test.describe("Login page — structure", () => {
 test.describe("Show/hide password toggle", () => {
   test("SHOW button changes password input type to text", async ({ page }) => {
     await gotoLogin(page);
-    await page.click(".login-show-btn");
-    await expect(page.locator('#login-password')).toHaveAttribute("type", "text");
+    await page.getByLabel("Show password").click();
+    await expect(page.locator('#hs-password')).toHaveAttribute("type", "text");
   });
 
   test("SHOW then HIDE restores password input type", async ({ page }) => {
     await gotoLogin(page);
-    await page.click(".login-show-btn"); // → text
-    await page.click(".login-show-btn"); // → password
-    await expect(page.locator('#login-password')).toHaveAttribute("type", "password");
+    await page.getByLabel("Show password").click();
+    await page.getByLabel("Hide password").click();
+    await expect(page.locator('#hs-password')).toHaveAttribute("type", "password");
   });
 
-  test("button label alternates between SHOW and HIDE", async ({ page }) => {
+  test("button aria-label alternates between show and hide", async ({ page }) => {
     await gotoLogin(page);
-    const btn = page.locator(".login-show-btn");
-    await expect(btn).toHaveText("SHOW");
-    await btn.click();
-    await expect(btn).toHaveText("HIDE");
-    await btn.click();
-    await expect(btn).toHaveText("SHOW");
-  });
-});
-
-// ---------------------------------------------------------------------------
-// 3. Preview credential buttons
-// ---------------------------------------------------------------------------
-
-test.describe("Preview credential buttons", () => {
-  test("first button fills in the SOC Admin email", async ({ page }) => {
-    await gotoLogin(page);
-    await page.locator(".login-preview__btn").first().click();
-    await expect(page.locator('#login-email')).toHaveValue("soc.admin@hunter.local");
-  });
-
-  test("second button fills in the Client email", async ({ page }) => {
-    await gotoLogin(page);
-    await page.locator(".login-preview__btn").nth(1).click();
-    await expect(page.locator('#login-email')).toHaveValue("client.preview@hunter.local");
+    await expect(page.getByLabel("Show password")).toBeVisible();
+    await page.getByLabel("Show password").click();
+    await expect(page.getByLabel("Hide password")).toBeVisible();
+    await page.getByLabel("Hide password").click();
+    await expect(page.getByLabel("Show password")).toBeVisible();
   });
 });
 
@@ -140,19 +117,19 @@ test.describe("Invalid login", () => {
   test("wrong password shows an error banner", async ({ page }) => {
     await gotoLogin(page);
     await submitLogin(page, ADMIN.email, "completely-wrong-password");
-    await expect(page.locator(".login-error")).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator(".hs-error")).toBeVisible({ timeout: 10_000 });
   });
 
   test("unknown email shows an error banner", async ({ page }) => {
     await gotoLogin(page);
     await submitLogin(page, "nobody@hunter.invalid", "anything");
-    await expect(page.locator(".login-error")).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator(".hs-error")).toBeVisible({ timeout: 10_000 });
   });
 
   test("submit button shows 'Signing in…' while request is pending", async ({ page }) => {
     await gotoLogin(page);
-    await page.fill('#login-email', ADMIN.email);
-    await page.fill('#login-password', "slow-request-trigger");
+    await page.fill('#hs-email', ADMIN.email);
+    await page.fill('#hs-password', "slow-request-trigger");
 
     // Intercept the login API call and delay it slightly so we can observe the label
     await page.route(`${API_URL}/auth/login`, async (route) => {

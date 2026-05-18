@@ -12,7 +12,6 @@ control "Hunting Runner" as HuntingRunner
 control "Source Collection Service" as SourceCollection
 control "IoC Extraction Service" as IocExtraction
 participant "MISP" as MISP
-participant "OpenCTI" as OpenCTI
 control "NLP Pipeline" as NLPPipeline
 database "Elasticsearch" as ES
 control "Correlation Service" as CorrSvc
@@ -47,8 +46,6 @@ end
 HuntingRunner -> PG : Persist deduplicated IoCs
 HuntingRunner -> MISP : create event + attributes
 MISP --> HuntingRunner : event id / uuid
-HuntingRunner -> OpenCTI : create indicators + grouping
-OpenCTI --> HuntingRunner : indicator ids / grouping id
 HuntingRunner -> PG : Insert Threat
 HuntingRunner -> NLPPipeline : run_nlp_for_job()
 NLPPipeline --> HuntingRunner : NLP result or error block

@@ -187,10 +187,12 @@ async def run_nlp_for_job(
         except ValueError:
             pass
 
-        # Prepend RAG summary to threat description
-        rag_summary = nlp_result.get("rag", {}).get("summary", "")
-        if rag_summary:
-            threat.description = rag_summary
+        # NOTE: We deliberately do NOT overwrite threat.description with the RAG
+        # summary anymore. The RAG summary is already surfaced on the report
+        # cover via report.executive_summary; copying it onto threat.description
+        # caused the same long block of text to appear twice in the PDF
+        # (Executive Summary on page 2 + Identified Threats on page 4).
+        # The short auto-generated description from hunting_runner stays.
 
     await session.flush()
     return nlp_result

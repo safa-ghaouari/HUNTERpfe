@@ -31,7 +31,7 @@ docker compose --profile search up
 
 ## CTI Demo
 
-Use for local MISP/OpenCTI workflows. This profile is resource-heavy.
+Use for local MISP workflows. This profile is resource-heavy.
 
 ```bash
 docker compose --profile cti up
@@ -56,7 +56,7 @@ docker compose --profile ai up
 
 ## Monitoring
 
-Use for Prometheus, Grafana, and core exporters (postgres, redis, cadvisor,
+Use for Prometheus and core exporters (postgres, redis, cadvisor,
 node). Elasticsearch exporter is intentionally excluded from this profile to
 avoid crash-loops when Elasticsearch is not running.
 
@@ -123,8 +123,6 @@ persistent volumes and data.
 The following services lack healthchecks and have dependency race conditions.
 They will be fixed when the corresponding profiles are tested:
 
-- `opencti` — no healthcheck; `connector-misp` starts before OpenCTI is ready.
-  Fix: add `GET /health?healthKey=${OPENCTI_HEALTH_ACCESS_KEY}` healthcheck.
 - `shuffle-opensearch` — no healthcheck; `shuffle-backend` starts before
   OpenSearch is ready. Fix: add OpenSearch cluster health API check.
 - `thehive`, `cortex`, `misp` — no healthchecks; nothing depends on them with
@@ -136,8 +134,12 @@ Run these later in a controlled environment with the required services
 available. Do not run migrations or full tests on a production database.
 
 ```bash
-alembic upgrade head
+alembic -c backend/alembic.ini upgrade head
 ```
+
+The backend Docker image runs this same Alembic upgrade automatically before
+`uvicorn` when `HUNTER_RUN_MIGRATIONS=auto` or `true`. Worker containers skip
+that automatic migration in `auto` mode.
 
 ```bash
 python3 -m pytest backend/tests
@@ -195,8 +197,6 @@ volumes.
 - Do not expose admin tools publicly without network controls.
 - Do not expose client data across tenants.
 - Do not publish reports automatically without SOC review.
-- Do not run retention cleanup without dry-run review and `APPLY_RETENTION`
-  confirmation.
 
 ---
 

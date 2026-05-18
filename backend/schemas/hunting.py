@@ -26,6 +26,10 @@ class HuntingJobCreateRequest(BaseModel):
         description="Which client integration to pull from (e.g. 'wazuh', 'secureworks'). "
                     "Must match a configured ClientIntegration.platform for the chosen client.",
     )
+    extract_targets: list[str] | None = Field(
+        default=None,
+        description="Optional IOC families to extract during the hunt. Mirrored into params for the runner.",
+    )
     params: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -58,7 +62,6 @@ class HuntSelectedConnectorRead(BaseModel):
     status: str
     required_profiles: list[str] = Field(default_factory=list)
     external: bool
-    requires_vpn: bool
     credential_status: str
     explicitly_selected: bool = False
 

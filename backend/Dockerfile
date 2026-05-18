@@ -37,7 +37,9 @@ RUN pip install --no-cache-dir \
     "prometheus-fastapi-instrumentator==7.0.0" \
     "elasticsearch==8.13.0" \
     "celery[redis]==5.4.0" \
+    "cryptography==42.0.8" \
     "requests==2.32.3" \
+    "httpx==0.28.1" \
     "websockets==12.0" \
     "python-gvm==27.0.1"
 
@@ -73,6 +75,7 @@ RUN pip install --no-cache-dir "weasyprint==60.2" "pydyf==0.8.0" "jinja2==3.1.4"
 
 # ── Layer 8: Sigma rule engine ────────────────────────────────────────────────
 RUN pip install --no-cache-dir \
+    "PyYAML==6.0.2" \
     "pySigma==0.11.17" \
     "pySigma-backend-elasticsearch==1.1.2"
 
@@ -83,10 +86,13 @@ RUN pip install --no-cache-dir \
 COPY backend ./backend
 COPY scripts ./scripts
 COPY sigma_rules ./sigma_rules
+COPY backend/docker-entrypoint.sh /usr/local/bin/hunter-backend-entrypoint
+RUN chmod +x /usr/local/bin/hunter-backend-entrypoint
 
 EXPOSE 8000
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
     CMD curl -f http://localhost:8000/health || exit 1
 
+ENTRYPOINT ["hunter-backend-entrypoint"]
 CMD ["uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8000"]

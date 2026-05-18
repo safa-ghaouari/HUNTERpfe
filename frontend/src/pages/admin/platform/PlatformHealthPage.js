@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useState } from "react";
 import AdminLayout from "../../../components/layouts/AdminLayout";
-import { Panel, PortalPageHeader } from "../../../components/PortalShell";
+import { DataTable, EmptyState, Panel, PortalPageHeader } from "../../../components/PortalShell";
 import { health } from "../../../services/healthApi";
+import { sourceHealth } from "../../../services/sourceHealthApi";
 import api from "../../../services/apiClient";
 
 // ── Status config ─────────────────────────────────────────────────────────────
@@ -25,9 +26,7 @@ const CATEGORIES = [
   { key: "logs",          label: "Logs" },
   { key: "ai",            label: "AI & NLP" },
   { key: "connectors",    label: "Connectors" },
-  { key: "vpn",           label: "VPN" },
   { key: "reports",       label: "Reports" },
-  { key: "retention",     label: "Data Retention" },
   { key: "configuration", label: "Configuration" },
 ];
 
@@ -290,6 +289,49 @@ function MitreSyncPanel() {
   );
 }
 
+// ── Source Health Panel ───────────────────────────────────────────────────────
+function SourceHealthPanel() {
+  const [rows, setRows] = useState(null);
+  const [error, setError] = useState("");
+
+  const load = useCallback(() => {
+    sourceHealth.list()
+      .then((r) => { setRows(r.data || []); setError(""); })
+      .catch((e) => setError(e.response?.data?.detail || "Source health unavailable."));
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  return (
+    <Panel
+      title="Source Health"
+      subtitle="Legacy source and connector reliability snapshot."
+      actions={<button className="portal-button portal-button--secondary portal-button--sm" onClick={load}>Refresh</button>}
+    >
+      {error ? (
+        <div style={{ color: "#ff4d72", fontSize: ".85rem" }}>{error}</div>
+      ) : rows === null ? (
+        <div style={{ color: "var(--text-2)", fontSize: ".85rem" }}>Loading source health...</div>
+      ) : rows.length === 0 ? (
+        <EmptyState label="No source health records." />
+      ) : (
+        <DataTable
+          rowKey={(row) => `${row.source_type}-${row.client_id || "global"}-${row.source_name}`}
+          rows={rows}
+          columns={[
+            { key: "source_name", label: "Source" },
+            { key: "source_type", label: "Type" },
+            { key: "status", label: "Status", render: (v) => <Badge status={v === "enabled" ? "ok" : v} /> },
+            { key: "last_success_at", label: "Last success", render: (v) => v ? new Date(v).toLocaleString() : "-" },
+            { key: "consecutive_failures", label: "Failures", render: (v) => v ?? "-" },
+            { key: "last_error", label: "Last error", render: (v) => v || "-" },
+          ]}
+        />
+      )}
+    </Panel>
+  );
+}
+
 // ── Page ──────────────────────────────────────────────────────────────────────
 export default function PlatformHealthPage() {
   const [components,  setComponents]  = useState(null);
@@ -373,6 +415,7 @@ export default function PlatformHealthPage() {
             ))}
 
             <MitreSyncPanel />
+            <SourceHealthPanel />
           </>
         )}
       </div>

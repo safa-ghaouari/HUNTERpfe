@@ -63,11 +63,6 @@ Implemented integrations include:
 - `connector_mapping_created`
 - `source_created`
 - `source_updated`
-- `vpn_connection_created`
-- `vpn_connection_updated`
-- `vpn_peer_generated`
-- `vpn_connection_revoked`
-- `vpn_health_checked`
 - `alert_triaged`
 - `alert_note_added`
 - `alert_escalated`
@@ -78,10 +73,6 @@ Implemented integrations include:
 - `report_published`
 - `report_archived`
 - `report_downloaded`
-- `retention_dry_run`
-- `retention_run_started`
-- `retention_run_completed`
-- `retention_run_failed`
 
 Existing legacy Secureworks audit calls continue through the compatibility
 wrapper.

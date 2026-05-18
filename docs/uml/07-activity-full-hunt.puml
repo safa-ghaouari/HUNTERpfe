@@ -42,7 +42,6 @@ partition "Celery Worker / hunting_runner" {
     if (Any IoCs extracted?) then (yes)
       :Persist IoCs in PostgreSQL;
       :Sync IoCs to MISP;
-      :Sync IoCs to OpenCTI;
       :Create Threat row;
     else (no)
       :Raise failure:\nno IoCs extracted;

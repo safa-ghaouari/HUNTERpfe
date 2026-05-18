@@ -17,8 +17,7 @@ should be run with `--noconftest`.
 | Field mapping | `test_phase23_backend_unit.py` | Pure tests for nested extraction, transforms, and required fields. |
 | Normalization / ingestion | `test_client_log_collection.py`, `test_deduplication.py` | DB-backed ingestion paths require controlled database tests. |
 | Secureworks | `test_secureworks_mapping.py`, `test_secureworks_route_errors.py`, `test_phase23_backend_unit.py` | Mapping and credential failure modes are tested without real Secureworks. |
-| OpenVAS | `test_phase23_backend_unit.py`, `test_vpn_connections.py` indirectly | Live OpenVAS/GVM must be integration-tested later with a scanner. |
-| VPN | `test_vpn_connections.py`, `test_phase23_backend_unit.py` | Route tests need DB; schema secret-exclusion is pure unit. |
+| OpenVAS | `test_phase23_backend_unit.py` | Live OpenVAS/GVM must be integration-tested later with a scanner. |
 | Correlation | `test_correlation_engine.py` | Pure correlation and risk behavior already covered. |
 | Risk scoring | `test_risk_scoring.py` | Pure deterministic scoring tests. |
 | Alert triage | `test_alert_triage.py`, `test_phase23_backend_unit.py` | Service workflow plus client-safe schema checks. |
@@ -30,7 +29,6 @@ should be run with `--noconftest`.
 | Health / preflight | `test_health_checks.py` | Lightweight component status aggregation. |
 | Connector scheduling | `test_connector_scheduler.py` | Pure scheduling helpers and due-connector policy. |
 | Deduplication | `test_deduplication.py` | Fingerprints and normalization rules. |
-| Retention | `test_retention.py`, `test_phase23_backend_unit.py` | Dry-run/confirmation behavior. |
 | Hunt runtime orchestration | `test_hunt_runtime.py` | Profile mapping, weight calculation, and orchestrator script import. |
 | Backup / collection scheduler / NLP / source collection / TheHive / websockets | Existing targeted files | Some tests are integration-style and may require DB or configured optional dependencies. |
 
@@ -74,7 +72,7 @@ External providers should be mocked in unit tests:
 - Vault: mock read/write calls and verify clean unavailable errors.
 - MinIO/WeasyPrint: mock storage/PDF boundaries.
 - Elasticsearch/Sigma: assert unavailable behavior when backends are missing.
-- MISP/OpenCTI/TheHive/Cortex/Ollama: assert disabled/unavailable behavior unless running a controlled profile-specific integration test.
+- MISP/TheHive/Cortex/Ollama: assert disabled/unavailable behavior unless running a controlled profile-specific integration test.
 
 ## Secret Safety
 
@@ -93,8 +91,6 @@ non-secret, and prefer the Phase 16 sanitizer for assertions.
   connector in an isolated environment.
 - Docker Compose profiles, optional CTI/SOC/AI tools, and service health should
   be validated separately from lightweight unit tests.
-- Retention destructive cleanup must remain dry-run first and should be tested
-  against disposable data only.
 
 See `docs/backend-runbook.md` for the controlled validation sequence and
 `docs/backend-manual-review.md` for the production-readiness checklist.

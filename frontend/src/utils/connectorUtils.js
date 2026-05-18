@@ -12,8 +12,6 @@ export function isPushConnector(template) {
 
 export const CONNECTION_MODE_OPTS = [
   { value: "API",           label: "API (direct)" },
-  { value: "API_VIA_VPN",   label: "API via VPN tunnel" },
-  { value: "VPN",           label: "VPN only" },
   { value: "SYSLOG",        label: "Syslog listener" },
   { value: "WEBHOOK",       label: "Webhook receiver" },
   { value: "FILE_UPLOAD",   label: "File / JSON upload" },

@@ -22,6 +22,7 @@ the raw route inventory in `docs/backend-api-routes.md`.
 | DELETE | `/admin/clients/{client_id}` | Deactivate/delete through existing behavior | SOC admin |
 | GET | `/admin/clients/{client_id}/users` | List client users | SOC admin |
 | POST | `/admin/clients/{client_id}/users` | Create client user | SOC admin |
+| GET | `/admin/clients/{client_id}/agent-config` | Generate Filebeat/Winlogbeat/syslog onboarding config | SOC admin |
 
 ## Environments
 
@@ -214,8 +215,6 @@ feedback.
 | GET | `/admin/correlations/{correlation_id}/mitre` | Correlation mappings | SOC admin |
 | POST | `/admin/correlations/{correlation_id}/mitre` | Create correlation mapping | SOC admin |
 | POST | `/admin/correlations/{correlation_id}/mitre/auto-map` | Run automatic correlation mapping | SOC admin |
-| GET | `/admin/attack-navigator/layer` | ATT&CK Navigator layer | SOC admin |
-| GET | `/admin/attack-navigator/layer/download` | Download Navigator layer | SOC admin |
 
 ## Sigma
 
@@ -288,14 +287,6 @@ Client report routes hide unpublished and archived reports.
 | GET | `/admin/platform/observability` | Observability metadata | SOC admin |
 | GET | `/client/platform/status` | Client-safe platform status | client |
 
-## Retention
-
-| Method | Route | Purpose | Role |
-| --- | --- | --- | --- |
-| GET | `/admin/retention/policy` | Read retention policy | SOC admin |
-| POST | `/admin/retention/dry-run` | Count cleanup candidates | SOC admin |
-| POST | `/admin/retention/run` | Apply cleanup only with explicit confirmation and enabled policy | SOC admin |
-
 ## Client Routes
 
 Client-safe routes include:
@@ -312,6 +303,19 @@ Client-safe routes include:
 Client routes must be scoped to the authenticated user's `client_id`. They
 must not expose Vault paths, connector configuration, SOC notes,
 internal feedback, or unpublished reports.
+
+## Frontend Coverage Decisions
+
+Current admin UI exposes:
+
+- Sigma rule import/list/run at `/admin/sigma`
+- Source health inside `/admin/platform`
+- Agent configuration from each client detail page
+- `/auth/refresh` through the frontend auth provider before token expiry
+
+Secureworks/OpenVAS dedicated route groups remain API-only compatibility
+surfaces. Normal operator setup should use the generic environment and
+connector pages.
 
 ## Dashboards, Notifications, And Defensive Recommendations
 
@@ -331,9 +335,9 @@ Legacy route groups intentionally preserved:
 - `/admin/hunting` alongside `/admin/hunts`
 - `/correlation/*`
 - `/admin/secureworks/*`
-- `/openvas/*` routes
+- `/admin/openvas/*`
 - `/admin/clients/{client_id}/logs/*`
 - `/audit-logs`
 - `/dashboard/*`
 
-Do not remove these until frontend migration and API deprecation are planned.
+Do not remove these until API deprecation is planned.

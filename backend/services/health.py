@@ -26,7 +26,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.config import settings
 from backend.models.connectors import ClientConnector, ConnectorHealth
 from backend.models.report import Report
-from backend.services.retention import get_retention_policy
 from backend.services.secrets import sanitize_error_message, sanitize_secret_data
 
 HealthStatus = str
@@ -485,31 +484,6 @@ async def _reports_inventory_component(session: AsyncSession | None) -> tuple[st
         )
 
 
-def _retention_policy_component() -> tuple[str, dict[str, Any]]:
-    policy = get_retention_policy()
-    retention_status = STATUS_OK if policy.retention_enabled else STATUS_DISABLED
-    message = (
-        "Retention cleanup is enabled; guarded run confirmation is still required."
-        if policy.retention_enabled
-        else "Retention cleanup is disabled; dry-run remains available."
-    )
-    return "retention", health_component(
-        name="Retention policy",
-        status=retention_status,
-        message=message,
-        category="retention",
-        details={
-            "retention_enabled": policy.retention_enabled,
-            "dry_run_supported": True,
-            "normalized_event_retention_days": policy.normalized_event_retention_days,
-            "connector_run_retention_days": policy.connector_run_retention_days,
-            "audit_log_retention_days": policy.audit_log_retention_days,
-            "report_retention_days": policy.report_retention_days,
-            "report_file_auto_delete_enabled": policy.report_file_auto_delete_enabled,
-        },
-    )
-
-
 async def build_deep_health(session: AsyncSession | None = None, *, include_admin_details: bool = False) -> dict[str, Any]:
     """Build a structured health response without requiring optional services."""
     components: dict[str, dict[str, Any]] = {
@@ -527,7 +501,6 @@ async def build_deep_health(session: AsyncSession | None = None, *, include_admi
         _celery_component(),
         _minio_config_component(),
         _disk_component(),
-        _retention_policy_component(),
     ]
     components.update(dict(immediate_checks))
 

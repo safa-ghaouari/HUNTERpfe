@@ -2,151 +2,30 @@ import React, { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import AdminLayout from "../../../components/layouts/AdminLayout";
 import {
-  DataTable, DetailRow, EmptyState, ErrorState, FormField, FormInput,
-  FormSelect, LoadingState, Modal, Panel, StatusPill, useToast,
+  DataTable, DetailRow, EmptyState, ErrorState, FormField, FormSelect,
+  LoadingState, Modal, Panel, StatusPill, useToast,
 } from "../../../components/PortalShell";
 import { clients } from "../../../services/clientsApi";
-import { connectors } from "../../../services/connectorsApi";
-import { environments } from "../../../services/environmentsApi";
 import { assets as assetsApi } from "../../../services/assetsApi";
+import { integrations } from "../../../services/integrationsApi";
 
 function tc(v) {
   return String(v || "").replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 function fdt(v) { return v ? new Date(v).toLocaleString() : "—"; }
 
-const TABS = ["overview", "environments", "connectors", "alerts", "reports", "assets"];
+const TABS = ["overview", "integrations", "alerts", "reports", "assets"];
 
-const ENV_TYPE_OPTS = [
-  { value: "cloud",      label: "Cloud" },
-  { value: "on_premise", label: "On-Premise" },
-  { value: "hybrid",     label: "Hybrid" },
-];
-
-const ACCESS_METHOD_CLOUD = [
-  { value: "public_api", label: "Public API (Internet)" },
-];
-
-const ACCESS_METHOD_ONPREM = [
-  { value: "manual", label: "Manual / Already Connected" },
-];
-
-const ACCESS_METHOD_ALL = [
-  { value: "public_api", label: "Public API (Internet)" },
-  { value: "manual",     label: "Manual / Already Connected" },
-];
-
-function accessMethodOpts(envType) {
-  if (envType === "cloud")      return ACCESS_METHOD_CLOUD;
-  if (envType === "hybrid")     return ACCESS_METHOD_ALL;
-  return ACCESS_METHOD_ONPREM;
-}
-
-// ── Add Environment Modal ─────────────────────────────────────────────────────
-
-function AddEnvironmentModal({ clientId, onClose, onCreated }) {
-  const toast = useToast();
-  const [name, setName]           = useState("");
-  const [envType, setEnvType]     = useState("cloud");
-  const [accessMethod, setAccessMethod] = useState("public_api");
-  const [techName, setTechName]   = useState("");
-  const [description, setDesc]    = useState("");
-  const [netRange, setNetRange]   = useState("");
-  const [gwHost, setGwHost]       = useState("");
-  const [notes, setNotes]         = useState("");
-  const [saving, setSaving]       = useState(false);
-  const [error, setError]         = useState("");
-
-  function handleEnvTypeChange(v) {
-    setEnvType(v);
-    setAccessMethod(v === "cloud" ? "public_api" : "manual");
-  }
-
-  async function handleSubmit(e) {
-    e.preventDefault();
-    if (!name.trim()) { setError("Name is required."); return; }
-    setSaving(true);
-    setError("");
-    try {
-      const payload = {
-        name:             name.trim(),
-        environment_type: envType,
-        access_method:    accessMethod,
-        technology_name:  techName.trim() || undefined,
-        description:      description.trim() || undefined,
-        is_active:        true,
-      };
-      if (accessMethod === "manual") {
-        if (netRange.trim())  payload.network_range = netRange.trim();
-        if (gwHost.trim())    payload.gateway_host  = gwHost.trim();
-      }
-      if (notes.trim()) payload.access_notes = notes.trim();
-
-      const r = await environments.create(clientId, payload);
-      toast("Environment created.", "success");
-      onCreated(r.data);
-    } catch (err) {
-      setError(err.response?.data?.detail || "Failed to create environment.");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  const accessOpts = accessMethodOpts(envType);
-
-  return (
-    <Modal title="Add Environment" onClose={onClose} size="md">
-      <form onSubmit={handleSubmit}>
-        {error && <div className="login-error" style={{ marginBottom: "1rem" }}>{error}</div>}
-        <FormField label="Name" required>
-          <FormInput value={name} onChange={setName} placeholder="e.g. Production HQ" />
-        </FormField>
-        <FormField label="Environment type" required>
-          <FormSelect value={envType} onChange={handleEnvTypeChange} options={ENV_TYPE_OPTS} />
-        </FormField>
-        <FormField label="Access method" required>
-          <FormSelect value={accessMethod} onChange={setAccessMethod} options={accessOpts} />
-        </FormField>
-        {envType === "cloud" && (
-          <div className="form-hint" style={{ marginBottom: "1rem", color: "var(--text-2)", fontSize: ".87rem" }}>
-            Cloud environment — HUNTER will connect directly through the public API.
-          </div>
-        )}
-        {envType === "on_premise" && (
-          <div className="form-hint" style={{ marginBottom: "1rem", color: "var(--warning, #f59e0b)", fontSize: ".87rem" }}>
-            On-premise environment — ensure network access is configured before testing connectors.
-          </div>
-        )}
-        {accessMethod === "manual" && (
-          <>
-            <FormField label="Client network range" hint="e.g. 10.10.10.0/24">
-              <FormInput value={netRange} onChange={setNetRange} placeholder="10.10.10.0/24" />
-            </FormField>
-            <FormField label="Gateway host" hint="Optional — internal gateway IP">
-              <FormInput value={gwHost} onChange={setGwHost} placeholder="10.10.10.1" />
-            </FormField>
-            <FormField label="Access notes" hint="How is network access already configured?">
-              <FormInput value={notes} onChange={setNotes} placeholder="e.g. FortiClient configured outside HUNTER." />
-            </FormField>
-          </>
-        )}
-        <FormField label="Technology / platform" hint="Optional">
-          <FormInput value={techName} onChange={setTechName} placeholder="e.g. AWS us-east-1" />
-        </FormField>
-        <FormField label="Description">
-          <FormInput value={description} onChange={setDesc} placeholder="Brief description" />
-        </FormField>
-        <div className="modal-footer">
-          <button className="portal-button portal-button--secondary" type="button" onClick={onClose}>
-            Cancel
-          </button>
-          <button className="portal-button portal-button--primary" type="submit" disabled={saving}>
-            {saving ? "Creating…" : "Create environment"}
-          </button>
-        </div>
-      </form>
-    </Modal>
-  );
+function downloadText(filename, text, type = "text/plain;charset=utf-8") {
+  const blob = new Blob([text || ""], { type });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 }
 
 // ── Overview tab ──────────────────────────────────────────────────────────────
@@ -187,27 +66,88 @@ function OverviewTab({ client }) {
 
 // ── Client header with at-a-glance counts ─────────────────────────────────────
 
+function AgentConfigModal({ clientId, clientName, onClose }) {
+  const toast = useToast();
+  const [config, setConfig] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [section, setSection] = useState("filebeat_yaml");
+
+  const load = useCallback(() => {
+    setLoading(true);
+    setError("");
+    clients.getAgentConfig(clientId)
+      .then((r) => setConfig(r.data))
+      .catch((err) => setError(err.response?.data?.detail || "Failed to load agent configuration."))
+      .finally(() => setLoading(false));
+  }, [clientId]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const sections = [
+    { value: "filebeat_yaml", label: "Filebeat YAML", filename: "filebeat.yml" },
+    { value: "winlogbeat_yaml", label: "Winlogbeat YAML", filename: "winlogbeat.yml" },
+    { value: "http_push_curl", label: "HTTP push curl", filename: "http-push.sh" },
+    { value: "syslog_instructions", label: "Syslog instructions", filename: "syslog-instructions.txt" },
+  ];
+  const selected = sections.find((item) => item.value === section) || sections[0];
+  const content = config?.[selected.value] || "";
+
+  async function copyCurrent() {
+    try {
+      await navigator.clipboard.writeText(content);
+      toast("Configuration copied.", "success");
+    } catch {
+      toast("Clipboard is unavailable in this browser.", "error");
+    }
+  }
+
+  function downloadCurrent() {
+    const safeName = String(clientName || "client").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "client";
+    downloadText(`${safeName}-${selected.filename}`, content);
+  }
+
+  return (
+    <Modal title="Agent Configuration" subtitle={clientName} onClose={onClose} size="lg">
+      {loading ? <LoadingState /> :
+       error ? <ErrorState label="Could not load agent config." detail={error} onRetry={load} /> :
+       config ? (
+        <>
+          <div className="detail-section" style={{ marginBottom: "1rem" }}>
+            <DetailRow label="Logstash host" value={config.logstash_host} />
+            <DetailRow label="Beats port" value={config.logstash_beats_port} />
+            <DetailRow label="Syslog port" value={config.logstash_syslog_port} />
+            <DetailRow label="HTTP port" value={config.logstash_http_port} />
+          </div>
+          <div style={{ display: "flex", gap: ".5rem", flexWrap: "wrap", alignItems: "flex-end", marginBottom: ".75rem" }}>
+            <FormField label="Package item">
+              <FormSelect value={section} onChange={setSection} options={sections} />
+            </FormField>
+            <button className="portal-button portal-button--secondary portal-button--sm" onClick={copyCurrent}>Copy</button>
+            <button className="portal-button portal-button--primary portal-button--sm" onClick={downloadCurrent}>Download</button>
+          </div>
+          <pre style={{
+            margin: 0, padding: "1rem", borderRadius: 8,
+            background: "var(--surface-2)", color: "var(--text-1)",
+            border: "1px solid var(--border)", overflow: "auto",
+            maxHeight: "46vh", fontSize: ".78rem", lineHeight: 1.5,
+          }}>{content}</pre>
+        </>
+       ) : null}
+    </Modal>
+  );
+}
+
 function ClientHeader({ client, clientId, onBack, onEdit, onSelectTab, refreshKey }) {
-  const [counts, setCounts] = useState({ envs: null, connectors: null, assets: null, alerts: null });
+  const [counts, setCounts] = useState({ integrations: null, assets: null, alerts: null });
+  const [showAgentConfig, setShowAgentConfig] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
 
     async function load() {
-      const envsR = await environments.listForClient(clientId).catch(() => ({ data: [] }));
-      const envList = envsR.data || [];
-      if (cancelled) return;
-
-      const connectorCounts = await Promise.all(
-        envList.map((e) =>
-          environments.listConnectors(e.id)
-            .then((r) => (r.data || []).length)
-            .catch(() => 0)
-        )
-      );
-      if (cancelled) return;
-
-      const [assetsR, alertsR] = await Promise.all([
+      const [intR, assetsR, alertsR] = await Promise.all([
+        integrations.adminList(clientId).catch(() => ({ data: [] })),
         assetsApi.list({ client_id: clientId, limit: 200 }).catch(() => ({ data: [] })),
         import("../../../services/alertsApi")
           .then((m) => m.alerts.list({ client_id: clientId, status: "OPEN", limit: 200 }))
@@ -215,11 +155,11 @@ function ClientHeader({ client, clientId, onBack, onEdit, onSelectTab, refreshKe
       ]);
       if (cancelled) return;
 
+      const configuredInt = (intR.data || []).filter((e) => e.configured).length;
       setCounts({
-        envs:       envList.length,
-        connectors: connectorCounts.reduce((a, b) => a + b, 0),
-        assets:     (assetsR.data || []).length,
-        alerts:     (alertsR.data || []).length,
+        integrations: configuredInt,
+        assets:       (assetsR.data || []).length,
+        alerts:       (alertsR.data || []).length,
       });
     }
 
@@ -228,13 +168,20 @@ function ClientHeader({ client, clientId, onBack, onEdit, onSelectTab, refreshKe
   }, [clientId, refreshKey]);
 
   const items = [
-    { key: "environments", label: "Environments", value: counts.envs },
-    { key: "connectors",   label: "Connectors",   value: counts.connectors },
+    { key: "integrations", label: "Integrations", value: counts.integrations },
     { key: "assets",       label: "Assets",       value: counts.assets },
     { key: "alerts",       label: "Open alerts",  value: counts.alerts },
   ];
 
   return (
+    <>
+    {showAgentConfig ? (
+      <AgentConfigModal
+        clientId={clientId}
+        clientName={client.name}
+        onClose={() => setShowAgentConfig(false)}
+      />
+    ) : null}
     <div style={{
       display: "flex", flexDirection: "column", gap: "1rem",
       padding: "1.25rem 1.5rem", borderRadius: 10,
@@ -265,6 +212,7 @@ function ClientHeader({ client, clientId, onBack, onEdit, onSelectTab, refreshKe
         </div>
         <div style={{ display: "flex", gap: ".5rem", flexShrink: 0 }}>
           <button className="portal-button portal-button--secondary" onClick={onBack}>All clients</button>
+          <button className="portal-button portal-button--secondary" onClick={() => setShowAgentConfig(true)}>Agent config</button>
           <button className="portal-button portal-button--secondary" onClick={onEdit}>Edit</button>
         </div>
       </div>
@@ -300,78 +248,108 @@ function ClientHeader({ client, clientId, onBack, onEdit, onSelectTab, refreshKe
         ))}
       </div>
     </div>
+    </>
   );
 }
 
-// ── Environments tab ──────────────────────────────────────────────────────────
+// ── Integrations tab (read-only) ──────────────────────────────────────────────
+//
+// Analysts cannot configure connectors — that is owned by the client at
+// /client/integrations. This tab simply shows what the client has wired up so
+// the SOC analyst can confirm coverage before launching a hunt.
 
-function EnvironmentsTab({ clientId, showAddModal, setShowAddModal }) {
-  const [data, setData]     = useState([]);
+function IntegrationsTab({ clientId }) {
+  const [data, setData]       = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError]   = useState("");
+  const [error, setError]     = useState("");
 
   const load = useCallback(() => {
     setLoading(true);
-    environments.listForClient(clientId)
-      .then((r) => { setData(r.data); setError(""); })
-      .catch((e) => setError(e.response?.data?.detail || "Failed."))
+    integrations.adminList(clientId)
+      .then((r) => { setData(r.data || []); setError(""); })
+      .catch((e) => setError(e.response?.data?.detail || "Failed to load integrations."))
       .finally(() => setLoading(false));
   }, [clientId]);
 
   useEffect(() => { load(); }, [load]);
 
-  function handleCreated(env) {
-    setData((prev) => [...prev, env]);
-    setShowAddModal(false);
-  }
+  const configured = data.filter((e) => e.configured);
+  const available  = data.filter((e) => !e.configured);
 
   return (
     <>
       <Panel
-        title={`${data.length} environment${data.length !== 1 ? "s" : ""}`}
+        title={`${configured.length} configured integration${configured.length !== 1 ? "s" : ""}`}
         actions={
-          <button
-            className="portal-button portal-button--primary"
-            onClick={() => setShowAddModal(true)}
-          >
-            + Add environment
+          <button className="portal-button portal-button--secondary portal-button--sm" onClick={load} disabled={loading}>
+            Refresh
           </button>
         }
       >
+        <div
+          style={{
+            padding: ".75rem 1rem", marginBottom: "1rem", borderRadius: 6,
+            background: "var(--surface-2)", border: "1px solid var(--border)",
+            color: "var(--text-2)", fontSize: ".85rem", lineHeight: 1.5,
+          }}
+        >
+          Integrations are configured by the client in their own portal
+          (<code>/client/integrations</code>). The SOC analyst sees them here as
+          read-only and can select them when launching a hunt.
+        </div>
+
         {loading ? <LoadingState /> :
-         error   ? <ErrorState label="Could not load environments." detail={error} onRetry={load} /> :
-         data.length === 0 ? (
+         error   ? <ErrorState label="Could not load integrations." detail={error} onRetry={load} /> :
+         configured.length === 0 ? (
            <EmptyState
-             label="No environments yet."
-             detail="Add an environment to start configuring connectors."
+             label="No integrations configured yet."
+             detail="Ask the client to configure at least one integration in their portal before launching a hunt against this client."
            />
          ) : (
           <DataTable
-            rowKey="id"
-            rows={data}
+            rowKey="platform"
+            rows={configured}
             columns={[
-              { key: "name",             label: "Name" },
-              { key: "environment_type", label: "Type",          render: (v) => tc(v) },
-              { key: "access_method",    label: "Access",        render: (v) => tc(v) },
-              { key: "access_status",    label: "Access status", render: (v) => {
-                const tone = v === "connected" ? "success" : v === "failed" ? "critical" : v === "configured" ? "warning" : "neutral";
-                return <StatusPill tone={tone}>{tc(v || "unknown")}</StatusPill>;
+              { key: "display_name", label: "Platform" },
+              { key: "category",     label: "Category",   render: (v) => tc(v) },
+              { key: "integration",  label: "Status",     render: (v) => {
+                const s = v?.status || "unknown";
+                const tone = s === "connected" || s === "active"   ? "success"
+                           : s === "failed"    || s === "error"    ? "critical"
+                           : s === "configured"                    ? "warning"
+                           : "neutral";
+                return <StatusPill tone={tone}>{tc(s)}</StatusPill>;
               }},
-              { key: "technology_name",  label: "Technology",    render: (v) => v || "—" },
-              { key: "is_active",        label: "Status",        render: (v) => <StatusPill tone={v ? "success" : "neutral"}>{v ? "Active" : "Inactive"}</StatusPill> },
-              { key: "created_at",       label: "Created",       render: fdt },
+              { key: "integration",  label: "Last tested", render: (v) => fdt(v?.last_tested_at) },
+              { key: "integration",  label: "Last error",  render: (v) =>
+                v?.last_error
+                  ? <span style={{ color: "var(--critical, #ef4444)", fontSize: ".82rem" }}>
+                      {v.last_error.length > 60 ? v.last_error.slice(0, 60) + "…" : v.last_error}
+                    </span>
+                  : "—"
+              },
             ]}
-            onRowClick={(row) => navigate(`/admin/environments/${row.id}`)}
           />
          )}
       </Panel>
 
-      {showAddModal && (
-        <AddEnvironmentModal
-          clientId={clientId}
-          onClose={() => setShowAddModal(false)}
-          onCreated={handleCreated}
-        />
+      {available.length > 0 && !loading && !error && (
+        <Panel title={`${available.length} platform${available.length !== 1 ? "s" : ""} available but not configured`}>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: ".5rem" }}>
+            {available.map((entry) => (
+              <span
+                key={entry.platform}
+                style={{
+                  padding: ".25rem .6rem", borderRadius: 999,
+                  background: "var(--surface-2)", color: "var(--text-2)",
+                  border: "1px solid var(--border)", fontSize: ".8rem",
+                }}
+              >
+                {entry.display_name}
+              </span>
+            ))}
+          </div>
+        </Panel>
       )}
     </>
   );
@@ -660,386 +638,6 @@ function AssetsTab({ clientId }) {
   );
 }
 
-// ── Run history modal ─────────────────────────────────────────────────────────
-
-function RunHistoryModal({ connector, onClose }) {
-  const [runs, setRuns]       = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError]     = useState("");
-
-  useEffect(() => {
-    connectors.listRuns(connector.id, { limit: 20 })
-      .then((r) => { setRuns(r.data); setError(""); })
-      .catch((e) => setError(e.response?.data?.detail || "Failed to load runs."))
-      .finally(() => setLoading(false));
-  }, [connector.id]);
-
-  return (
-    <Modal title={`Run history — ${connector.name}`} onClose={onClose} size="lg">
-      {loading ? <LoadingState /> :
-       error   ? <ErrorState label="Could not load run history." detail={error} /> :
-       runs.length === 0 ? (
-         <EmptyState label="No runs yet." detail="This connector has not been executed yet." />
-       ) : (
-         <DataTable
-           rowKey="id"
-           rows={runs}
-           columns={[
-             { key: "started_at",         label: "Started",    render: fdt },
-             { key: "finished_at",        label: "Finished",   render: fdt },
-             { key: "status",             label: "Status",     render: (v) => {
-               const tone = v === "success" ? "success" : v === "running" ? "warning" : "critical";
-               return <StatusPill tone={tone}>{tc(v)}</StatusPill>;
-             }},
-             { key: "records_collected",  label: "Collected",  render: (v) => v ?? "—" },
-             { key: "records_normalized", label: "Normalized", render: (v) => v ?? "—" },
-             { key: "records_failed",     label: "Failed",     render: (v) => v ?? "—" },
-             { key: "error_message",      label: "Error",      render: (v) => v
-               ? <span style={{ color: "var(--critical, #ef4444)", fontSize: ".85rem" }}>{v.length > 60 ? v.slice(0, 60) + "…" : v}</span>
-               : "—"
-             },
-           ]}
-         />
-       )}
-      <div className="modal-footer">
-        <button className="portal-button portal-button--secondary" onClick={onClose}>Close</button>
-      </div>
-    </Modal>
-  );
-}
-
-// ── Enable schedule modal ─────────────────────────────────────────────────────
-
-function EnableScheduleModal({ connector, onClose, onEnabled }) {
-  const toast   = useToast();
-  const [minutes, setMinutes] = useState(String(connector.schedule_interval_minutes || 60));
-  const [saving, setSaving]   = useState(false);
-  const [error, setError]     = useState("");
-
-  async function handleSubmit(e) {
-    e.preventDefault();
-    const val = parseInt(minutes, 10);
-    if (!val || val < 5) { setError("Minimum interval is 5 minutes."); return; }
-    setSaving(true);
-    setError("");
-    try {
-      const r = await connectors.enableSchedule(connector.id, { schedule_interval_minutes: val });
-      toast("Schedule enabled.", "success");
-      onEnabled(r.data);
-    } catch (err) {
-      setError(err.response?.data?.detail || "Failed to enable schedule.");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <Modal title="Enable schedule" onClose={onClose} size="sm">
-      <form onSubmit={handleSubmit}>
-        {error && <div className="login-error" style={{ marginBottom: "1rem" }}>{error}</div>}
-        <FormField label="Sync interval (minutes)" required hint="Minimum 5 minutes. E.g. 60 = every hour.">
-          <FormInput type="number" value={minutes} onChange={setMinutes} placeholder="60" />
-        </FormField>
-        <div className="modal-footer">
-          <button className="portal-button portal-button--secondary" type="button" onClick={onClose}>Cancel</button>
-          <button className="portal-button portal-button--primary" type="submit" disabled={saving}>
-            {saving ? "Enabling…" : "Enable schedule"}
-          </button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
-// ── Secureworks data-type toggles modal ──────────────────────────────────────
-
-const SW_DATA_TYPES = ["alerts", "investigations", "entities"];
-
-function DataTypesModal({ connector, onClose }) {
-  const toast = useToast();
-  const [endpoints, setEndpoints] = useState([]);
-  const [loading, setLoading]     = useState(true);
-  const [togglingType, setTogglingType] = useState(null);
-  const [error, setError]         = useState("");
-
-  useEffect(() => {
-    connectors.listEndpoints(connector.id)
-      .then((r) => { setEndpoints(r.data); setError(""); })
-      .catch((e) => setError(e.response?.data?.detail || "Failed to load data types."))
-      .finally(() => setLoading(false));
-  }, [connector.id]);
-
-  function isEnabled(dataType) {
-    const ep = endpoints.find((e) => e.data_type === dataType);
-    return ep ? ep.enabled : false;
-  }
-
-  async function handleToggle(dataType) {
-    const current = isEnabled(dataType);
-    setTogglingType(dataType);
-    try {
-      const r = await connectors.updateEndpointByType(connector.id, dataType, { enabled: !current });
-      setEndpoints((prev) =>
-        prev.map((e) => e.data_type === dataType ? r.data : e)
-      );
-      toast(`${tc(dataType)} ${!current ? "enabled" : "disabled"}.`, "success");
-    } catch (e) {
-      toast(e.response?.data?.detail || `Failed to toggle ${dataType}.`, "error");
-    } finally {
-      setTogglingType(null);
-    }
-  }
-
-  return (
-    <Modal title={`Data collection — ${connector.name}`} onClose={onClose} size="sm">
-      {loading ? <LoadingState /> : error ? (
-        <ErrorState label="Could not load endpoint configuration." detail={error} />
-      ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-          <p style={{ margin: 0, color: "var(--text-2)", fontSize: ".9rem" }}>
-            Select which data types HUNTER collects from this Secureworks connector.
-          </p>
-          {SW_DATA_TYPES.map((dt) => {
-            const enabled  = isEnabled(dt);
-            const toggling = togglingType === dt;
-            return (
-              <div
-                key={dt}
-                style={{
-                  display: "flex", alignItems: "center", justifyContent: "space-between",
-                  padding: ".65rem .9rem",
-                  background: "var(--surface-2, rgba(255,255,255,.04))",
-                  borderRadius: "6px",
-                  border: "1px solid var(--border, rgba(255,255,255,.1))",
-                }}
-              >
-                <div>
-                  <div style={{ fontWeight: 600, fontSize: ".95rem" }}>{tc(dt)}</div>
-                  <div style={{ fontSize: ".8rem", color: "var(--text-2)" }}>
-                    {dt === "alerts"        && "Security alerts and detections"}
-                    {dt === "investigations" && "Analyst investigations and cases"}
-                    {dt === "entities"      && "Assets and entity data"}
-                  </div>
-                </div>
-                <button
-                  className={`portal-button ${enabled ? "portal-button--primary" : "portal-button--secondary"}`}
-                  style={{ padding: ".25rem .7rem", fontSize: ".82rem", minWidth: "72px" }}
-                  disabled={toggling}
-                  onClick={() => handleToggle(dt)}
-                >
-                  {toggling ? "…" : enabled ? "Enabled" : "Disabled"}
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      )}
-      <div className="modal-footer">
-        <button className="portal-button portal-button--secondary" onClick={onClose}>Close</button>
-      </div>
-    </Modal>
-  );
-}
-
-// ── Connectors tab ────────────────────────────────────────────────────────────
-
-function ConnectorsTab({ clientId }) {
-  const toast = useToast();
-  const [rows, setRows]               = useState([]);
-  const [templateMap, setTemplateMap] = useState({});
-  const [loading, setLoading]         = useState(true);
-  const [error, setError]             = useState("");
-  const [runningId, setRunningId]     = useState(null);
-  const [togglingId, setTogglingId]   = useState(null);
-  const [historyConn, setHistoryConn]   = useState(null);
-  const [scheduleConn, setScheduleConn] = useState(null);
-  const [dataTypesConn, setDataTypesConn] = useState(null);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const [envsRes, tmplRes] = await Promise.all([
-        environments.listForClient(clientId),
-        connectors.listTemplates(),
-      ]);
-      const tmplMap = {};
-      for (const t of tmplRes.data) tmplMap[t.id] = t.name;
-      setTemplateMap(tmplMap);
-
-      const envList = envsRes.data;
-      const perEnv  = await Promise.all(
-        envList.map((env) =>
-          environments.listConnectors(env.id).then((r) =>
-            r.data.map((c) => ({ ...c, environment_name: env.name }))
-          )
-        )
-      );
-      setRows(perEnv.flat().sort((a, b) => a.name.localeCompare(b.name)));
-    } catch (e) {
-      setError(e.response?.data?.detail || "Failed to load connectors.");
-    } finally {
-      setLoading(false);
-    }
-  }, [clientId]);
-
-  useEffect(() => { load(); }, [load]);
-
-  async function handleRun(row) {
-    setRunningId(row.id);
-    try {
-      const r  = await connectors.run(row.id);
-      const d  = r.data;
-      const ok = d.status === "success";
-      toast(
-        ok
-          ? `Sync complete — ${d.records_collected} collected, ${d.records_normalized} normalized.`
-          : `Sync failed — ${d.error_message || "unknown error"}`,
-        ok ? "success" : "error"
-      );
-      const updated = await connectors.get(row.id);
-      setRows((prev) =>
-        prev.map((c) => c.id === row.id ? { ...updated.data, environment_name: c.environment_name } : c)
-      );
-    } catch (e) {
-      toast(e.response?.data?.detail || "Run failed.", "error");
-    } finally {
-      setRunningId(null);
-    }
-  }
-
-  async function handleDisableSchedule(row) {
-    setTogglingId(row.id);
-    try {
-      const r = await connectors.disableSchedule(row.id);
-      toast("Schedule disabled.", "success");
-      setRows((prev) =>
-        prev.map((c) => c.id === row.id ? { ...c, ...r.data, environment_name: c.environment_name } : c)
-      );
-    } catch (e) {
-      toast(e.response?.data?.detail || "Failed to disable schedule.", "error");
-    } finally {
-      setTogglingId(null);
-    }
-  }
-
-  function handleScheduleEnabled(scheduleData) {
-    setRows((prev) =>
-      prev.map((c) =>
-        c.id === scheduleConn.id ? { ...c, ...scheduleData, environment_name: c.environment_name } : c
-      )
-    );
-    setScheduleConn(null);
-  }
-
-  const columns = [
-    { key: "name",                  label: "Connector" },
-    { key: "connector_template_id", label: "Type",        render: (v) => templateMap[v] || "—" },
-    { key: "environment_name",      label: "Environment" },
-    { key: "status",                label: "Status",      render: (v) => {
-      const tone = v === "active" ? "success" : v === "error" ? "critical" : v === "running" ? "warning" : "neutral";
-      return <StatusPill tone={tone}>{tc(v || "pending")}</StatusPill>;
-    }},
-    { key: "last_run_at",           label: "Last run",    render: fdt },
-    { key: "next_run_at",           label: "Next run",    render: (v) =>
-      v ? fdt(v) : <StatusPill tone="neutral">Not scheduled</StatusPill>
-    },
-    { key: "schedule_enabled",      label: "Schedule",    render: (v, row) =>
-      <StatusPill tone={v ? "success" : "neutral"}>
-        {v ? `Every ${row.schedule_interval_minutes}m` : "Off"}
-      </StatusPill>
-    },
-    { key: "id",                    label: "Actions",     render: (_, row) => {
-      const isSecureworks = (templateMap[row.connector_template_id] || "").toLowerCase().includes("secureworks");
-      return (
-        <div style={{ display: "flex", gap: ".35rem", flexWrap: "wrap" }}>
-          <button
-            className="portal-button portal-button--primary"
-            style={{ padding: ".2rem .55rem", fontSize: ".82rem" }}
-            disabled={runningId === row.id}
-            onClick={(e) => { e.stopPropagation(); handleRun(row); }}
-          >
-            {runningId === row.id ? "Running…" : "Run now"}
-          </button>
-          <button
-            className="portal-button portal-button--secondary"
-            style={{ padding: ".2rem .55rem", fontSize: ".82rem" }}
-            onClick={(e) => { e.stopPropagation(); setHistoryConn(row); }}
-          >
-            Runs
-          </button>
-          {isSecureworks && (
-            <button
-              className="portal-button portal-button--secondary"
-              style={{ padding: ".2rem .55rem", fontSize: ".82rem" }}
-              onClick={(e) => { e.stopPropagation(); setDataTypesConn(row); }}
-            >
-              Data Types
-            </button>
-          )}
-          {row.schedule_enabled ? (
-            <button
-              className="portal-button portal-button--secondary"
-              style={{ padding: ".2rem .55rem", fontSize: ".82rem" }}
-              disabled={togglingId === row.id}
-              onClick={(e) => { e.stopPropagation(); handleDisableSchedule(row); }}
-            >
-              {togglingId === row.id ? "…" : "Disable"}
-            </button>
-          ) : (
-            <button
-              className="portal-button portal-button--secondary"
-              style={{ padding: ".2rem .55rem", fontSize: ".82rem" }}
-              disabled={togglingId === row.id}
-              onClick={(e) => { e.stopPropagation(); setScheduleConn(row); }}
-            >
-              Schedule
-            </button>
-          )}
-        </div>
-      );
-    }},
-  ];
-
-  return (
-    <>
-      <Panel
-        title={`${rows.length} connector${rows.length !== 1 ? "s" : ""}`}
-        actions={
-          <button className="portal-button portal-button--secondary" onClick={load} disabled={loading}>
-            Refresh
-          </button>
-        }
-      >
-        {loading ? <LoadingState /> :
-         error   ? <ErrorState label="Could not load connectors." detail={error} onRetry={load} /> :
-         rows.length === 0 ? (
-           <EmptyState
-             label="No connectors configured."
-             detail="Connectors are added when onboarding a client or via the environment detail page."
-           />
-         ) : (
-           <DataTable rowKey="id" rows={rows} columns={columns} />
-         )}
-      </Panel>
-
-      {historyConn && (
-        <RunHistoryModal connector={historyConn} onClose={() => setHistoryConn(null)} />
-      )}
-      {scheduleConn && (
-        <EnableScheduleModal
-          connector={scheduleConn}
-          onClose={() => setScheduleConn(null)}
-          onEnabled={handleScheduleEnabled}
-        />
-      )}
-      {dataTypesConn && (
-        <DataTypesModal connector={dataTypesConn} onClose={() => setDataTypesConn(null)} />
-      )}
-    </>
-  );
-}
-
 // ── Main page ─────────────────────────────────────────────────────────────────
 
 export default function ClientDetailPage() {
@@ -1047,10 +645,9 @@ export default function ClientDetailPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const [client, setClient]       = useState(null);
-  const [loading, setLoading]     = useState(true);
-  const [error, setError]         = useState("");
-  const [showAddEnv, setShowAddEnv] = useState(false);
+  const [client, setClient]   = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError]     = useState("");
 
   const tabParam = searchParams.get("tab");
   const [activeTab, setActiveTab] = useState(
@@ -1061,11 +658,6 @@ export default function ClientDetailPage() {
     setActiveTab(tab);
     setSearchParams(tab !== "overview" ? { tab } : {}, { replace: true });
   }
-
-  // Open add-env modal if deep-linked via ?tab=environments
-  useEffect(() => {
-    if (tabParam === "environments") setShowAddEnv(false);
-  }, [tabParam]);
 
   useEffect(() => {
     setLoading(true);
@@ -1123,18 +715,11 @@ export default function ClientDetailPage() {
         </div>
 
         {/* Tab content */}
-        {activeTab === "overview" && <OverviewTab client={client} />}
-        {activeTab === "environments" && (
-          <EnvironmentsTab
-            clientId={clientId}
-            showAddModal={showAddEnv}
-            setShowAddModal={setShowAddEnv}
-          />
-        )}
-        {activeTab === "connectors" && <ConnectorsTab clientId={clientId} />}
-        {activeTab === "alerts"     && <AlertsTab clientId={clientId} />}
-        {activeTab === "reports"    && <ReportsTab clientId={clientId} />}
-        {activeTab === "assets"     && <AssetsTab clientId={clientId} />}
+        {activeTab === "overview"     && <OverviewTab client={client} />}
+        {activeTab === "integrations" && <IntegrationsTab clientId={clientId} />}
+        {activeTab === "alerts"       && <AlertsTab clientId={clientId} />}
+        {activeTab === "reports"      && <ReportsTab clientId={clientId} />}
+        {activeTab === "assets"       && <AssetsTab clientId={clientId} />}
       </div>
     </AdminLayout>
   );

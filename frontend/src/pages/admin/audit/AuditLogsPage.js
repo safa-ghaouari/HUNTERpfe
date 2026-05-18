@@ -34,7 +34,6 @@ const ACTION_TONE = {
   connector_updated:      "neutral",
   connector_deleted:      "critical",
   sigma_rule_executed:    "neutral",
-  retention_run:          "warning",
 };
 
 const RESOURCE_LINK = {
@@ -80,7 +79,6 @@ const ACTION_OPTS = [
   { value: "integration_disabled",  label: "Integration disabled" },
   { value: "connector_created",     label: "Connector created" },
   { value: "connector_deleted",     label: "Connector deleted" },
-  { value: "retention_run",         label: "Retention run" },
 ];
 
 const PAGE_SIZE = 100;

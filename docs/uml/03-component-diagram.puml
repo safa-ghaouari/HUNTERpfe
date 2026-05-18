@@ -108,7 +108,6 @@ package "External Systems" {
   artifact "Vault" as Vault
   [Threat Intel Feeds\n(RSS / OTX / Abuse.ch / CIRCL)] as Feeds
   [MISP] as MISP
-  [OpenCTI] as OpenCTI
   [TheHive] as TheHive
   [Secureworks API] as SecureworksAPI
   [OpenVAS] as OpenVASApi
@@ -192,7 +191,6 @@ SourceCollection --> Feeds
 SourceCollection --> Vault
 
 IntelSync --> MISP
-IntelSync --> OpenCTI
 IntelSync --> PG
 
 NlpSvc --> PG

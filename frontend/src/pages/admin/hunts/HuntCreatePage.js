@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import AdminLayout from "../../../components/layouts/AdminLayout";
 import {
-  FormField, FormInput, FormTextarea, LoadingState,
+  FormField, FormInput, FormSelect, FormTextarea, LoadingState,
   Panel, PortalPageHeader, useToast,
 } from "../../../components/PortalShell";
 import { hunts } from "../../../services/huntsApi";

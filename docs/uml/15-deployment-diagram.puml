@@ -34,7 +34,6 @@ cloud "Docker Host / docker-compose" as DockerHost {
 
   node "Intel And Response Stack" as IntelTier {
     artifact "misp" as MISP
-    artifact "opencti" as OpenCTI
     artifact "rabbitmq" as RabbitMQ
     database "cassandra" as Cassandra
     artifact "thehive" as TheHive
@@ -43,7 +42,6 @@ cloud "Docker Host / docker-compose" as DockerHost {
 
   node "Observability" as ObsTier {
     artifact "prometheus" as Prometheus
-    artifact "grafana" as Grafana
   }
 }
 
@@ -62,7 +60,6 @@ Backend --> ES
 Backend --> MinIO
 Backend --> Vault
 Backend --> MISP
-Backend --> OpenCTI
 Backend --> TheHive
 Backend --> SecureworksAPI
 Backend --> OpenVAS
@@ -73,7 +70,6 @@ CeleryWorker --> ES
 CeleryWorker --> MinIO
 CeleryWorker --> Vault
 CeleryWorker --> MISP
-CeleryWorker --> OpenCTI
 CeleryWorker --> TheHive
 CeleryWorker --> SecureworksAPI
 CeleryWorker --> OpenVAS
@@ -83,12 +79,8 @@ CeleryBeat --> PG
 
 Kibana --> ES
 Prometheus --> Backend : /metrics
-Grafana --> Prometheus
 
-OpenCTI --> RabbitMQ
-OpenCTI --> Redis
-OpenCTI --> ES
-OpenCTI --> MinIO
+MISP --> RabbitMQ
 
 TheHive --> Cassandra
 TheHive --> ES

@@ -68,13 +68,14 @@ class SecureworksConnector(BaseConnector):
         client_id = credentials.get("secureworks_client_id") or credentials.get("client_id")
         client_secret = credentials.get("secureworks_client_secret") or credentials.get("client_secret")
 
-        demo_enabled = settings.connector_demo_enabled
+        legacy = self.legacy_config
+        secureworks_mode = str(getattr(legacy, "mode", None) or settings.secureworks_mode).strip().lower()
+        demo_enabled = settings.connector_demo_enabled and secureworks_mode in {"demo", "development", "dev", "test", "testing"}
         credentials_missing = not client_id or not client_secret
 
         if credentials_missing and not demo_enabled:
             raise ConnectorAuthError(_MISSING_CREDENTIALS_MESSAGE)
 
-        legacy = self.legacy_config
         base_url = self.connector.base_url or getattr(legacy, "api_base_url", None)
         _norm = (base_url or "").rstrip("/")
         region = next(

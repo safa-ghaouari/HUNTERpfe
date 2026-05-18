@@ -41,7 +41,6 @@ partition "Celery Worker / hunting_runner" {
     if (Any IoCs extracted?) then (yes)
       :Persist IoCs in PostgreSQL;
       :Sync IoCs to MISP;
-      :Sync IoCs to OpenCTI;
     else (no)
       :Skip external sync;\nkeep iocs_extracted=0;
     endif

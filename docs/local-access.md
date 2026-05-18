@@ -14,9 +14,6 @@ The real local credentials are stored in the root `.env` file. That file is giti
 
 ## Service Consoles
 
-- Grafana: http://localhost:3001
-  - User: `GRAFANA_ADMIN_USER`
-  - Password: `GRAFANA_ADMIN_PASSWORD`
 - MinIO: http://localhost:9101
   - User: `MINIO_ROOT_USER`
   - Password: `MINIO_ROOT_PASSWORD`
@@ -26,10 +23,6 @@ The real local credentials are stored in the root `.env` file. That file is giti
 - MISP: https://localhost:8443 or http://localhost:8081
   - Admin email: `MISP_ADMIN_EMAIL`
   - Admin password: `MISP_ADMIN_PASSWORD`
-- OpenCTI: http://localhost:8080
-  - Admin email: `OPENCTI_ADMIN_EMAIL`
-  - Admin password: `OPENCTI_ADMIN_PASSWORD`
-  - API token: `OPENCTI_TOKEN`
 - TheHive: http://localhost:9000
   - Admin login: `THEHIVE_ADMIN_LOGIN`
   - Admin password: `THEHIVE_ADMIN_PASSWORD`

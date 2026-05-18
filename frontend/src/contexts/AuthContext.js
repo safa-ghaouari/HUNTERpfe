@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 
-import api, { AUTH_STORAGE_KEY, registerLogoutHandler } from "../services/api";
+import api, { AUTH_STORAGE_KEY, registerLogoutHandler } from "../services";
 
 const AuthContext = createContext(null);
 
@@ -28,6 +28,21 @@ function getStoredAuthState() {
   } catch (error) {
     window.localStorage.removeItem(AUTH_STORAGE_KEY);
     return EMPTY_AUTH_STATE;
+  }
+}
+
+function decodeJwtPayload(token) {
+  if (!token || typeof window === "undefined") {
+    return null;
+  }
+  try {
+    const [, payload] = token.split(".");
+    if (!payload) return null;
+    const normalized = payload.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "=");
+    return JSON.parse(window.atob(padded));
+  } catch {
+    return null;
   }
 }
 
@@ -59,6 +74,20 @@ export function AuthProvider({ children }) {
     return response.data.user;
   }
 
+  async function refreshSession() {
+    if (!authState.token) {
+      return null;
+    }
+
+    const response = await api.post("/auth/refresh", { token: authState.token });
+    const nextState = {
+      token: response.data.access_token,
+      user: response.data.user,
+    };
+    persistAuthState(nextState);
+    return response.data.user;
+  }
+
   function logout() {
     clearAuthState();
     window.location.assign("/login");
@@ -73,6 +102,24 @@ export function AuthProvider({ children }) {
     return () => registerLogoutHandler(null);
   }, []);
 
+  useEffect(() => {
+    if (!authState.token) {
+      return undefined;
+    }
+
+    const payload = decodeJwtPayload(authState.token);
+    if (!payload?.exp) {
+      return undefined;
+    }
+
+    const refreshMs = Math.max((payload.exp * 1000) - Date.now() - 5 * 60 * 1000, 0);
+    const timer = window.setTimeout(() => {
+      refreshSession().catch(() => logout());
+    }, refreshMs);
+
+    return () => window.clearTimeout(timer);
+  }, [authState.token]);
+
   return (
     <AuthContext.Provider
       value={{
@@ -81,6 +128,7 @@ export function AuthProvider({ children }) {
         isAuthenticated: Boolean(authState.token),
         role: authState.user?.role ?? "",
         login,
+        refreshSession,
         logout,
       }}
     >
@@ -96,4 +144,3 @@ export function useAuth() {
   }
   return context;
 }
-

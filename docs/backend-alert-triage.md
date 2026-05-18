@@ -221,7 +221,7 @@ Migration `20260507_0013_alert_triage` handles:
 
 Requires **PostgreSQL 12+** for `ALTER TYPE … ADD VALUE` inside a transaction.
 
-Run: `alembic upgrade head`
+Run: `alembic -c backend/alembic.ini upgrade head`
 
 ---
 
