@@ -107,17 +107,36 @@ const PIPELINE_STAGES = [
 function HuntingPipeline({ jobs, totalIocs, totalFindings, clientList, reportList }) {
   const j = jobs || [];
 
-  const collJobs   = j.filter((x) => x.type === "collection" && within24h(x.created_at));
-  const nlpJobs    = j.filter((x) => x.status === "success" && within24h(x.created_at) && (x.type === "nlp" || x.nlp_ran));
-  const huntJobs   = j.filter((x) => x.type === "full_hunt" && within24h(x.created_at));
+  // The 24h window — applied once, reused everywhere below.
+  const recent = j.filter((x) => within24h(x.created_at));
+
+  // FULL_HUNT jobs ALSO perform Collection and NLP — counting only
+  // type==="collection" or type==="nlp" misses everything the FULL_HUNT
+  // pipeline does (which is the main use case). Sum result_summary fields
+  // instead so the numbers match what the labels actually promise.
+  const itemsCollected = recent
+    .filter((x) => x.type === "collection" || x.type === "full_hunt")
+    .reduce((sum, x) => sum + (x.result_summary?.items_processed || 0), 0);
+
+  const docsClassified = recent
+    .filter((x) => x.status === "success" && (x.type === "nlp" || x.type === "full_hunt"))
+    .reduce((sum, x) => sum + (x.result_summary?.items_processed || 0), 0);
+
+  const collJobs = recent.filter(
+    (x) => x.type === "collection" || x.type === "full_hunt"
+  );
+  const nlpJobs = recent.filter(
+    (x) => x.status === "success" && (x.type === "nlp" || x.type === "full_hunt")
+  );
+
   const activeClients = (clientList || []).filter((c) => c.is_active && c.connection_type);
   const readyReports  = (reportList || []).filter(
     (r) => (r.status === "ready" || r.review_status === "generated") && withinHours(r.created_at, 168)
   );
 
   const counts = [
-    collJobs.length,
-    nlpJobs.length,
+    itemsCollected,
+    docsClassified,
     totalIocs != null ? totalIocs : 0,
     activeClients.length,
     totalFindings != null ? totalFindings : 0,
