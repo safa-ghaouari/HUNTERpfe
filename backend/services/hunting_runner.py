@@ -7,7 +7,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm.attributes import flag_modified
 
-from backend.db.database import AsyncSessionLocal
+from backend.db.database import AsyncSessionLocal, engine
 from backend.models.enums import JobStatus, JobType, ReportStatus, ReportType, Severity, ThreatType, TlpLevel
 from backend.models.hunting_job import HuntingJob
 from backend.models.ioc import IoC
@@ -439,7 +439,15 @@ async def _run_collection_job(job: HuntingJob, session, entries: list[dict[str, 
     flag_modified(job, "result_summary")
 
 
-async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, str]], notes: list[str]) -> None:
+async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, str]], notes: list[str]) -> UUID | None:
+    """Run the full hunt pipeline inside one session.
+
+    Returns the freshly-created Report id (UUID) when a report row was
+    inserted, else None.  The caller (`run_hunting_job`) is responsible
+    for invoking PDF generation AFTER this session is closed — keeping
+    PDF rendering on a fresh asyncpg connection avoids stale-connection
+    failures after long-running collection/NLP/correlation phases.
+    """
     base_theme = str(job.params.get("theme") or "threat activity").strip() or "threat activity"
     focus_categories = list(job.params.get("focus_categories") or [])
     extract_targets = list(job.params.get("extract_targets") or [])
@@ -626,7 +634,9 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
         if extract_targets:
             hunt_config_summary["extract_targets"] = extract_targets
 
-        # Commit current job state so report_gen can read it back
+        # Persist hunt state so the PDF generator (which opens its own
+        # session) can read everything back. We deliberately do NOT call
+        # generate_report_pdf here — see the docstring on this function.
         job.result_summary = {
             "theme": base_theme,
             "sources_processed": len(source_names),
@@ -643,21 +653,9 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
         }
         flag_modified(job, "result_summary")
         await session.commit()
+        return report.id
 
-        from backend.tasks.report_gen import generate_report_pdf
-        try:
-            await generate_report_pdf(report.id, job.id)
-        except Exception as pdf_exc:
-            report.status = ReportStatus.FAILED
-            await session.commit()
-            raise RuntimeError(f"PDF generation failed: {pdf_exc}") from pdf_exc
-
-        report_id = str(report.id)
-
-    # Append report_id now that generation is complete
-    if job.result_summary is not None:
-        job.result_summary["report_id"] = report_id
-        flag_modified(job, "result_summary")
+    return None
 
 
 async def _run_nlp_job(job: HuntingJob, session, entries: list[dict[str, str]], notes: list[str]) -> None:
@@ -858,6 +856,26 @@ async def _apply_hypothesis(job: HuntingJob, session) -> None:
 
 
 async def run_hunting_job(job_id: UUID) -> None:
+    """Run a hunting job end-to-end.
+
+    Connection-lifecycle design:
+      1. Session A: holds open through collection/IoC-extraction/NLP/correlation/
+         sigma. These phases can take 3+ minutes. We never call WeasyPrint or
+         touch the report PDF inside this session.
+      2. Session A closes (`async with` exits) — pool releases the connection.
+      3. `engine.dispose()` drops every pooled connection so the next session
+         starts against a fresh asyncpg connection. This is the fix for the
+         "InterfaceError: connection is closed" error that appeared when long-
+         running hunts ended on a connection that Postgres had killed via
+         `idle_in_transaction_session_timeout`.
+      4. Session B: opens inside generate_report_pdf, renders the PDF, commits.
+      5. Session C: writes the final job.status + result_summary.report_id.
+    """
+    report_id: UUID | None = None
+    pdf_error: str | None = None
+    final_status: JobStatus = JobStatus.SUCCESS
+
+    # ── Phase 1-N: hunt logic (session A) ───────────────────────────────────
     async with AsyncSessionLocal() as session:
         statement = select(HuntingJob).where(HuntingJob.id == job_id)
         job = (await session.execute(statement)).scalar_one_or_none()
@@ -882,7 +900,9 @@ async def run_hunting_job(job_id: UUID) -> None:
             if job.type == JobType.COLLECTION:
                 await _run_collection_job(job, session, entries, notes)
             elif job.type == JobType.FULL_HUNT:
-                await _run_full_hunt_job(job, session, entries, notes)
+                # _run_full_hunt_job returns the report id (or None) — the
+                # PDF render is deliberately deferred to outside this session.
+                report_id = await _run_full_hunt_job(job, session, entries, notes)
             elif job.type == JobType.NLP:
                 await _run_nlp_job(job, session, entries, notes)
             elif job.type == JobType.CORRELATION:
@@ -892,9 +912,12 @@ async def run_hunting_job(job_id: UUID) -> None:
             else:
                 raise ValueError(f"Job type '{job.type.value}' is not implemented yet.")
 
-            job.status = JobStatus.SUCCESS
-            job.finished_at = datetime.now(timezone.utc)
-            await session.commit()
+            # For non-FULL_HUNT branches we can mark success in session A;
+            # FULL_HUNT defers the SUCCESS write until after PDF render.
+            if job.type != JobType.FULL_HUNT:
+                job.status = JobStatus.SUCCESS
+                job.finished_at = datetime.now(timezone.utc)
+                await session.commit()
         except Exception as exc:
             await session.rollback()
             failure_statement = select(HuntingJob).where(HuntingJob.id == job_id)
@@ -907,3 +930,45 @@ async def run_hunting_job(job_id: UUID) -> None:
             failed_job.error_message = str(exc)
             failed_job.finished_at = datetime.now(timezone.utc)
             await session.commit()
+            return  # Hunt phases failed — no PDF to render.
+
+    # ── PDF generation (session B, fresh connection) ────────────────────────
+    if report_id is not None:
+        # Drop every connection in the pool so the PDF render starts on a
+        # connection that has NOT been sitting idle for the hunt's duration.
+        await engine.dispose()
+        try:
+            from backend.tasks.report_gen import generate_report_pdf
+            await generate_report_pdf(report_id, job_id)
+        except Exception as pdf_exc:
+            pdf_error = f"PDF generation failed: {pdf_exc}"
+            final_status = JobStatus.FAILED
+
+    # ── Final job + report writeback (session C, also fresh) ────────────────
+    await engine.dispose()
+    async with AsyncSessionLocal() as session:
+        final_job = (await session.execute(
+            select(HuntingJob).where(HuntingJob.id == job_id)
+        )).scalar_one_or_none()
+        if final_job is None:
+            return
+
+        final_job.status = final_status
+        final_job.finished_at = datetime.now(timezone.utc)
+        if pdf_error:
+            final_job.error_message = pdf_error
+            # Also mark the report row failed so the UI shows red instead of "generating".
+            if report_id is not None:
+                from backend.models.report import Report
+                from backend.models.enums import ReportStatus
+                report_row = await session.get(Report, report_id)
+                if report_row is not None and report_row.status != ReportStatus.READY:
+                    report_row.status = ReportStatus.FAILED
+
+        if final_status == JobStatus.SUCCESS and report_id is not None:
+            summary = final_job.result_summary or {}
+            summary["report_id"] = str(report_id)
+            final_job.result_summary = summary
+            flag_modified(final_job, "result_summary")
+
+        await session.commit()
