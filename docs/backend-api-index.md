@@ -328,6 +328,20 @@ connector pages.
 | POST | `/notifications/{notification_id}/read` | Mark one notification read | authenticated |
 | POST | `/notifications/read-all` | Mark all notifications read | authenticated |
 
+## HUNTER Assistant (Groq + Llama 3.3 70B SOC chat)
+
+| Method | Route | Purpose | Role |
+| --- | --- | --- | --- |
+| POST | `/hunter/chat/stream` | SSE stream of an assistant turn | SOC admin |
+| GET | `/hunter/chat/conversations` | List the caller's conversations | SOC admin |
+| GET | `/hunter/chat/conversations/{conversation_id}` | Full transcript | SOC admin |
+| DELETE | `/hunter/chat/conversations/{conversation_id}` | Hard-delete conversation | SOC admin |
+| POST | `/hunter/chat/messages/{message_id}/feedback` | Thumbs-up/down on an assistant turn | SOC admin |
+
+See `docs/backend-hunter-assistant.md` for SSE event format, failure
+semantics, and the stored-data-only context contract. Ollama is not
+involved in this feature and is never used as a fallback.
+
 ## Legacy Compatibility Routes
 
 Legacy route groups intentionally preserved:

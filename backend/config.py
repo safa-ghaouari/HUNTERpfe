@@ -110,6 +110,32 @@ class Settings(BaseSettings):
     elasticsearch_enabled: bool = Field(default=True, alias="ELASTICSEARCH_ENABLED")
     sigma_enabled: bool = Field(default=True, alias="SIGMA_ENABLED")
 
+    # ── HUNTER Assistant (Groq + Llama 3.3 70B) ─────────────────────────
+    # Separate SOC chat assistant. Ollama is unaffected and not used as a
+    # fallback. When Groq is unreachable or misconfigured, the chat endpoint
+    # returns a controlled error to the analyst.
+    groq_enabled: bool = Field(default=False, alias="GROQ_ENABLED")
+    groq_api_key: str | None = Field(default=None, alias="GROQ_API_KEY")
+    groq_api_base_url: str = Field(
+        default="https://api.groq.com/openai/v1", alias="GROQ_API_BASE_URL"
+    )
+    groq_model: str = Field(default="llama-3.3-70b-versatile", alias="GROQ_MODEL")
+    groq_timeout_seconds: int = Field(default=60, alias="GROQ_TIMEOUT_SECONDS")
+    groq_max_tokens: int = Field(default=1024, alias="GROQ_MAX_TOKENS")
+    groq_temperature: float = Field(default=0.2, alias="GROQ_TEMPERATURE")
+
+    # ── SMTP / email notifications ─────────────────────────────────────────
+    smtp_host: str | None = Field(default=None, alias="SMTP_HOST")
+    smtp_port: int = Field(default=587, alias="SMTP_PORT")
+    smtp_username: str | None = Field(default=None, alias="SMTP_USERNAME")
+    smtp_password: str | None = Field(default=None, alias="SMTP_PASSWORD")
+    smtp_from_email: str | None = Field(default=None, alias="SMTP_FROM_EMAIL")
+    smtp_from_name: str = Field(default="HUNTER SOC", alias="SMTP_FROM_NAME")
+    smtp_use_tls: bool = Field(default=True, alias="SMTP_USE_TLS")
+    alert_notification_email: str | None = Field(
+        default=None, alias="ALERT_NOTIFICATION_EMAIL"
+    )
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_ignore_empty=True,

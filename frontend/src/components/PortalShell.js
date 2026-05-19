@@ -960,11 +960,7 @@ export default function PortalShell({ title, subtitle, role, user, items, active
               </div>
             ) : null}
           </div>
-        ) : (
-          <button className="tweaks-open-btn" type="button" onClick={() => setShowTweaks(true)}>
-            Tweaks
-          </button>
-        )}
+        ) : null}
       </PortalUiCtx.Provider>
     </ToastProvider>
   );

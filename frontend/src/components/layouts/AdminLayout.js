@@ -2,6 +2,7 @@ import React from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../contexts/AuthContext";
 import PortalShell from "../PortalShell";
+import HunterAssistantWidget from "../hunter_assistant/HunterAssistantWidget";
 
 const ADMIN_NAV_ITEMS = [
   // Main
@@ -53,6 +54,7 @@ export default function AdminLayout({ children }) {
       onLogout={logout}
     >
       {children}
+      <HunterAssistantWidget />
     </PortalShell>
   );
 }

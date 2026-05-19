@@ -23,6 +23,7 @@ from backend.models.enums import (
 from backend.models.ioc import IoC
 from backend.models.threat import Threat
 from backend.services.deduplication import alert_fingerprint
+from backend.services.email_service import notify_alert_created
 
 _logger = logging.getLogger(__name__)
 
@@ -279,6 +280,11 @@ async def correlate_iocs_for_client(
 
     if created_alerts:
         await session.flush()
+        client_obj = (
+            await session.execute(select(Client).where(Client.id == client_id))
+        ).scalar_one_or_none()
+        for created_alert in created_alerts:
+            await notify_alert_created(session, created_alert, client_obj)
 
     return created_alerts
 

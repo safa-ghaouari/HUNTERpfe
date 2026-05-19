@@ -46,6 +46,8 @@ from backend.models.secureworks import (
 )
 from backend.services.sources.cisa_kev import get_cisa_kev_set
 from backend.services.deduplication import alert_fingerprint
+from backend.services.email_service import notify_alert_created
+from backend.models.client import Client
 
 from .dedup import (
     compute_fingerprint,
@@ -560,10 +562,17 @@ async def _create_minimal_alert(
         session.add(alert)
         await session.flush()
         await _try_auto_map_alert(session, alert)
-        return True
     except IntegrityError:
         await session.rollback()
         return False
+
+    client_obj = (
+        await session.execute(
+            select(Client).where(Client.id == finding.client_id)
+        )
+    ).scalar_one_or_none()
+    await notify_alert_created(session, alert, client_obj)
+    return True
 
 
 async def _try_auto_map_correlation_finding(

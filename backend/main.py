@@ -21,6 +21,7 @@ from backend.api.routes.client_logs import router as client_logs_router
 from backend.api.routes.clients import router as clients_router
 from backend.api.routes.collections import router as collections_router
 from backend.api.routes.connectors import router as connectors_router
+from backend.api.routes.hunter_chat import router as hunter_chat_router
 from backend.api.routes.hunting import hunts_router, router as hunting_router
 from backend.api.routes.hypothesis import router as hypothesis_router, hunt_hypotheses_router
 from backend.api.routes.notifications import router as notifications_router
@@ -255,3 +256,6 @@ app.include_router(audit_logs_router)
 app.include_router(client_assets_router)
 app.include_router(client_integrations_router)
 app.include_router(agent_config_router)
+
+# ── HUNTER Assistant (SOC chat, Groq + Llama 3.3 70B, admin-only) ─────────
+app.include_router(hunter_chat_router)

@@ -30,6 +30,7 @@ from backend.models.asset import Asset
 from backend.models.client import Client
 from backend.models.enums import AlertStatus, AssetCriticality, AssetType
 from backend.services.correlation import _get_or_create_asset
+from backend.services.email_service import notify_alert_created
 from backend.services.sigma.runner import run_sigma_rules_for_client
 from backend.tasks.celery_app import celery_app
 from backend.tasks.loop_runner import run_async
@@ -126,6 +127,8 @@ async def _scan_client(
         )
         session.add(alert)
         new_alerts += 1
+        await session.flush()
+        await notify_alert_created(session, alert, client)
 
     if new_alerts:
         await session.flush()

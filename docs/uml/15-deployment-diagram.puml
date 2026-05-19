@@ -59,8 +59,6 @@ Backend --> Redis
 Backend --> ES
 Backend --> MinIO
 Backend --> Vault
-Backend --> MISP
-Backend --> TheHive
 Backend --> SecureworksAPI
 Backend --> OpenVAS
 
@@ -69,23 +67,14 @@ CeleryWorker --> Redis
 CeleryWorker --> ES
 CeleryWorker --> MinIO
 CeleryWorker --> Vault
-CeleryWorker --> MISP
-CeleryWorker --> TheHive
 CeleryWorker --> SecureworksAPI
 CeleryWorker --> OpenVAS
 
 CeleryBeat --> Redis
 CeleryBeat --> PG
 
-Kibana --> ES
-Prometheus --> Backend : /metrics
 
-MISP --> RabbitMQ
 
-TheHive --> Cassandra
-TheHive --> ES
-
-note bottom of Cortex
 Deployed in docker-compose,
 but not directly invoked by the
 current backend application code.

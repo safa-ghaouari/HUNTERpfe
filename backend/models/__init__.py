@@ -100,6 +100,15 @@ from backend.models.client_integration import ClientIntegration
 # ── Group 13: Alert auto-hunt trigger ──────────────────────────────────────
 from backend.models.alert_triage_rule import AlertTriageRule
 
+# ── Group 14: HUNTER Assistant chat (Groq + Llama 3.3 70B) ────────────────
+from backend.models.hunter_chat import (
+    ChatConversation,
+    ChatFeedbackRating,
+    ChatMessage,
+    ChatMessageFeedback,
+    ChatRole,
+)
+
 __all__ = [
     # Base
     "Base",
@@ -168,4 +177,10 @@ __all__ = [
     "User",
     "Vulnerability",
     "AlertTriageRule",
+    # HUNTER Assistant chat
+    "ChatConversation",
+    "ChatFeedbackRating",
+    "ChatMessage",
+    "ChatMessageFeedback",
+    "ChatRole",
 ]
