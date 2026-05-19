@@ -25,7 +25,6 @@ import HypothesisLibraryPage       from "./pages/admin/hunts/HypothesisLibraryPa
 import HuntHypothesisCreatePage   from "./pages/admin/hunts/HuntHypothesisCreatePage";
 
 // Phase F5 — correlations & alerts
-import TriageRulesPage       from "./pages/admin/alerts/TriageRulesPage";
 import CorrelationsPage      from "./pages/admin/correlations/CorrelationsPage";
 import CorrelationDetailPage from "./pages/admin/correlations/CorrelationDetailPage";
 import AlertsPage            from "./pages/admin/alerts/AlertsPage";
@@ -173,9 +172,10 @@ export default function App() {
             element={<AdminRoute><AlertsPage /></AdminRoute>}
           />
 
-          {/* Gap 2 — Alert triage rules (auto-hunt trigger) */}
+          {/* Triage Rules is now a tab inside /admin/alerts — preserve the
+              legacy URL by redirecting to the right tab for backward compat. */}
           <Route path="/admin/triage-rules"
-            element={<AdminRoute><TriageRulesPage /></AdminRoute>}
+            element={<Navigate to="/admin/alerts?tab=triage-rules" replace />}
           />
 
           {/* F7 — Reports (detail before list; both before /:section catch-all) */}

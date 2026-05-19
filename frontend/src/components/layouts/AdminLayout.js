@@ -15,7 +15,6 @@ const ADMIN_NAV_ITEMS = [
   // Intelligence
   { key: "correlations", label: "Correlations",    icon: "jobs",       section: "intelligence" },
   { key: "alerts",       label: "Alerts",          icon: "alerts",     section: "intelligence" },
-  { key: "triage-rules", label: "Triage Rules",    icon: "alerts",     section: "intelligence",  path: "/admin/triage-rules" },
   { key: "enrichment",   label: "Enrichment",      icon: "sources",    section: "intelligence",  path: "/admin/enrichment/providers" },
   { key: "sigma",        label: "Sigma Rules",     icon: "search",     section: "intelligence",  path: "/admin/sigma" },
   { key: "reports",      label: "Reports",         icon: "reports",    section: "intelligence" },

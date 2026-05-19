@@ -411,7 +411,13 @@ function RuleCard({ rule, onEdit, onToggle, onDelete }) {
 
 // ── Page ───────────────────────────────────────────────────────────────────────
 
-export default function TriageRulesPage() {
+/**
+ * `TriageRulesView` renders the rules list + actions WITHOUT an AdminLayout
+ * wrapper, so it can be embedded as a tab inside AlertsPage. The default
+ * export below (`TriageRulesPage`) just wraps this view with AdminLayout
+ * for direct route access at /admin/triage-rules (kept for backwards compat).
+ */
+export function TriageRulesView() {
   const [rules, setRules]       = useState([]);
   const [loading, setLoading]   = useState(true);
   const [error, setError]       = useState("");
@@ -450,31 +456,39 @@ export default function TriageRulesPage() {
   const inactive = rules.length - active;
 
   return (
-    <AdminLayout>
-      <div className="portal-page-grid">
-        <PortalPageHeader
-          eyebrow="Alerts"
-          title="Triage Rules"
-          subtitle={`${rules.length} rule${rules.length !== 1 ? "s" : ""} · ${active} active`}
-          actions={
-            <div style={{ display: "flex", gap: ".6rem", flexWrap: "wrap" }}>
-              <button
-                className="portal-button portal-button--secondary"
-                onClick={handleEvaluatePending}
-                disabled={evaluating}
-              >
-                {evaluating ? "Evaluating…" : "↻ Evaluate pending alerts"}
-              </button>
-              <button
-                className="portal-button portal-button--primary"
-                onClick={() => setModal("new")}
-              >
-                + New Rule
-              </button>
-            </div>
-          }
-        />
+    <>
+      {/* Toolbar — counts + action buttons (replaces the page header
+          when this view is rendered as a tab inside AlertsPage) */}
+      <div style={{
+        display: "flex", justifyContent: "space-between", alignItems: "center",
+        flexWrap: "wrap", gap: ".75rem", marginBottom: "1rem",
+      }}>
+        <div style={{ fontSize: ".88rem", color: "var(--text-2)" }}>
+          <strong style={{ color: "var(--text-1)" }}>{rules.length}</strong>{" "}
+          rule{rules.length !== 1 ? "s" : ""} ·{" "}
+          <strong style={{ color: "var(--text-1)" }}>{active}</strong> active
+          {inactive > 0 && (
+            <span> · {inactive} inactive</span>
+          )}
+        </div>
+        <div style={{ display: "flex", gap: ".6rem", flexWrap: "wrap" }}>
+          <button
+            className="portal-button portal-button--secondary"
+            onClick={handleEvaluatePending}
+            disabled={evaluating}
+          >
+            {evaluating ? "Evaluating…" : "↻ Evaluate pending alerts"}
+          </button>
+          <button
+            className="portal-button portal-button--primary"
+            onClick={() => setModal("new")}
+          >
+            + New Rule
+          </button>
+        </div>
+      </div>
 
+      <div>
         {/* Explanation banner */}
         <div style={{
           padding: "1rem 1.2rem", borderRadius: 10,
@@ -531,6 +545,19 @@ export default function TriageRulesPage() {
           onClose={closeModal}
         />
       )}
+    </>
+  );
+}
+
+/**
+ * Standalone-route wrapper kept for backwards compatibility with bookmarks
+ * pointing at /admin/triage-rules. The same view also renders as a tab on
+ * /admin/alerts?tab=triage-rules.
+ */
+export default function TriageRulesPage() {
+  return (
+    <AdminLayout>
+      <TriageRulesView />
     </AdminLayout>
   );
 }
