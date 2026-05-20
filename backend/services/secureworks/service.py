@@ -6,6 +6,7 @@ into the HUNTER PostgreSQL database.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from datetime import datetime, timezone
 from typing import Any
@@ -15,8 +16,9 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.models.alert import Alert
 from backend.models.asset import Asset
-from backend.models.enums import AssetType, AssetCriticality
+from backend.models.enums import AlertStatus, AssetType, AssetCriticality, Severity
 from backend.models.secureworks import (
     InternalTelemetryEvent,
     SecureworksAlert,
@@ -26,6 +28,49 @@ from backend.models.secureworks import (
 from backend.services.secureworks.mapper import map_alert, map_entity, map_investigation
 
 logger = logging.getLogger(__name__)
+
+_SEVERITY_ENUM = {
+    "critical": Severity.CRITICAL,
+    "high": Severity.HIGH,
+    "medium": Severity.MEDIUM,
+    "low": Severity.LOW,
+    "info": Severity.INFO,
+}
+
+
+def _alert_fingerprint(secureworks_alert_id: str) -> str:
+    return hashlib.sha256(f"secureworks:{secureworks_alert_id}".encode()).hexdigest()
+
+
+async def _promote_to_unified_alert(
+    session: AsyncSession,
+    *,
+    client_id: UUID,
+    mapped: dict[str, Any],
+) -> None:
+    """Mirror a Secureworks alert into the unified `alerts` table so it surfaces
+    on the client Alerts page and dashboard. Idempotent on a sha256 fingerprint."""
+    fingerprint = _alert_fingerprint(mapped["secureworks_alert_id"])
+    exists = (await session.execute(
+        select(Alert.id).where(
+            Alert.client_id == client_id,
+            Alert.fingerprint == fingerprint,
+        )
+    )).scalar_one_or_none()
+    if exists:
+        return
+
+    techniques = mapped.get("mitre_techniques") or []
+    session.add(Alert(
+        client_id=client_id,
+        title=(mapped.get("title") or "(untitled Secureworks alert)")[:500],
+        description=mapped.get("description"),
+        severity=_SEVERITY_ENUM.get(mapped["severity_normalized"], Severity.MEDIUM),
+        status=AlertStatus.OPEN,
+        mitre_technique_id=(techniques[0] if techniques else None),
+        fingerprint=fingerprint,
+        created_at=mapped.get("event_time") or datetime.now(timezone.utc),
+    ))
 
 
 async def upsert_secureworks_alert(
@@ -106,6 +151,8 @@ async def upsert_secureworks_alert(
                 hostname=mapped.get("hostname"),
                 ip_address=mapped.get("src_ip"),
             )
+
+    await _promote_to_unified_alert(session, client_id=client_id, mapped=mapped)
 
 
 async def upsert_secureworks_investigation(

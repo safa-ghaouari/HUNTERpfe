@@ -145,10 +145,15 @@ class SecureworksClient:
 
 
 def pull_alerts_for_client(client_vault_path: str, secureworks_url: str | None = None) -> list[dict[str, Any]]:
-    """High-level helper: read creds from Vault then pull Taegis XDR alerts."""
+    """High-level helper: read creds from Vault then pull Taegis XDR alerts.
+
+    Accepts both vault key formats:
+      - Legacy admin path: secureworks_client_id / secureworks_client_secret
+      - New ClientIntegration path: client_id / client_secret
+    """
     secret = read_secret(client_vault_path) or {}
-    client_id = secret.get("secureworks_client_id", "")
-    client_secret = secret.get("secureworks_client_secret", "")
+    client_id = secret.get("secureworks_client_id") or secret.get("client_id") or ""
+    client_secret = secret.get("secureworks_client_secret") or secret.get("client_secret") or ""
     if not client_id or not client_secret:
         raise SecureworksClientError(_MISSING_CREDENTIALS_MESSAGE)
     client = SecureworksClient(

@@ -21,6 +21,9 @@ _SENSITIVE_EXACT_KEYS = {
     "xapikey",
     "x-api-key",
 }
+_SAFE_METADATA_KEYS = {
+    "credential_status",
+}
 _SENSITIVE_KEY_MARKERS = (
     "authorization",
     "bearer",
@@ -59,6 +62,8 @@ def _normalized_key(key: Any) -> str:
 def is_sensitive_key(key: Any) -> bool:
     """Return True when a dict key/header name should not expose its value."""
     key_text = str(key).strip().lower()
+    if key_text in _SAFE_METADATA_KEYS:
+        return False
     normalized = _normalized_key(key_text)
     return (
         key_text in _SENSITIVE_EXACT_KEYS
@@ -95,6 +100,13 @@ def sanitize_secret_data(value: Any, *, max_list_items: int = 50) -> Any:
         sanitized: dict[str, Any] = {}
         for key, item in value.items():
             key_text = str(key)
+            key_lower = key_text.strip().lower()
+            if key_lower == "credential_status":
+                sanitized[key_text] = sanitize_secret_data(item, max_list_items=max_list_items)
+                continue
+            if key_lower == "credentials" and isinstance(item, (dict, list)):
+                sanitized[key_text] = sanitize_secret_data(item, max_list_items=max_list_items)
+                continue
             if is_sensitive_key(key_text):
                 sanitized[key_text] = item if is_safe_secret_reference(item) else REDACTED
             else:

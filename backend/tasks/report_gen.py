@@ -18,10 +18,11 @@ from pathlib import Path
 from uuid import UUID
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import selectinload
 
 from backend.db.database import AsyncSessionLocal
+from backend.models.associations import hunt_ioc_links
 from backend.models.alert import Alert
 from backend.models.enums import JobStatus, JobType, ReportStatus, Severity
 from backend.models.hunting_job import HuntingJob
@@ -208,7 +209,16 @@ async def generate_report_pdf(report_id: UUID, job_id: UUID) -> bytes:
         # Load IoCs for the job, sorted by severity
         iocs_stmt = (
             select(IoC)
-            .where(IoC.hunting_job_id == job_id)
+            .where(
+                or_(
+                    IoC.hunting_job_id == job_id,
+                    IoC.id.in_(
+                        select(hunt_ioc_links.c.ioc_id).where(
+                            hunt_ioc_links.c.hunting_job_id == job_id
+                        )
+                    ),
+                )
+            )
             .options(selectinload(IoC.tags), selectinload(IoC.threats))
         )
         iocs: list[IoC] = list(

@@ -4,18 +4,99 @@
 #   docker compose up -d
 #
 # Optional profiles:
-#   Worker tasks:        docker compose --profile worker up -d
-#   Search/log pipeline: docker compose --profile search up -d
 #   AI/NLP (GPU):        docker compose --profile ai up -d
 #   Reverse proxy:       docker compose --profile proxy up -d
 #
-# The default profile starts only:
-# postgres, redis, minio, vault, backend, frontend, postgres-backup
+# The default stack starts the API, UI, workers, scheduler, search pipeline,
+# storage, Vault, Redis, Postgres, and backups. Ollama and the public reverse
+# proxy remain optional.
+
+x-app-env: &app-env
+  ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-60}
+  ALERT_NOTIFICATION_EMAIL: ${ALERT_NOTIFICATION_EMAIL:-}
+  ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost,http://localhost:3002,https://localhost}
+  DATABASE_URL: ${DATABASE_URL}
+  DB_POOL_SIZE: ${DB_POOL_SIZE:-5}
+  DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-5}
+  DB_POOL_RECYCLE_SECONDS: ${DB_POOL_RECYCLE_SECONDS:-300}
+  DB_IDLE_IN_TRANSACTION_TIMEOUT_MS: ${DB_IDLE_IN_TRANSACTION_TIMEOUT_MS:-60000}
+  DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-120000}
+  SECRET_KEY: ${SECRET_KEY}
+  VAULT_ADDR: ${VAULT_ADDR}
+  VAULT_TOKEN: ${VAULT_TOKEN}
+  MINIO_ENDPOINT: ${MINIO_ENDPOINT}
+  MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY}
+  MINIO_SECRET_KEY: ${MINIO_SECRET_KEY}
+  MINIO_BUCKET: ${MINIO_BUCKET}
+  REDIS_URL: ${REDIS_URL}
+  CELERY_BROKER_URL: ${CELERY_BROKER_URL:-${REDIS_URL}}
+  CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:-${REDIS_URL}}
+  ELASTICSEARCH_URL: ${ELASTICSEARCH_URL:-https://elasticsearch:9200}
+  ELASTICSEARCH_USERNAME: ${ELASTICSEARCH_USERNAME:-elastic}
+  ELASTIC_PASSWORD: ${ELASTIC_PASSWORD}
+  ELASTICSEARCH_CA_CERTS: ${ELASTICSEARCH_CA_CERTS:-/app/certs/ca/ca.crt}
+  COLLECTION_SCHEDULER_INTERVAL_SECONDS: ${COLLECTION_SCHEDULER_INTERVAL_SECONDS:-60}
+  BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
+  BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+  BOOTSTRAP_CLIENT_NAME: ${BOOTSTRAP_CLIENT_NAME:-}
+  BOOTSTRAP_CLIENT_EMAIL: ${BOOTSTRAP_CLIENT_EMAIL:-}
+  BOOTSTRAP_CLIENT_PASSWORD: ${BOOTSTRAP_CLIENT_PASSWORD:-}
+  BOOTSTRAP_CLIENT_API_KEY: ${BOOTSTRAP_CLIENT_API_KEY:-}
+  SEED_DEFAULT_SOURCES: ${SEED_DEFAULT_SOURCES:-true}
+  OLLAMA_URL: ${OLLAMA_URL:-http://ollama:11434}
+  LOGSTASH_URL: ${LOGSTASH_URL:-http://logstash:9600}
+  LOGSTASH_HOST: ${LOGSTASH_HOST:-127.0.0.1}
+  LOGSTASH_HTTP_USER: ${LOGSTASH_HTTP_USER:-logstash}
+  LOGSTASH_HTTP_PASSWORD: ${LOGSTASH_HTTP_PASSWORD:-}
+  OTX_API_KEY: ${OTX_API_KEY:-}
+  VIRUSTOTAL_API_KEY: ${VIRUSTOTAL_API_KEY:-}
+  SHODAN_API_KEY: ${SHODAN_API_KEY:-}
+  ABUSEIPDB_API_KEY: ${ABUSEIPDB_API_KEY:-}
+  ABUSE_CH_URL: ${ABUSE_CH_URL:-}
+  ABUSE_CH_AUTH_KEY: ${ABUSE_CH_AUTH_KEY:-}
+  CIRCL_FEED_URL: ${CIRCL_FEED_URL:-}
+  CONNECTOR_MODE: ${CONNECTOR_MODE:-production}
+  CONNECTOR_TIMEOUT_SECONDS: ${CONNECTOR_TIMEOUT_SECONDS:-30}
+  CONNECTOR_MAX_RETRIES: ${CONNECTOR_MAX_RETRIES:-3}
+  CONNECTOR_DEFAULT_PAGE_SIZE: ${CONNECTOR_DEFAULT_PAGE_SIZE:-100}
+  SECUREWORKS_ENABLED: ${SECUREWORKS_ENABLED:-true}
+  SECUREWORKS_MODE: ${SECUREWORKS_MODE:-production}
+  SECUREWORKS_REGION: ${SECUREWORKS_REGION:-US1}
+  SECUREWORKS_API_BASE_URL: ${SECUREWORKS_API_BASE_URL:-https://api.ctpx.secureworks.com}
+  SECUREWORKS_CLIENT_ID: ${SECUREWORKS_CLIENT_ID:-}
+  SECUREWORKS_CLIENT_SECRET: ${SECUREWORKS_CLIENT_SECRET:-}
+  SECUREWORKS_TENANT_ID: ${SECUREWORKS_TENANT_ID:-}
+  SECUREWORKS_VERIFY_SSL: ${SECUREWORKS_VERIFY_SSL:-true}
+  SECUREWORKS_TIMEOUT: ${SECUREWORKS_TIMEOUT:-30}
+  SECUREWORKS_PAGE_SIZE: ${SECUREWORKS_PAGE_SIZE:-100}
+  SECUREWORKS_DEMO_DATA_PATH: ${SECUREWORKS_DEMO_DATA_PATH:-./demo_data/secureworks}
+  OPENVAS_ENABLED: ${OPENVAS_ENABLED:-true}
+  OPENVAS_MODE: ${OPENVAS_MODE:-production}
+  OPENVAS_DEMO_DATA_PATH: ${OPENVAS_DEMO_DATA_PATH:-./demo_data/openvas}
+  LOGSTASH_ENABLED: ${LOGSTASH_ENABLED:-true}
+  ELASTICSEARCH_ENABLED: ${ELASTICSEARCH_ENABLED:-true}
+  SIGMA_ENABLED: ${SIGMA_ENABLED:-true}
+  GROQ_ENABLED: ${GROQ_ENABLED:-false}
+  GROQ_API_KEY: ${GROQ_API_KEY:-}
+  GROQ_API_BASE_URL: ${GROQ_API_BASE_URL:-https://api.groq.com/openai/v1}
+  GROQ_MODEL: ${GROQ_MODEL:-llama-3.3-70b-versatile}
+  GROQ_TIMEOUT_SECONDS: ${GROQ_TIMEOUT_SECONDS:-60}
+  GROQ_MAX_TOKENS: ${GROQ_MAX_TOKENS:-1024}
+  GROQ_TEMPERATURE: ${GROQ_TEMPERATURE:-0.2}
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_USERNAME: ${SMTP_USERNAME:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-}
+  SMTP_FROM_NAME: ${SMTP_FROM_NAME:-HUNTER SOC}
+  SMTP_USE_TLS: ${SMTP_USE_TLS:-true}
+  HUNTER_PUBLIC_URL: ${HUNTER_PUBLIC_URL:-}
 
 services:
   postgres:
     image: postgres:15
     container_name: hunter-postgres
+    mem_limit: 1g
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
@@ -37,14 +118,28 @@ services:
   redis:
     image: redis:7
     container_name: hunter-redis
+    mem_limit: 1g
     restart: unless-stopped
-    command: redis-server --requirepass ${REDIS_PASSWORD}
+    command: >
+      sh -c 'set -eu;
+      redis_password="$$(cat /run/secrets/redis_password)";
+      {
+        printf "requirepass %s\n" "$$redis_password";
+        printf "maxmemory 768mb\n";
+        printf "maxmemory-policy allkeys-lru\n";
+        printf "appendonly yes\n";
+        printf "appendfsync everysec\n";
+        printf "dir /data\n";
+      } > /tmp/redis.conf;
+      exec redis-server /tmp/redis.conf'
+    secrets:
+      - redis_password
     ports:
       - "127.0.0.1:6379:6379"
     volumes:
       - redis_data:/data
     healthcheck:
-      test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD}\" ping"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$(cat /run/secrets/redis_password)\" redis-cli --no-auth-warning ping | grep -qx PONG"]
       interval: 10s
       timeout: 3s
       retries: 5
@@ -52,26 +147,75 @@ services:
     networks:
       - hunter_net
 
+  elasticsearch-certs:
+    image: elasticsearch:8.13.0
+    container_name: hunter-elasticsearch-certs
+    user: "0"
+    command: >
+      bash -c '
+      set -euo pipefail;
+      mkdir -p config/certs;
+      if [ ! -f config/certs/ca/ca.crt ] || [ ! -f config/certs/elasticsearch/elasticsearch.crt ]; then
+        rm -rf config/certs/*;
+        bin/elasticsearch-certutil ca --silent --pem -out config/certs/ca.zip;
+        unzip -q config/certs/ca.zip -d config/certs;
+        printf "%s\n" \
+          "instances:" \
+          "  - name: elasticsearch" \
+          "    dns:" \
+          "      - elasticsearch" \
+          "      - localhost" \
+          "    ip:" \
+          "      - 127.0.0.1" \
+          > config/certs/instances.yml;
+        bin/elasticsearch-certutil cert --silent --pem \
+          --in config/certs/instances.yml \
+          --ca-cert config/certs/ca/ca.crt \
+          --ca-key config/certs/ca/ca.key \
+          -out config/certs/certs.zip;
+        unzip -q config/certs/certs.zip -d config/certs;
+      fi;
+      chown -R 1000:0 config/certs;
+      find config/certs -type d -exec chmod 750 {} \;;
+      find config/certs -type f -exec chmod 640 {} \;;
+      '
+    volumes:
+      - elasticsearch_certs:/usr/share/elasticsearch/config/certs
+    networks:
+      - hunter_net
+
   elasticsearch:
     image: elasticsearch:8.13.0
     container_name: hunter-elasticsearch
-    profiles:
-      - search
+    mem_limit: 1500m
     restart: unless-stopped
+    depends_on:
+      elasticsearch-certs:
+        condition: service_completed_successfully
     environment:
       discovery.type: single-node
       xpack.security.enabled: "true"
-      xpack.security.http.ssl.enabled: "false"
-      xpack.security.transport.ssl.enabled: "false"
-      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD}
+      xpack.security.http.ssl.enabled: "true"
+      xpack.security.http.ssl.certificate: certs/elasticsearch/elasticsearch.crt
+      xpack.security.http.ssl.key: certs/elasticsearch/elasticsearch.key
+      xpack.security.http.ssl.certificate_authorities: certs/ca/ca.crt
+      xpack.security.transport.ssl.enabled: "true"
+      xpack.security.transport.ssl.verification_mode: certificate
+      xpack.security.transport.ssl.certificate: certs/elasticsearch/elasticsearch.crt
+      xpack.security.transport.ssl.key: certs/elasticsearch/elasticsearch.key
+      xpack.security.transport.ssl.certificate_authorities: certs/ca/ca.crt
+      ELASTIC_PASSWORD_FILE: /run/secrets/elastic_password
       ES_JAVA_OPTS: -Xms512m -Xmx512m
+    secrets:
+      - elastic_password
     volumes:
       - elasticsearch_data:/usr/share/elasticsearch/data
+      - elasticsearch_certs:/usr/share/elasticsearch/config/certs:ro
     healthcheck:
       test:
         [
           "CMD-SHELL",
-          "curl -fsS -u elastic:${ELASTIC_PASSWORD} http://localhost:9200/_cluster/health | grep -qE '\"status\":\"(green|yellow)\"'",
+          "curl --cacert /usr/share/elasticsearch/config/certs/ca/ca.crt -fsS -u \"elastic:$$(cat /run/secrets/elastic_password)\" https://localhost:9200/_cluster/health | grep -qE '\"status\":\"(green|yellow)\"'",
         ]
       interval: 20s
       timeout: 10s
@@ -83,29 +227,37 @@ services:
   logstash:
     image: logstash:8.13.0
     container_name: hunter-logstash
-    profiles:
-      - search
+    mem_limit: 1g
     restart: unless-stopped
+    group_add:
+      - "0"
     depends_on:
       elasticsearch:
         condition: service_healthy
     environment:
-      ELASTICSEARCH_URL: http://elasticsearch:9200
+      ELASTICSEARCH_URL: https://elasticsearch:9200
       ELASTICSEARCH_USERNAME: ${ELASTICSEARCH_USERNAME:-elastic}
-      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD}
       LOGSTASH_HTTP_USER: ${LOGSTASH_HTTP_USER:-logstash}
       LOGSTASH_HTTP_PASSWORD: ${LOGSTASH_HTTP_PASSWORD:-logstashpass}
       LS_JAVA_OPTS: -Xms256m -Xmx256m
+    entrypoint: ["/bin/bash", "-c"]
+    command: >
+      'set -euo pipefail;
+      export ELASTIC_PASSWORD="$$(cat /run/secrets/elastic_password)";
+      exec /usr/local/bin/docker-entrypoint logstash'
+    secrets:
+      - elastic_password
     volumes:
       - ./infrastructure/logstash/config/logstash.yml:/usr/share/logstash/config/logstash.yml:ro
       - ./infrastructure/logstash/config/pipelines.yml:/usr/share/logstash/config/pipelines.yml:ro
       - ./infrastructure/logstash/pipelines:/usr/share/logstash/pipeline:ro
+      - elasticsearch_certs:/usr/share/logstash/config/certs:ro
       - logstash_data:/usr/share/logstash/data
     ports:
-      - "10.9.21.53:5044:5044"
-      - "10.9.21.53:5514:5514/udp"
-      - "10.9.21.53:5514:5514/tcp"
-      - "10.9.21.53:8088:8088"
+      - "${LOGSTASH_BIND_IP:-127.0.0.1}:5044:5044"
+      - "${LOGSTASH_BIND_IP:-127.0.0.1}:5514:5514/udp"
+      - "${LOGSTASH_BIND_IP:-127.0.0.1}:5514:5514/tcp"
+      - "${LOGSTASH_BIND_IP:-127.0.0.1}:8088:8088"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:9600/_node/stats >/dev/null"]
       interval: 30s
@@ -118,6 +270,7 @@ services:
   minio:
     image: minio/minio:latest
     container_name: hunter-minio
+    mem_limit: 512m
     restart: unless-stopped
     command: server /data --console-address ":9001"
     environment:
@@ -142,14 +295,19 @@ services:
       context: ./infrastructure/vault
       dockerfile: Dockerfile
     container_name: hunter-vault
+    mem_limit: 384m
     restart: unless-stopped
     cap_add:
       - IPC_LOCK
-    env_file:
-      - .env
     environment:
       VAULT_ADDR: http://127.0.0.1:8200
-      VAULT_DEV_ROOT_TOKEN_ID: ${VAULT_DEV_ROOT_TOKEN_ID}
+      VAULT_SERVICE_TOKEN_FILE: /run/secrets/vault_service_token
+      OTX_API_KEY: ${OTX_API_KEY:-}
+      VIRUSTOTAL_API_KEY: ${VIRUSTOTAL_API_KEY:-}
+      SHODAN_API_KEY: ${SHODAN_API_KEY:-}
+      ABUSEIPDB_API_KEY: ${ABUSEIPDB_API_KEY:-}
+    secrets:
+      - vault_service_token
     volumes:
       - vault_data:/vault/data
     ports:
@@ -168,9 +326,10 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     container_name: hunter-backend
+    mem_limit: 1500m
     restart: unless-stopped
-    env_file:
-      - .env
+    environment:
+      <<: *app-env
     depends_on:
       postgres:
         condition: service_healthy
@@ -180,8 +339,14 @@ services:
         condition: service_healthy
       vault:
         condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+      logstash:
+        condition: service_healthy
     ports:
       - "127.0.0.1:8000:8000"
+    volumes:
+      - elasticsearch_certs:/app/certs:ro
     networks:
       - hunter_net
 
@@ -190,16 +355,20 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     container_name: hunter-celery-worker
-    profiles:
-      - worker
+    mem_limit: 3g
     restart: unless-stopped
-    env_file:
-      - .env
     environment:
+      <<: *app-env
       HUNTER_DB_NULL_POOL: "1"
-    command: celery -A backend.tasks.celery_app.celery_app worker --loglevel=INFO --pool=prefork --concurrency=4 -Q celery
+    command: celery -A backend.tasks.celery_app.celery_app worker --loglevel=INFO --pool=prefork --concurrency=2 --max-tasks-per-child=1 -Q celery  # concurrency 4->2 + recycle children to release per-child NLP model memory (was OOM source)
+    volumes:
+      - elasticsearch_certs:/app/certs:ro
     healthcheck:
-      disable: true
+      test: ["CMD-SHELL", "celery -A backend.tasks.celery_app.celery_app inspect ping -d celery@$$HOSTNAME --timeout=5 | grep -q pong"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
     depends_on:
       postgres:
         condition: service_healthy
@@ -210,6 +379,10 @@ services:
       vault:
         condition: service_healthy
       backend:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+      logstash:
         condition: service_healthy
     networks:
       - hunter_net
@@ -219,16 +392,20 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     container_name: hunter-celery-enrichment
-    profiles:
-      - worker
+    mem_limit: 512m
     restart: unless-stopped
-    env_file:
-      - .env
     environment:
+      <<: *app-env
       HUNTER_DB_NULL_POOL: "1"
     command: celery -A backend.tasks.celery_app.celery_app worker --loglevel=INFO --pool=solo -Q enrichment -n enrichment@%h
+    volumes:
+      - elasticsearch_certs:/app/certs:ro
     healthcheck:
-      disable: true
+      test: ["CMD-SHELL", "celery -A backend.tasks.celery_app.celery_app inspect ping -d enrichment@$$HOSTNAME --timeout=5 | grep -q pong"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
     depends_on:
       postgres:
         condition: service_healthy
@@ -239,6 +416,10 @@ services:
       vault:
         condition: service_healthy
       backend:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+      logstash:
         condition: service_healthy
     networks:
       - hunter_net
@@ -248,16 +429,20 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     container_name: hunter-celery-beat
-    profiles:
-      - worker
+    mem_limit: 512m
     restart: unless-stopped
-    env_file:
-      - .env
     environment:
+      <<: *app-env
       HUNTER_DB_NULL_POOL: "1"
     command: celery -A backend.tasks.celery_app.celery_app beat --loglevel=INFO
+    volumes:
+      - elasticsearch_certs:/app/certs:ro
     healthcheck:
-      disable: true
+      test: ["CMD-SHELL", "tr '\\0' ' ' </proc/1/cmdline | grep -q 'celery .* beat'"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
     depends_on:
       postgres:
         condition: service_healthy
@@ -268,6 +453,10 @@ services:
       vault:
         condition: service_healthy
       backend:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+      logstash:
         condition: service_healthy
     networks:
       - hunter_net
@@ -279,6 +468,7 @@ services:
       args:
         REACT_APP_API_URL: ${REACT_APP_API_URL}
     container_name: hunter-frontend
+    mem_limit: 256m
     restart: unless-stopped
     ports:
       - "127.0.0.1:3002:3000"
@@ -290,6 +480,7 @@ services:
       context: ./infrastructure/nginx
       dockerfile: Dockerfile
     container_name: hunter-nginx
+    mem_limit: 128m
     profiles:
       - proxy
     restart: unless-stopped
@@ -297,12 +488,12 @@ services:
       HUNTER_TLS_CERT_CN: ${HUNTER_TLS_CERT_CN:-localhost}
     depends_on:
       backend:
-        condition: service_started
+        condition: service_healthy
       frontend:
-        condition: service_started
+        condition: service_healthy
     ports:
-      - "10.9.21.53:80:80"
-      - "10.9.21.53:443:443"
+      - "${NGINX_BIND_IP:-127.0.0.1}:80:80"
+      - "${NGINX_BIND_IP:-127.0.0.1}:443:443"
     networks:
       - hunter_net
 
@@ -327,6 +518,7 @@ services:
   postgres-backup:
     image: prodrigestivill/postgres-backup-local:16
     container_name: hunter-postgres-backup
+    mem_limit: 256m
     restart: unless-stopped
     environment:
       POSTGRES_HOST: postgres
@@ -348,15 +540,24 @@ services:
 
 networks:
   hunter_net:
-    external: true
     name: hunter_net
+    driver: bridge
 
 volumes:
   postgres_data:
   redis_data:
   elasticsearch_data:
+  elasticsearch_certs:
   logstash_data:
   minio_data:
   vault_data:
   ollama_data:
   postgres_backups:
+
+secrets:
+  redis_password:
+    file: ${REDIS_PASSWORD_FILE:-.docker-secrets/redis_password}
+  elastic_password:
+    file: ${ELASTIC_PASSWORD_FILE:-.docker-secrets/elastic_password}
+  vault_service_token:
+    file: ${VAULT_SERVICE_TOKEN_FILE:-.docker-secrets/vault_service_token}

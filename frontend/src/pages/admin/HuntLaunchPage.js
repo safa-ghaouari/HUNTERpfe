@@ -545,6 +545,16 @@ const EXTRACT_TYPE_LABELS = {
   email:    "Email Addresses",
   cve:      "CVEs",
   mutex:    "Mutexes",
+  authentication_logs: "Authentication Log Indicators",
+  network_connections: "Network Connection Indicators",
+  dns_queries: "DNS Query Indicators",
+  process_execution: "Process Execution Indicators",
+  file_system: "File System Indicators",
+  registry: "Registry Indicators",
+  email_headers: "Email Header Indicators",
+  http_traffic: "HTTP Traffic Indicators",
+  endpoint_alerts: "Endpoint Alert Indicators",
+  vulnerability_scan: "Vulnerability Scan Indicators",
 };
 
 function MultiSelectDropdown({ options, selected, onChange, placeholder = "Nothing selected" }) {

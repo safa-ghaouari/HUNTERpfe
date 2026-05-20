@@ -45,6 +45,7 @@ class Settings(BaseSettings):
     elasticsearch_url: str = Field(alias="ELASTICSEARCH_URL")
     elasticsearch_username: str | None = Field(default=None, alias="ELASTICSEARCH_USERNAME")
     elastic_password: str | None = Field(default=None, alias="ELASTIC_PASSWORD")
+    elasticsearch_ca_certs: str | None = Field(default=None, alias="ELASTICSEARCH_CA_CERTS")
     celery_broker_url: str | None = Field(default=None, alias="CELERY_BROKER_URL")
     celery_result_backend: str | None = Field(default=None, alias="CELERY_RESULT_BACKEND")
     collection_scheduler_interval_seconds: int = Field(
@@ -135,6 +136,7 @@ class Settings(BaseSettings):
     alert_notification_email: str | None = Field(
         default=None, alias="ALERT_NOTIFICATION_EMAIL"
     )
+    hunter_public_url: str | None = Field(default=None, alias="HUNTER_PUBLIC_URL")
 
     model_config = SettingsConfigDict(
         env_file=".env",

@@ -9,8 +9,9 @@ keyword-only fallback, and any per-platform template error degrades to
 that same fallback with a `# translation failed` comment.
 
 Used by hunting_runner to attach `translated_queries` to job params and
-hunt notes so the analyst sees, per hypothesis, the exact query to run
-against the client's platform.
+hunt notes as analyst reference material. Automated detections still run
+against ingested client logs unless a connector implements direct query
+execution.
 """
 
 from __future__ import annotations
@@ -44,10 +45,28 @@ def _attack_name(hypothesis: Any) -> str:
     return str(_attr(hypothesis, "attack_name") or "unknown_attack")
 
 
+_DEFAULT_PERIOD_DAYS = 7
+
+
+def _earliest_offset(period_days: int | None) -> str:
+    """Relative Taegis CQL EARLIEST offset for the hunt's time window.
+
+    Falls back to the historical 7-day default when no period is supplied or
+    the value is unusable.
+    """
+    try:
+        days = int(period_days)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        days = _DEFAULT_PERIOD_DAYS
+    if days < 1:
+        days = _DEFAULT_PERIOD_DAYS
+    return f"-{days}d"
+
+
 # ── Per-platform templates ────────────────────────────────────────────────
 
 
-def _translate_wazuh(hypothesis: Any) -> str:
+def _translate_wazuh(hypothesis: Any, period_days: int | None = None) -> str:
     """Wazuh REST API `q` filter expression.
 
     Reference: https://documentation.wazuh.com/current/user-manual/api/reference.html
@@ -64,7 +83,7 @@ def _translate_wazuh(hypothesis: Any) -> str:
     return " AND ".join(clauses)
 
 
-def _translate_fortinet(hypothesis: Any) -> str:
+def _translate_fortinet(hypothesis: Any, period_days: int | None = None) -> str:
     """FortiGate filter expression for /api/v2/log/* endpoints."""
     keywords = _keywords(hypothesis)
     parts: list[str] = []
@@ -74,7 +93,7 @@ def _translate_fortinet(hypothesis: Any) -> str:
     return " and ".join(parts)
 
 
-def _translate_secureworks(hypothesis: Any) -> str:
+def _translate_secureworks(hypothesis: Any, period_days: int | None = None) -> str:
     """Secureworks Taegis Query Language (XQL-style).
 
     Reference: https://docs.ctpx.secureworks.com/search/searchquery/
@@ -89,10 +108,14 @@ def _translate_secureworks(hypothesis: Any) -> str:
         where_parts.append(f'mitre.technique_id = "{mitre}"')
     if not where_parts:
         where_parts.append(f'message_data.description CONTAINS "{_attack_name(hypothesis)}"')
-    return "FROM events WHERE " + " AND ".join(where_parts) + " EARLIEST = -7d"
+    return (
+        "FROM events WHERE "
+        + " AND ".join(where_parts)
+        + f" EARLIEST = {_earliest_offset(period_days)}"
+    )
 
 
-def _translate_elastic(hypothesis: Any) -> str:
+def _translate_elastic(hypothesis: Any, period_days: int | None = None) -> str:
     """Elastic KQL — works in Kibana Discover and Detection rules."""
     keywords = _keywords(hypothesis)
     mitre = _mitre(hypothesis)
@@ -106,7 +129,7 @@ def _translate_elastic(hypothesis: Any) -> str:
     return " AND ".join(parts)
 
 
-def _translate_openvas(hypothesis: Any) -> str:
+def _translate_openvas(hypothesis: Any, period_days: int | None = None) -> str:
     """OpenVAS / Greenbone GMP filter expression for scan results."""
     keywords = _keywords(hypothesis)
     if keywords:
@@ -115,7 +138,7 @@ def _translate_openvas(hypothesis: Any) -> str:
     return "severity>=7.0"
 
 
-def _translate_generic(hypothesis: Any) -> str:
+def _translate_generic(hypothesis: Any, period_days: int | None = None) -> str:
     """Fallback for platforms with no dedicated template."""
     keywords = _keywords(hypothesis)
     mitre = _mitre(hypothesis)
@@ -132,7 +155,7 @@ def _translate_generic(hypothesis: Any) -> str:
 # ── Registry ──────────────────────────────────────────────────────────────
 
 
-_TRANSLATORS: dict[str, Callable[[Any], str]] = {
+_TRANSLATORS: dict[str, Callable[..., str]] = {
     "wazuh": _translate_wazuh,
     "fortinet": _translate_fortinet,
     "fortigate": _translate_fortinet,
@@ -149,8 +172,12 @@ def supported_platforms() -> list[str]:
     return sorted(_TRANSLATORS.keys())
 
 
-def translate(hypothesis: Any, platform: str | None) -> str:
+def translate(hypothesis: Any, platform: str | None, period_days: int | None = None) -> str:
     """Return the platform-native query string for this hypothesis.
+
+    `period_days` scopes the query's time window where the target platform
+    supports it (currently Secureworks Taegis `EARLIEST`); platforms whose
+    templates carry no time clause ignore it. Defaults to a 7-day lookback.
 
     Never raises — empty/unknown platforms get the generic fallback;
     per-platform template errors degrade to the generic fallback with a
@@ -159,7 +186,7 @@ def translate(hypothesis: Any, platform: str | None) -> str:
     if hypothesis is None:
         return ""
     if not platform:
-        return _translate_generic(hypothesis)
+        return _translate_generic(hypothesis, period_days)
     try:
         from backend.connectors.registry import connector_key
         key = connector_key(platform)
@@ -167,6 +194,6 @@ def translate(hypothesis: Any, platform: str | None) -> str:
         key = str(platform).strip().lower()
     translator = _TRANSLATORS.get(key, _translate_generic)
     try:
-        return translator(hypothesis)
+        return translator(hypothesis, period_days)
     except Exception as exc:
-        return f"# translation failed: {exc!r}\n" + _translate_generic(hypothesis)
+        return f"# translation failed: {exc!r}\n" + _translate_generic(hypothesis, period_days)

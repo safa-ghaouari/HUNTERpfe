@@ -23,6 +23,7 @@ function OverviewTab({ finding, navigate }) {
   return (
     <Panel title="Correlation details">
       <div className="detail-section">
+        <DetailRow label="Client"          value={finding.client_name || "—"} />
         <DetailRow label="Matched value"   value={<code style={{ fontSize: ".88rem" }}>{finding.matched_value}</code>} />
         <DetailRow label="Match type"      value={tc(finding.match_type)} />
         <DetailRow label="Severity"        value={<CorrelationSeverityBadge severity={finding.severity} />} />

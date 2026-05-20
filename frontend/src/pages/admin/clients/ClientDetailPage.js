@@ -150,7 +150,7 @@ function ClientHeader({ client, clientId, onBack, onEdit, onSelectTab, refreshKe
         integrations.adminList(clientId).catch(() => ({ data: [] })),
         assetsApi.list({ client_id: clientId, limit: 200 }).catch(() => ({ data: [] })),
         import("../../../api/alertsApi")
-          .then((m) => m.alerts.list({ client_id: clientId, status: "OPEN", limit: 200 }))
+          .then((m) => m.alerts.list({ client_id: clientId, status: "open", limit: 200 }))
           .catch(() => ({ data: [] })),
       ]);
       if (cancelled) return;
@@ -383,10 +383,10 @@ function AlertsTab({ clientId }) {
     >
       <DataTable
         columns={[
-          { key: "title",     label: "Title",    render: (a) => <span style={{ color: "var(--text-1)", fontWeight: 600 }}>{a.title || "—"}</span> },
-          { key: "severity",  label: "Severity", render: (a) => <StatusPill tone={a.severity === "critical" ? "danger" : a.severity === "high" ? "warning" : "neutral"}>{a.severity}</StatusPill> },
-          { key: "status",    label: "Status",   render: (a) => <StatusPill tone={a.status === "open" ? "warning" : a.status === "closed" ? "neutral" : "info"}>{a.status}</StatusPill> },
-          { key: "created_at", label: "Created", render: (a) => <span style={{ fontSize: ".82rem", color: "var(--text-2)" }}>{fdt(a.created_at)}</span> },
+          { key: "title",     label: "Title",    render: (_v, a) => <span style={{ color: "var(--text-1)", fontWeight: 600 }}>{a.title || "—"}</span> },
+          { key: "severity",  label: "Severity", render: (_v, a) => <StatusPill tone={a.severity === "critical" ? "danger" : a.severity === "high" ? "warning" : "neutral"}>{a.severity}</StatusPill> },
+          { key: "status",    label: "Status",   render: (_v, a) => <StatusPill tone={a.status === "open" ? "warning" : a.status === "closed" ? "neutral" : "info"}>{a.status}</StatusPill> },
+          { key: "created_at", label: "Created", render: (_v, a) => <span style={{ fontSize: ".82rem", color: "var(--text-2)" }}>{fdt(a.created_at)}</span> },
         ]}
         rows={list}
         rowKey={(a) => a.id}
@@ -592,28 +592,28 @@ function AssetsTab({ clientId }) {
       ) : (
         <DataTable
           columns={[
-            { key: "hostname", label: "Hostname", render: (a) => (
+            { key: "hostname", label: "Hostname", render: (_v, a) => (
               <span style={{ fontFamily: "monospace", fontSize: ".85rem", color: "var(--text-1)" }}>
                 {a.hostname || <span style={{ color: "var(--text-3)" }}>—</span>}
               </span>
             )},
-            { key: "ip_address", label: "IP", render: (a) => (
+            { key: "ip_address", label: "IP", render: (_v, a) => (
               <span style={{ fontFamily: "monospace", fontSize: ".82rem", color: "var(--text-2)" }}>
                 {a.ip_address || "—"}
               </span>
             )},
-            { key: "asset_type", label: "Type", render: (a) => (
+            { key: "asset_type", label: "Type", render: (_v, a) => (
               <span style={{ fontSize: ".8rem", color: "var(--text-2)" }}>
                 {ASSET_TYPE_LABELS[a.asset_type] || a.asset_type}
               </span>
             )},
-            { key: "os", label: "OS", render: (a) => (
+            { key: "os", label: "OS", render: (_v, a) => (
               <span style={{ fontSize: ".8rem", color: "var(--text-2)" }}>
                 {a.os || "—"}
               </span>
             )},
-            { key: "criticality", label: "Criticality", render: (a) => <CritBadge value={a.criticality} /> },
-            { key: "is_active", label: "Status", render: (a) => (
+            { key: "criticality", label: "Criticality", render: (_v, a) => <CritBadge value={a.criticality} /> },
+            { key: "is_active", label: "Status", render: (_v, a) => (
               <span style={{
                 fontSize: ".7rem", fontWeight: 700, textTransform: "uppercase",
                 padding: ".1rem .55rem", borderRadius: 999,
@@ -624,7 +624,7 @@ function AssetsTab({ clientId }) {
                 {a.is_active ? "Active" : "Inactive"}
               </span>
             )},
-            { key: "discovered_at", label: "Discovered", render: (a) => (
+            { key: "discovered_at", label: "Discovered", render: (_v, a) => (
               <span style={{ fontSize: ".78rem", color: "var(--text-2)" }}>
                 {a.discovered_at ? new Date(a.discovered_at).toLocaleDateString() : "—"}
               </span>

@@ -20,6 +20,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import flag_modified
 
 from backend.auth.jwt import get_current_user
 from backend.auth.rbac import get_current_user_with_rbac
@@ -326,7 +327,13 @@ async def test_client_integration(
             )
 
     config = integration.config or {}
+    config_before = dict(config)
     ok, message = await run_integration_probe(platform, config, secrets)
+
+    if config != config_before:
+        # Probe auto-discovered a value (e.g. Taegis region) — persist it.
+        integration.config = config
+        flag_modified(integration, "config")
 
     integration.status = "ok" if ok else "error"
     integration.last_error = None if ok else message

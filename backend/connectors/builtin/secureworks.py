@@ -76,13 +76,28 @@ class SecureworksConnector(BaseConnector):
         if credentials_missing and not demo_enabled:
             raise ConnectorAuthError(_MISSING_CREDENTIALS_MESSAGE)
 
-        base_url = self.connector.base_url or getattr(legacy, "api_base_url", None)
+        connector_config = getattr(self.connector, "config", None) or {}
+
+        base_url = (
+            self.connector.base_url
+            or getattr(legacy, "api_base_url", None)
+            or connector_config.get("api_base_url")
+            or connector_config.get("url")
+        )
         _norm = (base_url or "").rstrip("/")
+        config_region = connector_config.get("region")
         region = next(
             (r for r, url in _REGION_URLS.items() if url.rstrip("/") == _norm),
-            getattr(legacy, "region", None) or "US1",
+            getattr(legacy, "region", None) or config_region or "US1",
         )
-        verify_ssl = getattr(legacy, "verify_ssl", True)
+        tenant_id = (
+            getattr(legacy, "tenant_id", None)
+            or connector_config.get("tenant_id")
+        )
+        verify_ssl_value = getattr(legacy, "verify_ssl", None)
+        if verify_ssl_value is None:
+            verify_ssl_value = connector_config.get("verify_ssl", True)
+        verify_ssl = bool(verify_ssl_value)
         timeout = getattr(legacy, "timeout", None) or self.timeout
 
         mode = "demo" if (demo_enabled or credentials_missing) else "production"
@@ -97,6 +112,7 @@ class SecureworksConnector(BaseConnector):
             client_id=str(client_id or "demo"),
             client_secret=str(client_secret or "demo"),
             region=region,
+            tenant_id=tenant_id,
             base_url=base_url,
             verify_ssl=verify_ssl,
             timeout=timeout,
@@ -109,6 +125,11 @@ class SecureworksConnector(BaseConnector):
         secret = self._read_secret(self._vault_path())
         if secret:
             return secret
+
+        # ClientIntegration path: secrets are pre-loaded from Vault and
+        # injected via fallback_secret on the connector constructor.
+        if self._fallback_secret:
+            return dict(self._fallback_secret)
 
         client = getattr(getattr(self.connector, "environment", None), "client", None)
         secret = self._read_secret(getattr(client, "api_key_vault_path", None))

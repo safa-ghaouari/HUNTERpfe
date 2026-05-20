@@ -15,7 +15,11 @@ from backend.models.report import Report
 from backend.models.source import Source
 from backend.models.threat import Threat
 from backend.models.hunt_hypothesis import HuntHypothesis
-from backend.services.correlation import collect_connector_warnings, correlate_iocs_for_client
+from backend.services.correlation import (
+    collect_connector_warnings,
+    correlate_iocs_for_client,
+    run_hypothesis_hunts_for_client,
+)
 from backend.services.ioc_extraction import extract_iocs
 from backend.services.sources.collection import collect_source_entries
 from backend.tasks.nlp_pipeline import run_nlp_for_job
@@ -45,17 +49,38 @@ _FOCUS_CATEGORY_SEEDS: dict[str, str] = {
 # ── Extract target key → IocType set ─────────────────────────────────────────
 _EXTRACT_TARGET_TYPES: dict[str, frozenset] = {
     "ip":          frozenset({_IocType.IP}),
-    "domain":      frozenset({_IocType.DOMAIN, _IocType.URL}),
+    "domain":      frozenset({_IocType.DOMAIN}),
+    "url":         frozenset({_IocType.URL}),
     "hash":        frozenset({_IocType.MD5, _IocType.SHA1, _IocType.SHA256}),
+    "md5":         frozenset({_IocType.MD5}),
+    "sha1":        frozenset({_IocType.SHA1}),
+    "sha256":      frozenset({_IocType.SHA256}),
     "email":       frozenset({_IocType.EMAIL}),
     "cve":         frozenset({_IocType.CVE}),
     "filename":    frozenset({_IocType.FILENAME}),
+    "mutex":       frozenset({_IocType.MUTEX}),
+    # Hypothesis observable types map to the IoC families those log/data
+    # surfaces are expected to expose.
+    "authentication_logs": frozenset({_IocType.IP, _IocType.DOMAIN, _IocType.EMAIL}),
+    "network_connections": frozenset({_IocType.IP, _IocType.DOMAIN, _IocType.URL}),
+    "dns_queries": frozenset({_IocType.DOMAIN, _IocType.IP}),
+    "process_execution": frozenset({_IocType.FILENAME, _IocType.MD5, _IocType.SHA1, _IocType.SHA256, _IocType.MUTEX}),
+    "file_system": frozenset({_IocType.FILENAME, _IocType.MD5, _IocType.SHA1, _IocType.SHA256}),
+    "registry": frozenset({_IocType.FILENAME, _IocType.MUTEX}),
+    "email_headers": frozenset({_IocType.EMAIL, _IocType.DOMAIN, _IocType.IP, _IocType.URL}),
+    "http_traffic": frozenset({_IocType.URL, _IocType.DOMAIN, _IocType.IP}),
+    "endpoint_alerts": frozenset({
+        _IocType.IP, _IocType.DOMAIN, _IocType.URL,
+        _IocType.MD5, _IocType.SHA1, _IocType.SHA256,
+        _IocType.EMAIL, _IocType.FILENAME, _IocType.CVE, _IocType.MUTEX,
+    }),
+    "vulnerability_scan": frozenset({_IocType.CVE, _IocType.IP, _IocType.DOMAIN}),
     # Shodan / OTX targets fall back to their closest IoC types
     "shodan_ip":   frozenset({_IocType.IP}),
     "shodan_vuln": frozenset({_IocType.CVE}),
     "otx_pulse":   frozenset({_IocType.IP, _IocType.DOMAIN, _IocType.MD5, _IocType.SHA256}),
     "vt_sample":   frozenset({_IocType.MD5, _IocType.SHA1, _IocType.SHA256}),
-    # targets with no mapped type are ignored (yara, useragent, registry, etc.)
+    # targets with no mapped type are recorded in notes and ignored.
 }
 
 
@@ -63,13 +88,19 @@ def _build_allowed_ioc_types(extract_targets: list[str]) -> frozenset | None:
     """Return the union of IoC types for the given extract target keys.
 
     Returns None if no targets were selected (meaning: extract everything).
+    Returns an empty frozenset if targets were selected but none map to IoC
+    families.
     """
     if not extract_targets:
         return None
     allowed: set = set()
     for key in extract_targets:
         allowed |= _EXTRACT_TARGET_TYPES.get(key, frozenset())
-    return frozenset(allowed) if allowed else None
+    return frozenset(allowed)
+
+
+def _ignored_extract_targets(extract_targets: list[str]) -> list[str]:
+    return sorted({str(key) for key in extract_targets if str(key) not in _EXTRACT_TARGET_TYPES})
 
 
 def _enrich_theme_from_focus(base_theme: str, focus_categories: list[str]) -> str:
@@ -143,7 +174,7 @@ def _iocs_from_entry(
 
     if entry.get("raw_iocs"):
         for ioc_data in entry["raw_iocs"]:
-            if allowed_types and ioc_data["type"] not in allowed_types:
+            if allowed_types is not None and ioc_data["type"] not in allowed_types:
                 continue
             ioc_objects.append(IoC(
                 type=ioc_data["type"],
@@ -163,7 +194,7 @@ def _iocs_from_entry(
             source_type=entry["source_type"],
             description_prefix=description_prefix,
         ):
-            if allowed_types and extracted["type"] not in allowed_types:
+            if allowed_types is not None and extracted["type"] not in allowed_types:
                 continue
             ioc_objects.append(IoC(
                 type=extracted["type"],
@@ -381,6 +412,12 @@ def _deduplicate_iocs(extracted_iocs: list[IoC]) -> list[IoC]:
 async def _run_collection_job(job: HuntingJob, session, entries: list[dict[str, str]], notes: list[str]) -> None:
     extract_targets = list(job.params.get("extract_targets") or [])
     allowed_types = _build_allowed_ioc_types(extract_targets)
+    ignored_extract_targets = _ignored_extract_targets(extract_targets)
+    if ignored_extract_targets:
+        notes.append(
+            "extract target(s) ignored because they do not map to IoC types: "
+            + ", ".join(ignored_extract_targets)
+        )
     source_names = sorted({entry["source_name"] for entry in entries})
     raw_iocs: list[IoC] = []
     for entry in entries:
@@ -453,6 +490,12 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
     extract_targets = list(job.params.get("extract_targets") or [])
     theme = _enrich_theme_from_focus(base_theme, focus_categories)
     allowed_types = _build_allowed_ioc_types(extract_targets)
+    ignored_extract_targets = _ignored_extract_targets(extract_targets)
+    if ignored_extract_targets:
+        notes.append(
+            "extract target(s) ignored because they do not map to IoC types: "
+            + ", ".join(ignored_extract_targets)
+        )
 
     source_names: set[str] = set()
     raw_iocs: list[IoC] = []
@@ -469,16 +512,6 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
     # Record m2m link for every IoC this hunt touched (new + re-extracted).
     touched_ids = await _resolve_ioc_ids_for_hunt(session, deduplicated_iocs)
     await _link_iocs_to_hunt(session, job.id, touched_ids)
-    # The threat needs all deduplicated IoCs (including previously seen ones fetched from DB)
-    all_ioc_ids = [ioc.id for ioc in inserted]
-    if updated:
-        existing_stmt = select(IoC).where(
-            IoC.value_normalized.in_([ioc.value_normalized for ioc in deduplicated_iocs]),
-            IoC.type.in_([ioc.type for ioc in deduplicated_iocs]),
-        ).limit(updated + len(inserted))
-        all_iocs_for_threat = list((await session.execute(existing_stmt)).scalars().all())
-    else:
-        all_iocs_for_threat = inserted
 
     sync_summary: dict = {"iocs_seen_before": updated}
 
@@ -500,30 +533,54 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
     else:
         threat_description = f"Real collection cluster generated from {len(entries)} collected items."
 
-    # Threat name shown on customer reports — keep human-readable, no UUID leak.
-    # Job ID is still on the cover page and in the hunt-details table.
+    # Threat name shown on customer reports — keep human-readable.
+    # threats.name is unique, so scope it per-hunt (theme + short hunt id) to
+    # avoid colliding with prior hunts on the same theme AND to keep each
+    # threat's IoC set bounded to a single hunt (a shared canonical threat
+    # would accumulate IoCs across every hunt and blow up relationship loads).
+    threat_name = f"{theme.title()[:240]} ({str(job.id)[:8]})"
     threat = Threat(
-        name=theme.title()[:255],
+        name=threat_name,
         type=ThreatType.CAMPAIGN,
         description=threat_description,
         mitre_techniques=mitre_list,
         severity=Severity.MEDIUM,
         hunting_job_id=job.id,
-        iocs=all_iocs_for_threat,
     )
     session.add(threat)
     await session.flush()
 
+    # Link IoCs to the threat via the association table directly. Loading IoC
+    # ORM objects to populate threat.iocs would trigger a selectin load of the
+    # IoC.threats back-ref and an 8-table eager join across every touched IoC,
+    # which exceeds statement_timeout on large hunts.
+    if touched_ids:
+        from backend.models.associations import threat_iocs
+        assoc_rows = [{"threat_id": threat.id, "ioc_id": iid} for iid in touched_ids]
+        _ASSOC_BATCH = 10000
+        for i in range(0, len(assoc_rows), _ASSOC_BATCH):
+            await session.execute(
+                pg_insert(threat_iocs)
+                .values(assoc_rows[i : i + _ASSOC_BATCH])
+                .on_conflict_do_nothing()
+            )
+        await session.flush()
+
     # --- Phase 3: NLP pipeline (NER + SecBERT + clustering + RAG) ---
+    # Run inside a SAVEPOINT: NLP is non-fatal, but a DB error here would leave
+    # the session in an aborted-transaction state and break the correlation /
+    # report phases that follow. The nested transaction rolls back just this
+    # phase on failure, keeping the outer hunt transaction usable.
     nlp_result: dict = {}
     try:
-        nlp_result = await run_nlp_for_job(
-            session,
-            job=job,
-            entries=entries,
-            iocs=deduplicated_iocs,
-            theme=theme,
-        )
+        async with session.begin_nested():
+            nlp_result = await run_nlp_for_job(
+                session,
+                job=job,
+                entries=entries,
+                iocs=deduplicated_iocs,
+                theme=theme,
+            )
     except Exception as nlp_exc:
         nlp_result = {"error": str(nlp_exc)}
 
@@ -531,10 +588,17 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
     alerts_created = 0
     impacted_assets = 0
     platform = (job.params or {}).get("platform")
+    try:
+        period_days = int((job.params or {}).get("period_days")) if (job.params or {}).get("period_days") else None
+    except (TypeError, ValueError):
+        period_days = None
+    # Hypotheses loaded for query translation are reused to execute the patterns
+    # against the client's logs further down — load them once here.
+    hypothesis_rows: list = []
 
-    # Gap 3 — translate each hypothesis into a platform-native query so the
-    # analyst sees, per hypothesis, the exact query to run against the
-    # client's tool. Persisted on the job for the report; non-fatal.
+    # Gap 3 — translate each hypothesis into a platform-native reference query
+    # for the analyst. The automated pattern execution below still searches
+    # ingested client logs unless a connector implements native query execution.
     if platform and (job.params or {}).get("hypothesis_ids"):
         try:
             from backend.services.query_translator import translate as _translate_query
@@ -549,37 +613,70 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
 
             translated_queries: list[dict] = []
             if hyp_uuids:
-                hyp_rows = (await session.execute(
+                hypothesis_rows = list((await session.execute(
                     select(HuntHypothesis).where(HuntHypothesis.id.in_(hyp_uuids))
-                )).scalars().all()
-                for hyp in hyp_rows:
-                    q = _translate_query(hyp, platform)
+                )).scalars().all())
+                for hyp in hypothesis_rows:
+                    q = _translate_query(hyp, platform, period_days)
                     translated_queries.append({
                         "hypothesis_id": str(hyp.id),
                         "hypothesis": hyp.attack_name,
                         "mitre": hyp.mitre_technique_id,
                         "platform": platform,
                         "query": q,
+                        "execution_mode": "reference_only",
+                        "matching_backend": "ingested_log_keyword_search",
+                        "executed": False,
                     })
                     notes.append(
-                        f"[{platform}] query for '{hyp.attack_name}' ({hyp.mitre_technique_id}): "
+                        f"[{platform}] reference query for '{hyp.attack_name}' ({hyp.mitre_technique_id}) "
+                        f"(automated detections use ingested-log pattern matching): "
                         f"{q[:280]}"
                     )
             if translated_queries:
                 job.params["translated_queries"] = translated_queries
+                job.params["translated_query_execution"] = {
+                    "mode": "reference_only",
+                    "matching_backend": "ingested_log_keyword_search",
+                    "executed": False,
+                    "description": (
+                        "Platform-native queries are retained as analyst references; "
+                        "automated detections search the client's ingested logs."
+                    ),
+                }
                 flag_modified(job, "params")
         except Exception as _xlate_exc:
             notes.append(f"query translation for '{platform}' failed: {_xlate_exc}")
 
+    logs_ingested = 0
+    pattern_alerts_created = 0
+    pattern_stats: dict[str, int] = {
+        "patterns_evaluated": 0,
+        "patterns_skipped": 0,
+        "pattern_log_matches": 0,
+        "pattern_unique_log_matches": 0,
+        "pattern_duplicate_alerts_skipped": 0,
+    }
     if job.client_id is not None:
         if platform:
             from backend.services.ingestion.client_logs import collect_client_logs
             try:
-                await collect_client_logs(
-                    session,
-                    client_id=job.client_id,
-                    platform=platform,
+                async with session.begin_nested():
+                    collection_result = await collect_client_logs(
+                        session,
+                        client_id=job.client_id,
+                        platform=platform,
+                        period_days=period_days,
+                    )
+                # Surface what the platform collection actually pulled — previously
+                # the result (ingested count + notes) was discarded, so a hunt that
+                # collected real telemetry looked identical to one that collected
+                # nothing.
+                logs_ingested = int(collection_result.get("ingested_count") or 0)
+                notes.append(
+                    f"platform '{platform}' log collection: {logs_ingested} record(s) ingested"
                 )
+                notes.extend(collection_result.get("notes") or [])
             except Exception as _collect_exc:
                 notes.append(f"platform log collection for '{platform}' failed: {_collect_exc}")
 
@@ -591,7 +688,31 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
             threat=threat,
         )
         alerts_created = len(created_alerts)
-        impacted_assets = len({alert.asset_id for alert in created_alerts if alert.asset_id is not None})
+        matched_asset_ids = {alert.asset_id for alert in created_alerts if alert.asset_id is not None}
+
+        # Execute the selected attack patterns against the client's ingested logs
+        # so pattern selection actually drives detections (not just a rendered
+        # query in the report). Non-fatal: a failure here must not sink the hunt.
+        if hypothesis_rows:
+            try:
+                pattern_alerts, pattern_notes, pattern_stats = await run_hypothesis_hunts_for_client(
+                    session,
+                    client_id=job.client_id,
+                    hunting_job_id=job.id,
+                    hypotheses=hypothesis_rows,
+                    threat=threat,
+                    period_days=period_days,
+                )
+                pattern_alerts_created = len(pattern_alerts)
+                alerts_created += pattern_alerts_created
+                matched_asset_ids.update(
+                    alert.asset_id for alert in pattern_alerts if alert.asset_id is not None
+                )
+                notes.extend(pattern_notes)
+            except Exception as _pattern_exc:
+                notes.append(f"pattern execution against client logs failed: {_pattern_exc}")
+
+        impacted_assets = len(matched_asset_ids)
 
         # Run Sigma scan linked to this hunt so Sigma alerts appear in the report
         from backend.tasks.sigma_scan import run_sigma_scan_for_client as _sigma_scan
@@ -633,6 +754,8 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
             hunt_config_summary["focus_categories"] = focus_categories
         if extract_targets:
             hunt_config_summary["extract_targets"] = extract_targets
+        if ignored_extract_targets:
+            hunt_config_summary["ignored_extract_targets"] = ignored_extract_targets
 
         # Persist hunt state so the PDF generator (which opens its own
         # session) can read everything back. We deliberately do NOT call
@@ -644,7 +767,10 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
             "iocs_extracted": len(inserted),
             "iocs_seen_before": updated,
             "alerts_created": alerts_created,
+            "pattern_alerts_created": pattern_alerts_created,
+            **pattern_stats,
             "matched_assets": impacted_assets,
+            "logs_ingested": logs_ingested,
             "notes": notes,
             "nlp": nlp_result,
             **sync_summary,
@@ -664,6 +790,12 @@ async def _run_nlp_job(job: HuntingJob, session, entries: list[dict[str, str]], 
     extract_targets = list(job.params.get("extract_targets") or [])
     theme = _enrich_theme_from_focus(base_theme, focus_categories)
     allowed_types = _build_allowed_ioc_types(extract_targets)
+    ignored_extract_targets = _ignored_extract_targets(extract_targets)
+    if ignored_extract_targets:
+        notes.append(
+            "extract target(s) ignored because they do not map to IoC types: "
+            + ", ".join(ignored_extract_targets)
+        )
     raw_iocs: list[IoC] = []
     for entry in entries:
         raw_iocs.extend(_iocs_from_entry(entry, job.id, allowed_types))
@@ -855,6 +987,21 @@ async def _apply_hypothesis(job: HuntingJob, session) -> None:
     flag_modified(job, "params")
 
 
+async def _mark_hunt_ready_for_report(session, job_id: UUID, report_id: UUID) -> None:
+    """Mark hunt phases successful before report rendering reads job state."""
+    job = (await session.execute(
+        select(HuntingJob).where(HuntingJob.id == job_id)
+    )).scalar_one_or_none()
+    if job is None:
+        return
+    job.status = JobStatus.SUCCESS
+    job.finished_at = datetime.now(timezone.utc)
+    summary = job.result_summary or {}
+    summary["report_id"] = str(report_id)
+    job.result_summary = summary
+    flag_modified(job, "result_summary")
+
+
 async def run_hunting_job(job_id: UUID) -> None:
     """Run a hunting job end-to-end.
 
@@ -868,8 +1015,11 @@ async def run_hunting_job(job_id: UUID) -> None:
          "InterfaceError: connection is closed" error that appeared when long-
          running hunts ended on a connection that Postgres had killed via
          `idle_in_transaction_session_timeout`.
-      4. Session B: opens inside generate_report_pdf, renders the PDF, commits.
-      5. Session C: writes the final job.status + result_summary.report_id.
+      4. Session B: marks the hunt phases SUCCESS so report content does not
+         snapshot a stale RUNNING status.
+      5. Session C: opens inside generate_report_pdf, renders the PDF, commits.
+      6. Session D: writes the final job.status, flipping to FAILED if PDF
+         generation failed.
     """
     report_id: UUID | None = None
     pdf_error: str | None = None
@@ -932,10 +1082,14 @@ async def run_hunting_job(job_id: UUID) -> None:
             await session.commit()
             return  # Hunt phases failed — no PDF to render.
 
-    # ── PDF generation (session B, fresh connection) ────────────────────────
+    # ── PDF generation (sessions B/C, fresh connections) ────────────────────
     if report_id is not None:
         # Drop every connection in the pool so the PDF render starts on a
         # connection that has NOT been sitting idle for the hunt's duration.
+        await engine.dispose()
+        async with AsyncSessionLocal() as session:
+            await _mark_hunt_ready_for_report(session, job_id, report_id)
+            await session.commit()
         await engine.dispose()
         try:
             from backend.tasks.report_gen import generate_report_pdf
@@ -944,7 +1098,7 @@ async def run_hunting_job(job_id: UUID) -> None:
             pdf_error = f"PDF generation failed: {pdf_exc}"
             final_status = JobStatus.FAILED
 
-    # ── Final job + report writeback (session C, also fresh) ────────────────
+    # ── Final job + report writeback (session D, also fresh) ────────────────
     await engine.dispose()
     async with AsyncSessionLocal() as session:
         final_job = (await session.execute(

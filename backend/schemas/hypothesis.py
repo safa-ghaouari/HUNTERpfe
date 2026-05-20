@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class MitreTechniqueItem(BaseModel):
@@ -20,9 +20,17 @@ class HypothesisCreate(BaseModel):
     observable_type: str | None = None
     attack_category: str = Field(default="other", min_length=2, max_length=64)
     observable_types: list[str] = Field(default_factory=list)
-    search_keywords: list[str] = Field(default_factory=list)
+    search_keywords: list[str] = Field(min_length=1)
     severity_hint: str = Field(default="high")
     client_id: uuid.UUID | None = None
+
+    @field_validator("search_keywords")
+    @classmethod
+    def require_search_keywords(cls, value: list[str]) -> list[str]:
+        cleaned = [str(item).strip() for item in value if str(item).strip()]
+        if not cleaned:
+            raise ValueError("At least one search keyword is required.")
+        return cleaned
 
 
 class HypothesisResponse(BaseModel):

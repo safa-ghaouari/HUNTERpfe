@@ -639,8 +639,8 @@ export default function PortalShell({ title, subtitle, role, user, items, active
     function loadAlerts() {
       import("../api/alertsApi")
         .then((m) => (role === "admin_soc"
-          ? m.alerts.list({ status: "OPEN", limit: 200 })
-          : m.alerts.clientList({ status: "OPEN", limit: 200 })))
+          ? m.alerts.list({ status: "open", limit: 200 })
+          : m.alerts.clientList({ status: "open", limit: 200 })))
         .then((r) => { if (!cancelled) setOpenAlerts(r.data || []); })
         .catch(() => { if (!cancelled) setOpenAlerts([]); });
     }

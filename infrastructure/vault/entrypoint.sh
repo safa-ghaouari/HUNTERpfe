@@ -3,7 +3,11 @@
 # Secrets are populated from env vars on every start (idempotent KV puts).
 
 INIT_FILE="/vault/data/.vault-init.json"
-CUSTOM_TOKEN="${VAULT_DEV_ROOT_TOKEN_ID:-hunter-vault-root-token-2026}"
+if [ -n "${VAULT_SERVICE_TOKEN_FILE:-}" ] && [ -f "$VAULT_SERVICE_TOKEN_FILE" ]; then
+    CUSTOM_TOKEN="$(cat "$VAULT_SERVICE_TOKEN_FILE")"
+else
+    CUSTOM_TOKEN="${VAULT_SERVICE_TOKEN_ID:-${VAULT_DEV_ROOT_TOKEN_ID:-hunter-vault-root-token-2026}}"
+fi
 
 # Clear any env-injected VAULT_TOKEN so it doesn't interfere with vault CLI calls
 unset VAULT_TOKEN
@@ -32,11 +36,26 @@ fi
 # ── 4. Unseal if sealed ────────────────────────────────────────────────────
 SEALED=$(curl -s http://127.0.0.1:8200/v1/sys/seal-status | jq -r '.sealed')
 if [ "$SEALED" = "true" ]; then
-    echo "[vault] Unsealing (requires 2 of 3 keys)..."
-    UNSEAL_KEY_0=$(jq -r '.unseal_keys_b64[0]' "$INIT_FILE")
-    UNSEAL_KEY_1=$(jq -r '.unseal_keys_b64[1]' "$INIT_FILE")
-    vault operator unseal "$UNSEAL_KEY_0" > /dev/null
-    vault operator unseal "$UNSEAL_KEY_1" > /dev/null
+    UNSEAL_THRESHOLD=$(jq -r '.unseal_threshold // 1' "$INIT_FILE")
+    UNSEAL_KEY_COUNT=$(jq -r '.unseal_keys_b64 | length' "$INIT_FILE")
+    if [ "$UNSEAL_KEY_COUNT" -lt "$UNSEAL_THRESHOLD" ]; then
+        echo "[vault] ERROR: init file has $UNSEAL_KEY_COUNT unseal keys but threshold is $UNSEAL_THRESHOLD." >&2
+        kill "$VAULT_PID"
+        exit 1
+    fi
+
+    echo "[vault] Unsealing (requires $UNSEAL_THRESHOLD of $UNSEAL_KEY_COUNT keys)..."
+    i=0
+    while [ "$i" -lt "$UNSEAL_THRESHOLD" ]; do
+        UNSEAL_KEY=$(jq -r ".unseal_keys_b64[$i] // empty" "$INIT_FILE")
+        if [ -z "$UNSEAL_KEY" ]; then
+            echo "[vault] ERROR: unseal key $i is missing." >&2
+            kill "$VAULT_PID"
+            exit 1
+        fi
+        vault operator unseal "$UNSEAL_KEY" > /dev/null
+        i=$((i + 1))
+    done
     echo "[vault] Unsealed."
 fi
 
@@ -44,21 +63,22 @@ fi
 export VAULT_TOKEN=$(jq -r '.root_token' "$INIT_FILE")
 
 # ── 6. Enable KV v2 mounts (idempotent) ───────────────────────────────────
-if vault secrets enable -path=secret kv-v2 >/dev/null 2>&1; then
-    echo "[vault] KV v2 (secret) enabled."
-else
-    echo "[vault] KV v2 (secret) already enabled."
-fi
+_ensure_kv_mount() {
+    mount_path="$1"
+    if vault secrets list -format=json | jq -e --arg path "$mount_path/" '.[$path]' >/dev/null; then
+        echo "[vault] KV v2 ($mount_path) already enabled."
+        return
+    fi
+    vault secrets enable -path="$mount_path" kv-v2 >/dev/null
+    echo "[vault] KV v2 ($mount_path) enabled."
+}
 
-if vault secrets enable -path=hunter kv-v2 >/dev/null 2>&1; then
-    echo "[vault] KV v2 (hunter) enabled."
-else
-    echo "[vault] KV v2 (hunter) already enabled."
-fi
+_ensure_kv_mount "secret"
+_ensure_kv_mount "hunter"
 
 # ── 7. Ensure our fixed service token exists ──────────────────────────────
 if vault token lookup "$CUSTOM_TOKEN" > /dev/null 2>&1; then
-    echo "[vault] Service token OK: $CUSTOM_TOKEN"
+    echo "[vault] Service token OK."
 else
     vault token create \
         -id="$CUSTOM_TOKEN" \
@@ -67,7 +87,7 @@ else
         -no-default-policy \
         -ttl=8760h \
         > /dev/null
-    echo "[vault] Service token created: $CUSTOM_TOKEN"
+    echo "[vault] Service token created."
 fi
 
 # ── 8. Populate secrets from environment (idempotent) ─────────────────────

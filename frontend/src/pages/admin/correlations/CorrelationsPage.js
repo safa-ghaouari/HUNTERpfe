@@ -69,6 +69,7 @@ export default function CorrelationsPage() {
     return (
       (c.matched_value || "").toLowerCase().includes(q) ||
       (c.match_type   || "").toLowerCase().includes(q) ||
+      (c.client_name  || "").toLowerCase().includes(q) ||
       (c.source_external || "").toLowerCase().includes(q)
     );
   });
@@ -104,14 +105,15 @@ export default function CorrelationsPage() {
                rowKey="id"
                rows={filtered}
                columns={[
-                 { key: "matched_value",  label: "Matched value",    render: (v) => <code style={{ fontSize: ".82rem" }}>{v || "—"}</code> },
+                 { key: "client_name",    label: "Client",           render: (v) => v || "—" },
+                 { key: "matched_value",  label: "Indicator (IoC)",  render: (v) => <code style={{ fontSize: ".82rem" }}>{v || "—"}</code> },
                  { key: "match_type",     label: "Type",             render: (v) => v || "—" },
-                 { key: "severity",       label: "Severity",         render: (v) => <CorrelationSeverityBadge severity={v} /> },
-                 { key: "risk_score",     label: "Risk score",       render: (v) => <RiskScoreBadge score={v} /> },
+                 { key: "source_external",label: "Collected from (CTI)",  render: (v) => v || "—" },
+                 { key: "source_internal",label: "Seen in client data",   render: (v) => v ? <code style={{ fontSize: ".78rem" }}>{v}</code> : "—" },
+                 { key: "risk_score",     label: "Match score",      render: (v) => <RiskScoreBadge score={v} /> },
                  { key: "confidence",     label: "Confidence",       render: (v) => v != null ? `${v}%` : "—" },
-                 { key: "frequency",      label: "Frequency",        render: (v) => v ?? "—" },
-                 { key: "source_external",label: "External source",  render: (v) => v || "—" },
-                 { key: "first_seen",     label: "First seen",       render: fdt },
+                 { key: "severity",       label: "Severity",         render: (v) => <CorrelationSeverityBadge severity={v} /> },
+                 { key: "frequency",      label: "Hits",             render: (v) => v ?? "—" },
                  { key: "last_seen",      label: "Last seen",        render: fdt },
                ]}
                onRowClick={(row) => navigate(`/admin/correlations/${row.id}`)}

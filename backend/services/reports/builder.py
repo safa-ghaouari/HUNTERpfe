@@ -12,10 +12,11 @@ from datetime import date, datetime, timezone
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from backend.models.associations import hunt_ioc_links
 from backend.models.alert import Alert
 from backend.models.asset import Asset
 from backend.models.correlation import CorrelationFinding
@@ -217,7 +218,16 @@ async def _load_iocs(session: AsyncSession, report: Report) -> list[IoC]:
         return []
     statement = (
         select(IoC)
-        .where(IoC.hunting_job_id == report.hunting_job_id)
+        .where(
+            or_(
+                IoC.hunting_job_id == report.hunting_job_id,
+                IoC.id.in_(
+                    select(hunt_ioc_links.c.ioc_id).where(
+                        hunt_ioc_links.c.hunting_job_id == report.hunting_job_id
+                    )
+                ),
+            )
+        )
         .order_by(IoC.last_seen_at.desc())
         .limit(500)
     )

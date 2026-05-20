@@ -45,13 +45,15 @@ async def _correlate(client_id: str, hunting_job_id: str | None) -> dict:
 async def _sync_all_clients() -> dict:
     from sqlalchemy import select
     from backend.db.database import AsyncSessionLocal
-    from backend.models.secureworks import SecureworksConfig
+    from backend.models.client_integration import ClientIntegration
     from backend.tasks.secureworks_tasks import sync_secureworks_recent
 
     async with AsyncSessionLocal() as session:
-        stmt = select(SecureworksConfig).where(SecureworksConfig.enabled == True)
-        configs = (await session.execute(stmt)).scalars().all()
-        client_ids = [str(c.client_id) for c in configs]
+        stmt = select(ClientIntegration.client_id).where(
+            ClientIntegration.platform == "secureworks",
+            ClientIntegration.is_enabled == True,
+        )
+        client_ids = [str(cid) for cid in (await session.execute(stmt)).scalars().all()]
 
     for client_id in client_ids:
         try:

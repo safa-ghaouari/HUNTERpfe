@@ -16,6 +16,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.config import settings
+from backend.integrations.vault_client import read_secret
+from backend.models.client_integration import ClientIntegration
 from backend.models.connectors import ClientConnector, ClientEnvironment, ConnectorAuthProfile
 from backend.models.enums import JobType
 from backend.models.hunting_job import HuntingJob
@@ -27,6 +29,7 @@ from backend.services.health import (
     STATUS_UNAVAILABLE,
     build_deep_health,
 )
+from backend.services.integration_catalog import PLATFORM_CATALOG
 from backend.services.secrets import sanitize_secret_data
 
 
@@ -122,6 +125,11 @@ def _selected_connector_ids(params: dict[str, Any]) -> set[UUID]:
     return selected
 
 
+def _selected_platform(params: dict[str, Any]) -> str | None:
+    platform = str(params.get("platform") or "").strip().lower()
+    return platform or None
+
+
 def _profile_weight(profile: str) -> str:
     return PROFILE_WEIGHTS.get(profile, "light")
 
@@ -180,6 +188,38 @@ def _credential_status(
     if auth_profile is None and ("generic_rest" in template_key or template_key == "api"):
         return "unspecified"
     return "missing"
+
+
+def _integration_display_name(platform: str) -> str:
+    catalog = PLATFORM_CATALOG.get(platform) or {}
+    return str(catalog.get("display_name") or platform)
+
+
+def _integration_category(platform: str) -> str | None:
+    catalog = PLATFORM_CATALOG.get(platform) or {}
+    category = catalog.get("category")
+    return str(category) if category else None
+
+
+def _integration_credential_status(integration: ClientIntegration, platform: str) -> str:
+    if not integration.vault_path:
+        return "missing"
+
+    try:
+        secret = read_secret(integration.vault_path) or {}
+    except Exception:
+        return "unavailable"
+
+    required_fields = [
+        str(field.get("key"))
+        for field in (PLATFORM_CATALOG.get(platform) or {}).get("secret_fields", [])
+        if field.get("required") and field.get("key")
+    ]
+    if required_fields and not all(str(secret.get(field) or "").strip() for field in required_fields):
+        return "missing"
+    if not required_fields and not any(str(value or "").strip() for value in secret.values()):
+        return "missing"
+    return "configured"
 
 
 def _profile_sets_from_options(params: dict[str, Any], job_type: JobType) -> tuple[set[str], set[str], list[str], list[str]]:
@@ -321,6 +361,38 @@ async def _load_connector_runtime_info(
     return runtime_infos, explicit_selection, notes
 
 
+async def _load_selected_client_integration(
+    session: AsyncSession,
+    job: HuntingJob,
+) -> tuple[ClientIntegration | None, list[str], list[str]]:
+    params = job.params or {}
+    platform = _selected_platform(params)
+    if platform is None:
+        return None, [], []
+    if job.client_id is None:
+        return None, [], [f"Selected platform '{platform}' requires a client-scoped hunt."]
+
+    integration = (
+        await session.execute(
+            select(ClientIntegration).where(
+                ClientIntegration.client_id == job.client_id,
+                ClientIntegration.platform == platform,
+            )
+        )
+    ).scalar_one_or_none()
+    if integration is None:
+        return (
+            None,
+            [],
+            [f"Selected platform '{platform}' is not configured for this client."],
+        )
+    return (
+        integration,
+        [f"{_integration_display_name(platform)} is selected through the client integrations portal."],
+        [],
+    )
+
+
 async def build_hunt_execution_plan(session: AsyncSession, hunt_id: UUID) -> dict[str, Any]:
     job = await session.get(HuntingJob, hunt_id)
     if job is None:
@@ -330,6 +402,9 @@ async def build_hunt_execution_plan(session: AsyncSession, hunt_id: UUID) -> dic
     required_profiles, optional_profiles, reasons, warnings = _profile_sets_from_options(params, job.type)
     connectors, explicit_selection, connector_notes = await _load_connector_runtime_info(session, job)
     reasons.extend(connector_notes)
+    integration, integration_notes, platform_issues = await _load_selected_client_integration(session, job)
+    reasons.extend(integration_notes)
+    warnings.extend(platform_issues)
 
     selected_connectors: list[dict[str, Any]] = []
     external_connectors: list[str] = []
@@ -360,6 +435,26 @@ async def build_hunt_execution_plan(session: AsyncSession, hunt_id: UUID) -> dic
             }
         )
 
+    if integration is not None:
+        platform = _selected_platform(params) or integration.platform
+        display_name = _integration_display_name(platform)
+        external_connectors.append(display_name)
+        selected_connectors.append(
+            {
+                "connector_id": integration.id,
+                "name": display_name,
+                "template_name": display_name,
+                "vendor": "Secureworks" if platform == "secureworks" else None,
+                "category": _integration_category(platform),
+                "connection_mode": "CLIENT_INTEGRATION",
+                "status": "disabled" if not integration.is_enabled else integration.status,
+                "required_profiles": [],
+                "external": True,
+                "credential_status": _integration_credential_status(integration, platform),
+                "explicitly_selected": True,
+            }
+        )
+
     for profile in required_profiles:
         local_tools.update(PROFILE_LOCAL_TOOLS.get(profile, []))
 
@@ -385,6 +480,7 @@ async def build_hunt_execution_plan(session: AsyncSession, hunt_id: UUID) -> dic
             "warnings": sorted(set(warnings)),
             "reasons": reasons,
             "selected_connectors": selected_connectors,
+            "platform_issues": platform_issues,
             "profile_weights": {profile: _profile_weight(profile) for profile in sorted(required_profiles | optional_profiles)},
         }
     )
@@ -422,16 +518,27 @@ async def build_hunt_preflight(session: AsyncSession, hunt_id: UUID) -> dict[str
         if not settings.resolved_celery_broker_url or not settings.resolved_celery_result_backend:
             blocking.append("Celery broker/result backend configuration is missing.")
 
+    for issue in plan.get("platform_issues", []):
+        blocking.append(issue)
+
     for connector in plan["selected_connectors"]:
         name = connector["name"]
         status = connector["status"]
         credential_status = connector["credential_status"]
         explicit = connector["explicitly_selected"]
-        if status == "disabled":
-            message = f"Connector '{name}' is disabled."
+        if status in {"disabled", "unconfigured"}:
+            message = f"Connector '{name}' is disabled or unconfigured."
             blocking.append(message) if explicit else warnings.append(message)
+        elif status == "error":
+            message = f"Connector '{name}' is currently reporting an error."
+            blocking.append(message) if explicit else warnings.append(message)
+        elif status == "unknown" and explicit:
+            warnings.append(f"Connector '{name}' has not been tested recently.")
         if credential_status == "missing":
             message = f"Connector '{name}' credentials are missing or invalid."
+            blocking.append(message) if explicit else warnings.append(message)
+        elif credential_status == "unavailable":
+            message = f"Connector '{name}' credentials could not be read from Vault."
             blocking.append(message) if explicit else warnings.append(message)
         elif credential_status == "legacy_fallback":
             warnings.append(

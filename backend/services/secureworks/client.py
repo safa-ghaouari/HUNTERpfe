@@ -30,10 +30,8 @@ from backend.services.secureworks.exceptions import (
 )
 from backend.services.secureworks.queries import (
     ALERTS_QUERY,
-    ENTITIES_QUERY,
     INVESTIGATION_DETAILS_QUERY,
     INVESTIGATIONS_QUERY,
-    OBSERVABLE_SEARCH_QUERY,
     TEST_CONNECTION_QUERY,
 )
 from backend.services.secrets import sanitize_error_message
@@ -47,6 +45,132 @@ _REGION_URLS: dict[str, str] = {
     "EU1": "https://api.echo.taegis.secureworks.com",
     "EU2": "https://api.golf.taegis.secureworks.com",
 }
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Schema adapters: new Taegis response → legacy shape the mapper expects
+# ─────────────────────────────────────────────────────────────────────────────
+
+_INV_PRIORITY_TO_SEVERITY: dict[int, str] = {
+    1: "critical", 2: "high", 3: "medium", 4: "low", 5: "low",
+}
+
+
+def _build_alerts_cql(start: datetime | None, end: datetime | None) -> str:
+    # Taegis CQL only accepts relative EARLIEST (e.g. -7d / -24h / -30m) and
+    # does not accept LATEST or absolute timestamps. Convert start_time into a
+    # relative offset from now; end_time is ignored (defaults to "now").
+    offset = _relative_earliest(start) if start else "-7d"
+    return f"FROM alert EARLIEST={offset}"
+
+
+def _build_investigations_cql(start: datetime | None, end: datetime | None) -> str:
+    if start:
+        return f"EARLIEST={_relative_earliest(start)}"
+    return ""
+
+
+def _relative_earliest(dt: datetime) -> str:
+    """Convert an absolute past datetime into Taegis CQL relative offset."""
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    delta = datetime.now(timezone.utc) - dt
+    minutes = max(int(delta.total_seconds() // 60), 1)
+    if minutes >= 60 * 24:
+        return f"-{max(minutes // (60 * 24), 1)}d"
+    if minutes >= 60:
+        return f"-{max(minutes // 60, 1)}h"
+    return f"-{minutes}m"
+
+
+def _ts_to_iso(ts: dict | None) -> str | None:
+    """Taegis Timestamp `{seconds, nanos}` → ISO 8601 UTC string."""
+    if not ts or not isinstance(ts, dict):
+        return None
+    sec = ts.get("seconds")
+    if sec is None:
+        return None
+    try:
+        return datetime.fromtimestamp(int(sec), tz=timezone.utc).isoformat()
+    except (TypeError, ValueError, OSError):
+        return None
+
+
+def _severity_bucket(value: float | None) -> str | None:
+    """Map Taegis severity float (0.0–1.0) to a coarse label."""
+    if value is None:
+        return None
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return None
+    if v >= 0.8:
+        return "critical"
+    if v >= 0.6:
+        return "high"
+    if v >= 0.3:
+        return "medium"
+    return "low"
+
+
+def _normalize_alert(raw: dict[str, Any]) -> dict[str, Any]:
+    """Convert an Alert2 response into the legacy shape the mapper consumes."""
+    if not raw:
+        return {}
+    md = raw.get("metadata") or {}
+    severity_val = md.get("severity")
+    return {
+        "id": raw.get("id"),
+        "headline": md.get("title"),
+        "description": md.get("description"),
+        "severity": {"value": _severity_bucket(severity_val) or severity_val},
+        "status": {"value": raw.get("status")},
+        "confidence": {"value": md.get("confidence")},
+        "createdAt": _ts_to_iso(md.get("created_at")),
+        "updatedAt": _ts_to_iso(md.get("updated_at")),
+        "events": [],  # entities are no longer top-level in the response
+        "tags": raw.get("tags") or [],
+        "attack_technique_ids": raw.get("attack_technique_ids") or [],
+        "threat_score": raw.get("threat_score"),
+        "priority_value": (raw.get("priority") or {}).get("value"),
+        "sensor_types": raw.get("sensor_types") or [],
+        "_raw": raw,
+    }
+
+
+def _normalize_investigation(raw: dict[str, Any]) -> dict[str, Any]:
+    """Convert an InvestigationV2 response into the legacy shape."""
+    if not raw:
+        return {}
+    priority = raw.get("priority")
+    try:
+        priority_int = int(priority) if priority is not None else None
+    except (TypeError, ValueError):
+        priority_int = None
+    return {
+        "id": raw.get("id"),
+        "shortId": raw.get("shortId"),
+        "title": raw.get("title"),
+        "description": raw.get("keyFindings"),
+        "keyFindings": raw.get("keyFindings"),
+        "status": raw.get("status"),
+        "type": raw.get("type"),
+        "severity": _INV_PRIORITY_TO_SEVERITY.get(priority_int) if priority_int else None,
+        "priority": priority_int,
+        "tags": raw.get("tags") or [],
+        "createdAt": raw.get("createdAt"),
+        "updatedAt": raw.get("updatedAt"),
+        "archivedAt": raw.get("archivedAt"),
+        "closeReason": raw.get("closeReason"),
+        "alertsEvidenceCount": raw.get("alertsEvidenceCount"),
+        "eventsEvidenceCount": raw.get("eventsEvidenceCount"),
+        "assetsEvidenceCount": raw.get("assetsEvidenceCount"),
+        "alerts": [
+            {"id": e.get("alertId"), "headline": None}
+            for e in (raw.get("alertsEvidence") or [])
+        ],
+        "_raw": raw,
+    }
 
 
 def _build_session(verify_ssl: bool = True, timeout: int = 30) -> requests.Session:
@@ -212,13 +336,13 @@ class SecureworksClient:
             return {"status": "ok", "mode": "demo", "region": self.region}
         try:
             data = self.graphql_query(TEST_CONNECTION_QUERY)
-            user = data.get("currentUser") or {}
+            subject = data.get("currentSubject") or {}
             return {
                 "status": "ok",
                 "mode": "live",
                 "region": self.region,
-                "user_id": user.get("id"),
-                "email": user.get("email"),
+                "user_id": subject.get("id"),
+                "email": subject.get("id"),
             }
         except SecureworksAuthError as exc:
             return {"status": "error", "message": sanitize_error_message(exc)}
@@ -261,21 +385,24 @@ class SecureworksClient:
             self._ensure_demo_allowed()
             return self._load_demo_file("alerts.json")
 
-        variables: dict[str, Any] = {"limit": min(limit, 100), "offset": 0}
-        if start_time:
-            variables["fromDate"] = start_time.isoformat()
-        if end_time:
-            variables["toDate"] = end_time.isoformat()
-
+        page_size = min(limit, 100)
+        offset = 0
         all_alerts: list[dict] = []
         while True:
-            data = self.graphql_query(ALERTS_QUERY, variables)
-            result = (data.get("alertsServiceSearch") or {})
-            alerts = result.get("alerts") or []
-            all_alerts.extend(alerts)
-            if len(alerts) < variables["limit"] or len(all_alerts) >= limit:
+            in_arg: dict[str, Any] = {
+                "cql_query": _build_alerts_cql(start_time, end_time),
+                "limit": page_size,
+                "offset": offset,
+            }
+            data = self.graphql_query(ALERTS_QUERY, {"in": in_arg})
+            container = ((data.get("alertsServiceSearch") or {}).get("alerts") or {})
+            page = container.get("list") or []
+            all_alerts.extend(_normalize_alert(a) for a in page)
+            # Taegis does not reliably populate next_offset (often returns 0),
+            # so advance the offset manually by the page size.
+            if not page or len(page) < page_size or len(all_alerts) >= limit:
                 break
-            variables["offset"] = variables.get("offset", 0) + variables["limit"]
+            offset += page_size
         return all_alerts[:limit]
 
     # ------------------------------------------------------------------
@@ -293,21 +420,22 @@ class SecureworksClient:
             self._ensure_demo_allowed()
             return self._load_demo_file("investigations.json")
 
-        variables: dict[str, Any] = {"limit": min(limit, 100), "offset": 0}
-        if start_time:
-            variables["fromDate"] = start_time.isoformat()
-        if end_time:
-            variables["toDate"] = end_time.isoformat()
-
+        per_page = min(limit, 100)
+        page = 1
         all_investigations: list[dict] = []
         while True:
-            data = self.graphql_query(INVESTIGATIONS_QUERY, variables)
-            result = (data.get("investigationsSearch") or {})
-            investigations = result.get("investigations") or []
-            all_investigations.extend(investigations)
-            if len(investigations) < variables["limit"] or len(all_investigations) >= limit:
+            args = {
+                "cql": _build_investigations_cql(start_time, end_time),
+                "page": page,
+                "perPage": per_page,
+            }
+            data = self.graphql_query(INVESTIGATIONS_QUERY, {"arguments": args})
+            container = data.get("investigationsV2") or {}
+            page_items = container.get("investigations") or []
+            all_investigations.extend(_normalize_investigation(i) for i in page_items)
+            if not page_items or len(page_items) < per_page or len(all_investigations) >= limit:
                 break
-            variables["offset"] = variables.get("offset", 0) + variables["limit"]
+            page += 1
         return all_investigations[:limit]
 
     def get_investigation_by_id(self, investigation_id: str) -> dict[str, Any] | None:
@@ -315,12 +443,21 @@ class SecureworksClient:
             self._ensure_demo_allowed()
             investigations = self._load_demo_file("investigations.json")
             return next((i for i in investigations if str(i.get("id")) == investigation_id), None)
-        data = self.graphql_query(INVESTIGATION_DETAILS_QUERY, {"id": investigation_id})
-        return data.get("investigationById")
+        data = self.graphql_query(
+            INVESTIGATION_DETAILS_QUERY,
+            {"arguments": {"id": investigation_id}},
+        )
+        raw = data.get("investigationV2")
+        return _normalize_investigation(raw) if raw else None
 
     # ------------------------------------------------------------------
-    # Entities
+    # Entities / observables
     # ------------------------------------------------------------------
+    # The current Taegis schema no longer exposes standalone entitiesSearch /
+    # observableSearch queries — entities are embedded inside alerts (see
+    # Alert2.key_entities / source_entities / target_entities). These methods
+    # are kept as no-ops so legacy callers don't break; the mapper extracts
+    # observable values from alert descriptions instead.
 
     def get_entities(
         self,
@@ -332,38 +469,13 @@ class SecureworksClient:
         if self.mode == "demo":
             self._ensure_demo_allowed()
             return self._load_demo_file("entities.json")
-
-        variables: dict[str, Any] = {"limit": min(limit, 100), "offset": 0}
-        if start_time:
-            variables["fromDate"] = start_time.isoformat()
-        if end_time:
-            variables["toDate"] = end_time.isoformat()
-
-        all_entities: list[dict] = []
-        while True:
-            data = self.graphql_query(ENTITIES_QUERY, variables)
-            result = (data.get("entitiesSearch") or {})
-            entities = result.get("entities") or []
-            all_entities.extend(entities)
-            if len(entities) < variables["limit"] or len(all_entities) >= limit:
-                break
-            variables["offset"] = variables.get("offset", 0) + variables["limit"]
-        return all_entities[:limit]
-
-    # ------------------------------------------------------------------
-    # Observable search
-    # ------------------------------------------------------------------
+        return []
 
     def search_observable(self, value: str) -> dict[str, Any] | None:
         if self.mode == "demo":
             self._ensure_demo_allowed()
             return {"value": value, "malicious": True, "confidence": 80}
-        try:
-            data = self.graphql_query(OBSERVABLE_SEARCH_QUERY, {"value": value})
-            results = data.get("observableSearch") or []
-            return results[0] if results else None
-        except Exception:
-            return None
+        return None
 
 
 def build_client_from_config(

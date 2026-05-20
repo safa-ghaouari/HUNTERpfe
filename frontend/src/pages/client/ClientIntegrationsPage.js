@@ -47,10 +47,10 @@ function IntegrationForm({ entry, onSave, onCancel }) {
     };
     try {
       await integrations.save(platform, payload);
-      toast.success(`${display_name} saved.`);
+      toast(`${display_name} saved.`, "success");
       onSave();
     } catch (e) {
-      toast.error(e.response?.data?.detail || "Failed to save integration.");
+      toast(e.response?.data?.detail || "Failed to save integration.", "error");
     } finally {
       setSaving(false);
     }
@@ -219,10 +219,10 @@ function IntegrationCard({ entry, onConfigure, onDisable, onTested }) {
     setDisabling(true);
     try {
       await integrations.remove(platform);
-      toast.success(`${display_name} disconnected.`);
+      toast(`${display_name} disconnected.`, "success");
       onDisable();
     } catch (e) {
-      toast.error(e.response?.data?.detail || "Failed to disconnect.");
+      toast(e.response?.data?.detail || "Failed to disconnect.", "error");
     } finally {
       setDisabling(false);
     }
@@ -233,13 +233,13 @@ function IntegrationCard({ entry, onConfigure, onDisable, onTested }) {
     try {
       const r = await integrations.test(platform);
       if (r.data.status === "ok") {
-        toast.success(r.data.message || `${display_name} connection OK.`);
+        toast(r.data.message || `${display_name} connection OK.`, "success");
       } else {
-        toast.error(r.data.message || `${display_name} test failed.`);
+        toast(r.data.message || `${display_name} test failed.`, "error");
       }
       onTested && onTested();
     } catch (e) {
-      toast.error(e.response?.data?.detail || `${display_name} test failed.`);
+      toast(e.response?.data?.detail || `${display_name} test failed.`, "error");
     } finally {
       setTesting(false);
     }

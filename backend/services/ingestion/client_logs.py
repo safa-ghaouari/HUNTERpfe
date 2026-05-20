@@ -1,6 +1,6 @@
 import asyncio
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
@@ -165,6 +165,9 @@ async def _collect_via_client_integration(
     *,
     client_id: UUID,
     platform: str,
+    start_time: datetime | None = None,
+    end_time: datetime | None = None,
+    limit: int = 200,
 ) -> dict:
     """Pull data via a ClientIntegration the client configured.
 
@@ -220,14 +223,23 @@ async def _collect_via_client_integration(
     errors: list[str] = []
     for data_type in data_types:
         try:
-            raw_records = await asyncio.to_thread(implementation.collect_data, data_type)
+            raw_records = await asyncio.to_thread(
+                implementation.collect_data,
+                data_type,
+                start_time=start_time,
+                end_time=end_time,
+            )
         except Exception as exc:
             errors.append(f"{data_type}: {sanitize_error_message(exc)}")
             continue
         for raw in raw_records or []:
+            if len(collected_logs) >= limit:
+                break
             entry = _raw_to_client_log_entry(raw, platform=platform, data_type=data_type)
             if entry is not None:
                 collected_logs.append(entry)
+        if len(collected_logs) >= limit:
+            break
 
     if not collected_logs:
         if errors:
@@ -292,6 +304,7 @@ async def collect_client_logs(
     client_id: UUID,
     payload: ClientLogCollectionRequest | None = None,
     platform: str | None = None,
+    period_days: int | None = None,
 ) -> dict:
     # ── Platform fast-path: pull directly from a ClientIntegration ────────────
     if platform is not None:
@@ -301,25 +314,22 @@ async def collect_client_logs(
             client_id,
         )
         limit = payload.limit if payload is not None else 200
+        end_time = datetime.now(timezone.utc)
+        start_time = end_time - timedelta(days=period_days) if period_days else None
 
         if platform == "secureworks":
-            config, _secrets = await _resolve_integration(session, client_id, platform)
-            vault_path_row = (await session.execute(
-                select(ClientIntegration.vault_path).where(
-                    ClientIntegration.client_id == client_id,
-                    ClientIntegration.platform == platform,
-                )
-            )).scalar_one_or_none()
-            api_base_url = config.get("api_base_url") or config.get("url")
-            alerts = await asyncio.to_thread(
-                pull_alerts_for_client,
-                vault_path_row,
-                api_base_url,
+            # Route through the modern SecureworksConnector so region +
+            # tenant_id from ClientIntegration.config reach the real Taegis
+            # GraphQL client (legacy pull_alerts_for_client doesn't support
+            # tenant_id and uses hardcoded base URLs).
+            return await _collect_via_client_integration(
+                session,
+                client_id=client_id,
+                platform=platform,
+                start_time=start_time,
+                end_time=end_time,
+                limit=limit,
             )
-            secureworks_logs = build_secureworks_log_records(
-                alerts, limit=limit, source_name=platform, event_type="secureworks_alert",
-            )
-            collected_logs = [ClientLogEntry.model_validate(item) for item in secureworks_logs]
 
         elif platform == "openvas":
             config, _secrets = await _resolve_integration(session, client_id, platform)
@@ -348,7 +358,12 @@ async def collect_client_logs(
 
         else:
             return await _collect_via_client_integration(
-                session, client_id=client_id, platform=platform
+                session,
+                client_id=client_id,
+                platform=platform,
+                start_time=start_time,
+                end_time=end_time,
+                limit=limit,
             )
 
         if not collected_logs:

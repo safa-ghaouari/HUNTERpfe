@@ -5,10 +5,15 @@ from datetime import date
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
+import pytest
+
 from backend.api.routes.reports import router as reports_router
+from backend.models.associations import hunt_ioc_links
 from backend.models.client import Client
 from backend.models.correlation import CorrelationFinding
-from backend.models.enums import ReportStatus, ReportType
+from backend.models.enums import IocType, JobStatus, JobType, ReportStatus, ReportType, Severity, TlpLevel
+from backend.models.hunting_job import HuntingJob
+from backend.models.ioc import IoC
 from backend.models.report import Report
 from backend.schemas.report import ReportAdminRead, ReportClientRead
 from backend.services.reports.builder import build_report_content
@@ -131,6 +136,55 @@ def test_report_builder_includes_correlation_risk_section():
 
     assert content["risk_summary"]["max_risk_score"] == 87
     assert risk_section["items"][0]["scoring_reasons"] == ["IoC matched DNS logs"]
+
+
+@pytest.mark.asyncio
+async def test_report_builder_loads_hunt_linked_reused_iocs(db_session, admin_user):
+    client = Client(name="Linked IoC Client", api_key_vault_path="secret/clients/linked")
+    db_session.add(client)
+    await db_session.flush()
+    job = HuntingJob(
+        type=JobType.FULL_HUNT,
+        status=JobStatus.SUCCESS,
+        client_id=client.id,
+        initiated_by=admin_user.id,
+        params={},
+        result_summary={},
+    )
+    db_session.add(job)
+    await db_session.flush()
+    ioc = IoC(
+        type=IocType.DOMAIN,
+        value="reused.example.test",
+        value_normalized="reused.example.test",
+        severity=Severity.HIGH,
+        confidence=90,
+        tlp=TlpLevel.AMBER,
+        source_type="test",
+        hunting_job_id=None,
+    )
+    report = Report(
+        client_id=client.id,
+        hunting_job_id=job.id,
+        generated_by=admin_user.id,
+        report_type=ReportType.THREAT_HUNT,
+        title="Linked IoC Threat Hunt",
+        period_start=date(2026, 5, 20),
+        period_end=date(2026, 5, 20),
+        status=ReportStatus.READY,
+    )
+    db_session.add_all([ioc, report])
+    await db_session.flush()
+    await db_session.execute(
+        hunt_ioc_links.insert().values(hunting_job_id=job.id, ioc_id=ioc.id)
+    )
+    await db_session.commit()
+
+    content = await build_report_content(db_session, report)
+    ioc_section = next(section for section in content["report_sections"] if section["key"] == "iocs_detected")
+
+    assert "Report scope contains 1 IoC" in content["technical_summary"]
+    assert ioc_section["items"][0]["value"] == "reused.example.test"
 
 
 def test_report_routes_import_expected_paths():

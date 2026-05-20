@@ -28,6 +28,8 @@ def get_elasticsearch_client() -> Elasticsearch:
     kwargs: dict = {"request_timeout": 30}
     if settings.elasticsearch_username and settings.elastic_password:
         kwargs["basic_auth"] = (settings.elasticsearch_username, settings.elastic_password)
+    if settings.elasticsearch_ca_certs:
+        kwargs["ca_certs"] = settings.elasticsearch_ca_certs
     return Elasticsearch(settings.elasticsearch_url, **kwargs)
 
 
@@ -121,6 +123,48 @@ def search_client_logs_by_ioc(
         index=index_name,
         size=limit,
         query={"term": {field_name: {"value": value}}},
+        sort=[{"@timestamp": {"order": "desc", "unmapped_type": "date"}}],
+    )
+    return response["hits"]["hits"]
+
+
+def search_client_logs_by_keywords(
+    client_id: UUID,
+    *,
+    keywords: list[str],
+    period_days: int | None = None,
+    limit: int = 50,
+) -> list[dict]:
+    """Return client-log events whose message matches ANY of the keywords.
+
+    This executes a hunt hypothesis's `CONTAINS_ANY(keywords)` intent against
+    the logs already ingested for the client. Matching is a phrase match on the
+    analyzed `message` field so multi-word keywords ("failed login") match as a
+    unit. When `period_days` is given, results are bounded to the last N days.
+    Returns an empty list when no usable keywords are supplied.
+    """
+    cleaned = [str(k).strip() for k in (keywords or []) if str(k).strip()]
+    if not cleaned:
+        return []
+
+    client = get_elasticsearch_client()
+    index_name = ensure_client_logs_index(client_id)
+    bool_query: dict = {
+        "should": [{"match_phrase": {"message": kw}} for kw in cleaned],
+        "minimum_should_match": 1,
+    }
+    if period_days:
+        try:
+            days = int(period_days)
+        except (TypeError, ValueError):
+            days = 0
+        if days >= 1:
+            bool_query["filter"] = [{"range": {"@timestamp": {"gte": f"now-{days}d"}}}]
+
+    response = client.search(
+        index=index_name,
+        size=limit,
+        query={"bool": bool_query},
         sort=[{"@timestamp": {"order": "desc", "unmapped_type": "date"}}],
     )
     return response["hits"]["hits"]

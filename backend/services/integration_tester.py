@@ -18,6 +18,8 @@ from urllib.parse import urlparse
 import requests
 import requests.exceptions
 
+from backend.services.secrets import sanitize_error_message
+
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -62,47 +64,93 @@ def _http_probe(url: str, timeout: int = 8, verify_ssl: bool = False) -> tuple[b
 def _probe_secureworks(config: dict, secrets: dict) -> tuple[bool, str]:
     """Validate Taegis XDR credentials by running the real client's test_connection().
 
-    This mirrors production behaviour exactly: same region URL map, same OAuth
-    v2 endpoint, same JSON body, and a real GraphQL `currentUser` call. A green
-    result here means the live sync will also succeed.
+    If `config['region']` is empty or missing AND no custom api_base_url is
+    set, iterates through every known Taegis region until one authenticates
+    successfully, then persists the discovered region back into the mutable
+    `config` dict so subsequent pulls hit the right endpoint directly.
     """
-    from backend.services.secureworks.client import SecureworksClient, _REGION_URLS
+    from backend.services.secureworks.client import (
+        SecureworksAuthError,
+        SecureworksClient,
+        _REGION_URLS,
+    )
 
     client_id = secrets.get("client_id") or ""
     client_secret = secrets.get("client_secret") or ""
     if not client_id or not client_secret:
         return False, "Credentials not found in Vault. Save your Client ID and Client Secret first."
 
-    region = (config.get("region") or "US1").upper()
-    if region not in _REGION_URLS:
-        return False, f"Unknown region '{region}'. Supported: {', '.join(_REGION_URLS)}."
-
     custom_url = (config.get("api_base_url") or "").strip() or None
     tenant_id = (config.get("tenant_id") or "").strip() or None
+    raw_region = (config.get("region") or "").strip().upper()
 
-    client = SecureworksClient(
-        client_id=client_id,
-        client_secret=client_secret,
-        region=region,
-        tenant_id=tenant_id,
-        base_url=custom_url,
-        verify_ssl=True,
-        timeout=10,
-        mode="live",
-        allow_demo=False,
-    )
+    if custom_url:
+        regions_to_try = [raw_region or "US1"]
+    elif raw_region:
+        if raw_region not in _REGION_URLS:
+            return False, f"Unknown region '{raw_region}'. Supported: {', '.join(_REGION_URLS)}."
+        regions_to_try = [raw_region]
+    else:
+        regions_to_try = list(_REGION_URLS.keys())
 
-    try:
-        result = client.test_connection()
-    except Exception as exc:
-        return False, f"Secureworks test failed: {exc.__class__.__name__}: {exc}"
-
-    if result.get("status") == "ok":
-        who = result.get("email") or result.get("user_id") or "current user"
-        return True, (
-            f"OAuth + GraphQL OK — authenticated as {who} on region {region}."
+    last_auth_error: str | None = None
+    for region in regions_to_try:
+        client = SecureworksClient(
+            client_id=client_id,
+            client_secret=client_secret,
+            region=region,
+            tenant_id=tenant_id,
+            base_url=custom_url,
+            verify_ssl=True,
+            timeout=10,
+            mode="live",
+            allow_demo=False,
         )
-    return False, result.get("message") or "Secureworks test_connection returned an error."
+        # Step 1: authenticate. 401 here means wrong region for these
+        # credentials — keep trying other regions.
+        try:
+            client.authenticate()
+        except SecureworksAuthError as exc:
+            last_auth_error = sanitize_error_message(exc)
+            continue
+        except Exception as exc:
+            last_auth_error = f"{exc.__class__.__name__}: {exc}"
+            continue
+
+        # Step 2: auth succeeded — this IS the right region. Run the probe;
+        # whatever it returns (ok or error) is what the user needs to see.
+        try:
+            result = client.test_connection()
+        except Exception as exc:
+            return False, (
+                f"Authenticated on region {region}, but probe failed: "
+                f"{sanitize_error_message(exc)}"
+            )
+
+        if result.get("status") == "ok":
+            who = result.get("email") or result.get("user_id") or "current user"
+            if len(regions_to_try) > 1:
+                # Auto-discovered: persist region so the next pull skips
+                # iteration. The route detects the mutation and saves it.
+                config["region"] = region
+                return True, (
+                    f"OAuth + GraphQL OK — auto-detected region {region}, "
+                    f"authenticated as {who}. Saved to integration config."
+                )
+            return True, f"OAuth + GraphQL OK — authenticated as {who} on region {region}."
+
+        return False, (
+            f"Authenticated on region {region}, but probe failed: "
+            f"{result.get('message') or 'test_connection returned an error'}"
+        )
+
+    if len(regions_to_try) > 1:
+        return False, (
+            f"Authentication failed on every region "
+            f"({', '.join(regions_to_try)}). Last error: {last_auth_error}. "
+            f"Verify your Client ID and Client Secret."
+        )
+    return False, f"Secureworks test failed: {last_auth_error}"
 
 
 def _probe_openvas(config: dict, secrets: dict) -> tuple[bool, str]:

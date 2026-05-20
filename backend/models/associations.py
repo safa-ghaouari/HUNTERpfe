@@ -5,7 +5,7 @@ All three tables are part of Base.metadata so Alembic picks them up
 automatically when models/__init__.py is imported.
 """
 
-from sqlalchemy import Column, ForeignKey, Table
+from sqlalchemy import Column, DateTime, ForeignKey, Table, func
 from sqlalchemy.types import Uuid
 
 from backend.models.base import Base
@@ -73,5 +73,34 @@ alert_iocs = Table(
         Uuid(as_uuid=True),
         ForeignKey("iocs.id", ondelete="CASCADE"),
         primary_key=True,
+    ),
+)
+
+# ---------------------------------------------------------------------------
+# HuntingJob ↔ IoC
+# IoCs are globally deduplicated, so the legacy iocs.hunting_job_id column only
+# captures the first hunt that inserted an IoC. This table records every hunt
+# that touched an IoC so reports and API filters include reused indicators too.
+# ---------------------------------------------------------------------------
+hunt_ioc_links = Table(
+    "hunt_ioc_links",
+    Base.metadata,
+    Column(
+        "hunting_job_id",
+        Uuid(as_uuid=True),
+        ForeignKey("hunting_jobs.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column(
+        "ioc_id",
+        Uuid(as_uuid=True),
+        ForeignKey("iocs.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column(
+        "first_extracted_at",
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
     ),
 )

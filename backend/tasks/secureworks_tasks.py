@@ -48,63 +48,76 @@ def sync_secureworks_recent(self, client_id: str):
 # ── Async implementations ──────────────────────────────────────────────────
 
 async def _get_sw_client_and_config(client_id: str):
-    """Load SecureworksConfig and build client."""
+    """Load the client's Vault-based Secureworks integration and build a live client.
+
+    Reads from ClientIntegration (configured via the client Integrations page),
+    pulling credentials from Vault. The companion object returned is the
+    ClientIntegration row.
+    """
     from sqlalchemy import select
     from backend.config import settings
     from backend.db.database import AsyncSessionLocal
     from backend.integrations.vault_client import read_secret
-    from backend.models.client import Client
-    from backend.models.secureworks import SecureworksConfig
-    from backend.services.secureworks.client import SecureworksAuthError, build_client_from_config
+    from backend.models.client_integration import ClientIntegration
+    from backend.services.secureworks.client import SecureworksAuthError, SecureworksClient
 
     async with AsyncSessionLocal() as session:
-        stmt = select(SecureworksConfig).where(
-            SecureworksConfig.client_id == UUID(client_id),
-            SecureworksConfig.enabled == True,
+        stmt = select(ClientIntegration).where(
+            ClientIntegration.client_id == UUID(client_id),
+            ClientIntegration.platform == "secureworks",
+            ClientIntegration.is_enabled == True,
         )
-        config = (await session.execute(stmt)).scalar_one_or_none()
-        client = await session.get(Client, UUID(client_id))
+        integration = (await session.execute(stmt)).scalar_one_or_none()
 
-    if config is None:
+    if integration is None:
         raise SecureworksAuthError(
-            f"Client {client_id} has no active Secureworks configuration. "
-            "Configure per-client credentials via the Secureworks settings page."
+            f"Client {client_id} has no enabled Secureworks integration. "
+            "Connect Secureworks Taegis XDR from the client Integrations page."
         )
 
-    credentials = {}
-    if client is not None:
+    secrets: dict = {}
+    if integration.vault_path:
         try:
-            credentials = read_secret(client.api_key_vault_path) or {}
-        except Exception:
-            credentials = {}
+            secrets = read_secret(integration.vault_path) or {}
+        except Exception as exc:
+            raise SecureworksAuthError(
+                f"Could not read Secureworks credentials from Vault: "
+                f"{sanitize_error_message(str(exc))}"
+            ) from exc
 
-    return build_client_from_config(
-        config,
-        settings.secureworks_demo_data_path,
-        credentials=credentials,
+    config = integration.config or {}
+    sw_client = SecureworksClient(
+        client_id=secrets.get("client_id", ""),
+        client_secret=secrets.get("client_secret", ""),
+        region=(config.get("region") or "US1"),
+        tenant_id=config.get("tenant_id"),
+        base_url=(config.get("api_base_url") or None),
+        verify_ssl=True,
+        timeout=settings.secureworks_timeout,
+        mode="demo" if settings.connector_demo_enabled else "live",
+        demo_data_path=settings.secureworks_demo_data_path,
         allow_demo=settings.connector_demo_enabled,
-    ), config
+    )
+    return sw_client, integration
 
 
 async def _update_source_health(client_id: str, status: str, error: str | None = None, records: int = 0):
-    """Update SecureworksConfig health status."""
+    """Update the ClientIntegration health status."""
     from sqlalchemy import select
     from datetime import datetime, timezone
     from backend.db.database import AsyncSessionLocal
-    from backend.models.secureworks import SecureworksConfig
+    from backend.models.client_integration import ClientIntegration
 
     async with AsyncSessionLocal() as session:
-        stmt = select(SecureworksConfig).where(
-            SecureworksConfig.client_id == UUID(client_id),
+        stmt = select(ClientIntegration).where(
+            ClientIntegration.client_id == UUID(client_id),
+            ClientIntegration.platform == "secureworks",
         )
-        config = (await session.execute(stmt)).scalar_one_or_none()
-        if config:
-            config.status = status
-            if status == "ok":
-                config.last_success_at = datetime.now(timezone.utc)
-                config.last_error = None
-            else:
-                config.last_error = error
+        integration = (await session.execute(stmt)).scalar_one_or_none()
+        if integration:
+            integration.status = status
+            integration.last_tested_at = datetime.now(timezone.utc)
+            integration.last_error = None if status == "ok" else error
             await session.commit()
 
 

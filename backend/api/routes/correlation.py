@@ -27,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.auth.jwt import get_current_user
 from backend.auth.rbac import get_current_user_with_rbac, require_admin_soc
 from backend.db.database import get_db_session
+from backend.models.client import Client
 from backend.models.correlation import CorrelationFinding
 from backend.models.user import User, UserRole
 
@@ -42,6 +43,7 @@ def _finding_to_dict(f: CorrelationFinding) -> dict:
     return {
         "id": str(f.id),
         "client_id": str(f.client_id),
+        "client_name": f.client.name if f.client else None,
         "hunt_id": str(f.hunt_id) if f.hunt_id else None,
         "ioc_id": str(f.ioc_id) if f.ioc_id else None,
         "match_type": f.match_type,
@@ -132,6 +134,7 @@ async def run_correlation_admin(
 
 
 _SCALAR_COLS = (
+    Client.name.label("client_name"),
     CorrelationFinding.id,
     CorrelationFinding.client_id,
     CorrelationFinding.hunt_id,
@@ -163,6 +166,7 @@ def _row_to_dict(r) -> dict:
     return {
         "id": str(r.id),
         "client_id": str(r.client_id),
+        "client_name": r.client_name,
         "hunt_id": str(r.hunt_id) if r.hunt_id else None,
         "ioc_id": str(r.ioc_id) if r.ioc_id else None,
         "match_type": r.match_type,
@@ -217,7 +221,9 @@ async def list_admin_correlations(
     current_user: User = Depends(require_admin_soc),
 ):
     """List correlation findings — admin only."""
-    stmt = select(*_SCALAR_COLS)
+    stmt = select(*_SCALAR_COLS).join(
+        Client, Client.id == CorrelationFinding.client_id, isouter=True
+    )
 
     if client_id:
         stmt = stmt.where(CorrelationFinding.client_id == client_id)

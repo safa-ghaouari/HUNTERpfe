@@ -430,6 +430,30 @@ function ResultsTab({ hunt }) {
         )}
       </div>
 
+      {/* Correlation outcome banner — make the zero-match case explicit so a
+          clean hunt reads as "ran successfully, found nothing" rather than blank. */}
+      {iocsCount > 0 && (rs.alerts_created ?? 0) === 0 && (rs.matched_assets ?? 0) === 0 && (
+        <div
+          style={{
+            display: "flex", gap: ".6rem", alignItems: "flex-start",
+            padding: ".9rem 1rem", marginBottom: "1.25rem",
+            background: "var(--surface-2, rgba(120,180,255,0.06))",
+            border: "1px solid var(--border, rgba(120,180,255,0.25))",
+            borderRadius: "10px",
+          }}
+        >
+          <span style={{ fontSize: "1.1rem", lineHeight: 1.2 }}>✓</span>
+          <div style={{ fontSize: ".88rem", lineHeight: 1.5 }}>
+            <strong>Correlation complete — no matches.</strong>{" "}
+            None of the <strong>{iocsCount}</strong> extracted indicator{iocsCount !== 1 ? "s" : ""} matched this client&rsquo;s logs
+            {rs.logs_ingested != null ? <> ({rs.logs_ingested} event{rs.logs_ingested !== 1 ? "s" : ""} searched)</> : null}.
+            <div style={{ color: "var(--text-2)", marginTop: ".25rem" }}>
+              The environment appears clean for this hypothesis. Correlation ran successfully; there was simply no overlap between the threat intelligence and observed activity.
+            </div>
+          </div>
+        </div>
+      )}
+
       <div style={{ display: "flex", gap: ".75rem", flexWrap: "wrap" }}>
         {hunt.client_id && (
           <button

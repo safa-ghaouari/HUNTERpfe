@@ -33,6 +33,7 @@ def test_sanitize_secret_data_redacts_nested_secret_like_keys():
             "preshared_key": "psk",
             "public_key": "public",
         },
+        "credential_status": "configured",
         "vault_path": "secret/hunter/client-1/api",
     }
 
@@ -44,6 +45,7 @@ def test_sanitize_secret_data_redacts_nested_secret_like_keys():
     assert sanitized["credentials"]["private_key"] == "[redacted]"
     assert sanitized["credentials"]["preshared_key"] == "[redacted]"
     assert sanitized["credentials"]["public_key"] == "public"
+    assert sanitized["credential_status"] == "configured"
     assert sanitized["vault_path"] == "[redacted]"
 
 

@@ -8,7 +8,10 @@ from sqlalchemy.dialects.postgresql import INET
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
 
-from backend.integrations.elasticsearch_client import search_client_logs_by_ioc
+from backend.integrations.elasticsearch_client import (
+    search_client_logs_by_ioc,
+    search_client_logs_by_keywords,
+)
 from backend.integrations.enrichment_client import enrich_ioc
 from backend.models.alert import Alert
 from backend.models.asset import Asset
@@ -39,6 +42,14 @@ _SEVERITY_RANK = {
     Severity.CRITICAL: 5,
 }
 _SEVERITY_BY_RANK = {rank: severity for severity, rank in _SEVERITY_RANK.items()}
+_SEVERITY_HINT_MAP = {
+    "critical": Severity.CRITICAL,
+    "high": Severity.HIGH,
+    "medium": Severity.MEDIUM,
+    "low": Severity.LOW,
+    "info": Severity.INFO,
+    "informational": Severity.INFO,
+}
 _CRITICALITY_BOOST = {
     AssetCriticality.LOW: 0,
     AssetCriticality.MEDIUM: 0,
@@ -287,6 +298,167 @@ async def correlate_iocs_for_client(
             await notify_alert_created(session, created_alert, client_obj)
 
     return created_alerts
+
+
+def _severity_from_hint(hint: str | None) -> Severity:
+    return _SEVERITY_HINT_MAP.get((hint or "").strip().lower(), Severity.MEDIUM)
+
+
+async def run_hypothesis_hunts_for_client(
+    session: AsyncSession,
+    *,
+    client_id: UUID,
+    hunting_job_id: UUID,
+    hypotheses: list,
+    threat: Threat | None = None,
+    period_days: int | None = None,
+    per_pattern_limit: int = 50,
+) -> tuple[list[Alert], list[str], dict[str, int]]:
+    """Execute each hunt hypothesis against the client's ingested logs.
+
+    For every hypothesis we run its `search_keywords` against the client's
+    Elasticsearch logs (the events pulled from the client's platform during the
+    hunt) and raise an alert for each matched event, tagged with the matching
+    hypothesis' MITRE technique. This is the detection step that makes selecting
+    attack patterns actually drive findings — previously the per-hypothesis
+    queries were only rendered for display and never executed.
+
+    Returns (created_alerts, notes, stats). `notes` carries a per-pattern match
+    count so the hunt report shows what each pattern found (or that it was
+    skipped for lacking keywords). `stats` separates raw matches from alerts
+    created, so duplicate suppression is visible instead of looking like no
+    detections happened.
+    """
+    notes: list[str] = []
+    grouped_hits: dict[str, dict] = {}
+    stats = {
+        "patterns_evaluated": 0,
+        "patterns_skipped": 0,
+        "pattern_log_matches": 0,
+        "pattern_unique_log_matches": 0,
+        "pattern_duplicate_alerts_skipped": 0,
+    }
+
+    for hypothesis in hypotheses:
+        stats["patterns_evaluated"] += 1
+        keywords = [str(k).strip() for k in (hypothesis.search_keywords or []) if str(k).strip()]
+        label = f"{hypothesis.attack_name} ({hypothesis.mitre_technique_id or 'no-technique'})"
+        if not keywords:
+            stats["patterns_skipped"] += 1
+            notes.append(f"pattern '{label}' skipped: no search keywords to match")
+            continue
+
+        hits = await asyncio.to_thread(
+            search_client_logs_by_keywords,
+            client_id,
+            keywords=keywords,
+            period_days=period_days,
+            limit=per_pattern_limit,
+        )
+        stats["pattern_log_matches"] += len(hits)
+        notes.append(f"pattern '{label}' matched {len(hits)} client log event(s)")
+
+        for hit in hits:
+            hit_id = f"{hit.get('_index')}:{hit.get('_id')}"
+            bucket = grouped_hits.setdefault(hit_id, {"hit": hit, "hypotheses": {}})
+            key = hypothesis.mitre_technique_id or hypothesis.attack_name
+            bucket["hypotheses"][key] = hypothesis
+
+    created_alerts: list[Alert] = []
+    stats["pattern_unique_log_matches"] = len(grouped_hits)
+
+    for bucket in grouped_hits.values():
+        hit = bucket["hit"]
+        hit_source = hit.get("_source", {})
+        matched_hyps = list(bucket["hypotheses"].values())
+
+        hostname = hit_source.get("hostname")
+        ip_address = hit_source.get("ip_address")
+        asset = await _get_or_create_asset(
+            session,
+            client_id=client_id,
+            hostname=hostname,
+            ip_address=ip_address,
+            asset_type_value=hit_source.get("asset_type"),
+            os_value=hit_source.get("os"),
+        )
+
+        primary_hyp = max(
+            matched_hyps,
+            key=lambda h: _SEVERITY_RANK[_severity_from_hint(h.severity_hint)],
+        )
+        asset_criticality = asset.criticality if asset is not None else AssetCriticality.MEDIUM
+        severity = _score_severity(_severity_from_hint(primary_hyp.severity_hint), asset_criticality)
+        asset_name = _asset_label(hostname, ip_address)
+
+        pattern_names = ", ".join(sorted({h.attack_name for h in matched_hyps}))
+        techniques = sorted({h.mitre_technique_id for h in matched_hyps if h.mitre_technique_id})
+        primary_technique = techniques[0] if techniques else None
+
+        message_excerpt = str(hit_source.get("message", "")).strip().replace("\n", " ")
+        if len(message_excerpt) > 400:
+            message_excerpt = f"{message_excerpt[:397]}..."
+        description_lines = [
+            f"Matched hunt pattern(s): {pattern_names}",
+            f"MITRE technique(s): {', '.join(techniques) if techniques else 'n/a'}",
+            f"Log source: {hit_source.get('source', 'unknown')}",
+            f"Event type: {hit_source.get('event_type', 'generic')}",
+            f"Observed at: {hit_source.get('@timestamp', 'unknown')}",
+        ]
+        if message_excerpt:
+            description_lines.append(f"Message: {message_excerpt}")
+        description = "\n".join(description_lines)
+
+        fingerprint = alert_fingerprint(
+            client_id=client_id,
+            matched_value=f"{primary_technique or primary_hyp.attack_name}:{hit.get('_id')}",
+            severity=severity.value,
+            bucket=datetime.now(timezone.utc).date().isoformat(),
+        )
+        existing_alert = (
+            await session.execute(
+                select(Alert).where(
+                    Alert.client_id == client_id,
+                    Alert.fingerprint == fingerprint,
+                    Alert.status != AlertStatus.FALSE_POSITIVE,
+                )
+            )
+        ).scalar_one_or_none()
+        if existing_alert is not None:
+            stats["pattern_duplicate_alerts_skipped"] += 1
+            continue
+
+        alert = Alert(
+            client_id=client_id,
+            hunting_job_id=hunting_job_id,
+            asset_id=asset.id if asset is not None else None,
+            threat_id=threat.id if threat is not None else None,
+            severity=severity,
+            status=AlertStatus.OPEN,
+            title=f"{primary_hyp.attack_name} pattern matched on {asset_name}",
+            description=description,
+            raw_log_ref=f"{hit.get('_index')}:{hit.get('_id')}",
+            mitre_technique_id=primary_technique,
+            fingerprint=fingerprint,
+        )
+        session.add(alert)
+        created_alerts.append(alert)
+
+    if created_alerts:
+        await session.flush()
+        client_obj = (
+            await session.execute(select(Client).where(Client.id == client_id))
+        ).scalar_one_or_none()
+        for created_alert in created_alerts:
+            await notify_alert_created(session, created_alert, client_obj)
+
+    if stats["pattern_duplicate_alerts_skipped"]:
+        notes.append(
+            "pattern duplicate suppression skipped "
+            f"{stats['pattern_duplicate_alerts_skipped']} existing alert(s)"
+        )
+
+    return created_alerts, notes, stats
 
 
 async def collect_connector_warnings(

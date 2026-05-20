@@ -2,185 +2,92 @@
 
 TEST_CONNECTION_QUERY = """
 query TestConnection {
-  currentUser {
+  currentSubject {
     id
-    email
   }
 }
 """
 
+# alertsServiceSearch uses CQL via `cql_query`. Time filters live in the CQL
+# itself (e.g. "FROM alert EARLIEST=-7d LATEST=now").
 ALERTS_QUERY = """
-query GetAlerts($status: [AlertStatus!], $fromDate: String, $toDate: String, $limit: Int, $offset: Int) {
-  alertsServiceSearch(
-    in: {
-      filterBy: {
-        statuses: $status
-        fromDate: $fromDate
-        toDate: $toDate
-      }
-      limit: $limit
-      offset: $offset
-    }
-  ) {
+query GetAlerts($in: SearchRequestInput!) {
+  alertsServiceSearch(in: $in) {
     alerts {
-      id
-      headline
-      description
-      severity {
-        value
-      }
-      status {
-        value
-      }
-      confidence {
-        value
-      }
-      createdAt
-      updatedAt
-      events {
-        sensortype
-        entities {
-          ... on AlertEntityEndpoint {
-            __typename
-            hostname
-            ipAddresses
-            username
-          }
-          ... on AlertEntityUser {
-            __typename
-            username
-            emailAddress
-          }
-          ... on AlertEntityDomain {
-            __typename
-            name
-          }
-          ... on AlertEntityProcess {
-            __typename
-            name
-            commandLine
-          }
-          ... on AlertEntityFile {
-            __typename
-            sha256
-            md5
-            sha1
-            name
-          }
-          ... on AlertEntityUrl {
-            __typename
-            url
-          }
-          ... on AlertEntityNetworkTraffic {
-            __typename
-            sourceIp
-            destinationIp
-            sourcePort
-            destinationPort
-          }
+      list {
+        id
+        status
+        threat_score
+        tags
+        attack_technique_ids
+        metadata {
+          title
+          description
+          severity
+          confidence
+          created_at  { seconds nanos }
+          began_at    { seconds nanos }
+          ended_at    { seconds nanos }
+          updated_at  { seconds nanos }
         }
+        priority { value }
+        sensor_types
       }
+      total_results
+      next_offset
     }
-    totalCount
   }
 }
 """
 
 INVESTIGATIONS_QUERY = """
-query GetInvestigations($fromDate: String, $toDate: String, $limit: Int, $offset: Int) {
-  investigationsSearch(
-    in: {
-      filterBy: {
-        fromDate: $fromDate
-        toDate: $toDate
-      }
-      limit: $limit
-      offset: $offset
-    }
-  ) {
+query GetInvestigations($arguments: InvestigationsV2Arguments!) {
+  investigationsV2(arguments: $arguments) {
+    totalCount
     investigations {
       id
       shortId
       title
-      description
-      keyFindings
       status
-      severity
+      type
+      priority
+      keyFindings
+      tags
       createdAt
       updatedAt
+      archivedAt
+      closeReason
+      alertsEvidenceCount
+      eventsEvidenceCount
+      assetsEvidenceCount
     }
-    totalCount
   }
 }
 """
 
 INVESTIGATION_DETAILS_QUERY = """
-query GetInvestigationDetails($id: ID!) {
-  investigationById(id: $id) {
+query GetInvestigationDetails($arguments: InvestigationV2Arguments!) {
+  investigationV2(arguments: $arguments) {
     id
     shortId
     title
-    description
-    keyFindings
     status
-    severity
+    type
+    priority
+    keyFindings
+    tags
     createdAt
     updatedAt
-    alerts {
+    archivedAt
+    closeReason
+    alertsEvidence {
       id
-      headline
+      alertId
+      isGenesis
     }
-  }
-}
-"""
-
-ENTITIES_QUERY = """
-query GetEntities($fromDate: String, $toDate: String, $limit: Int, $offset: Int) {
-  entitiesSearch(
-    in: {
-      filterBy: {
-        fromDate: $fromDate
-        toDate: $toDate
-      }
-      limit: $limit
-      offset: $offset
-    }
-  ) {
-    entities {
-      id
-      type
-      value
-      ... on EndpointEntity {
-        hostname
-        ipAddresses
-        username
-        macAddress
-      }
-      ... on UserEntity {
-        username
-        emailAddress
-      }
-      ... on DomainEntity {
-        name
-      }
-    }
-    totalCount
-  }
-}
-"""
-
-OBSERVABLE_SEARCH_QUERY = """
-query SearchObservable($value: String!) {
-  observableSearch(value: $value) {
-    id
-    type
-    value
-    malicious
-    confidence
-    relatedAlerts {
-      id
-      headline
-    }
+    alertsEvidenceCount
+    eventsEvidenceCount
+    assetsEvidenceCount
   }
 }
 """
