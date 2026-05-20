@@ -21,7 +21,13 @@ def upgrade() -> None:
     bind = op.get_bind()
     inspector = sa.inspect(bind)
     existing_tables = set(inspector.get_table_names())
-    user_role_enum = sa.Enum("admin_soc", "client", name="user_role_enum")
+    # Labels are UPPERCASE to match the SQLAlchemy model enum member names
+    # (SQLAlchemy persists by .name when values_callable is not set). create_type
+    # is False so the explicit .create() below is the only CREATE TYPE — passing
+    # the same object into create_table would otherwise emit a second one.
+    user_role_enum = postgresql.ENUM(
+        "ADMIN_SOC", "CLIENT", name="user_role_enum", create_type=False
+    )
 
     if "clients" not in existing_tables:
         op.create_table(
@@ -78,7 +84,9 @@ def downgrade() -> None:
     bind = op.get_bind()
     inspector = sa.inspect(bind)
     existing_tables = set(inspector.get_table_names())
-    user_role_enum = sa.Enum("admin_soc", "client", name="user_role_enum")
+    user_role_enum = postgresql.ENUM(
+        "ADMIN_SOC", "CLIENT", name="user_role_enum", create_type=False
+    )
 
     if "users" in existing_tables:
         op.drop_index("ix_users_email", table_name="users")

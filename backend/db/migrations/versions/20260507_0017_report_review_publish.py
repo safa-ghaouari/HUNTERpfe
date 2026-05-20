@@ -114,7 +114,7 @@ def upgrade() -> None:
     op.execute(
         sa.text(
             "UPDATE reports "
-            "SET review_status = CASE WHEN status = 'ready' THEN 'generated' ELSE review_status END "
+            "SET review_status = CASE WHEN status = 'READY' THEN 'generated' ELSE review_status END "
             "WHERE review_status = 'draft'"
         )
     )

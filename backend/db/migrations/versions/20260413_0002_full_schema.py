@@ -24,8 +24,13 @@ depends_on = None
 # PostgreSQL ENUM helpers
 # ---------------------------------------------------------------------------
 
-def _create_enum(name: str, *values: str, bind) -> sa.Enum:
-    e = sa.Enum(*values, name=name)
+def _create_enum(name: str, *values: str, bind) -> postgresql.ENUM:
+    # Labels are stored UPPERCASE to match the SQLAlchemy model enum member names
+    # (SQLAlchemy persists by .name when values_callable is not set). create_type
+    # is False so the explicit .create() below is the only CREATE TYPE — reusing
+    # the returned object in create_table would otherwise emit a second CREATE TYPE
+    # and raise DuplicateObjectError on a fresh database.
+    e = postgresql.ENUM(*[v.upper() for v in values], name=name, create_type=False)
     e.create(bind, checkfirst=True)
     return e
 
@@ -82,7 +87,7 @@ def upgrade() -> None:
             sa.Column("id",              postgresql.UUID(as_uuid=True), nullable=False),
             sa.Column("celery_task_id",  sa.String(255),                nullable=True),
             sa.Column("type",            job_type_enum,                 nullable=False),
-            sa.Column("status",          job_status_enum,               nullable=False, server_default=sa.text("'pending'")),
+            sa.Column("status",          job_status_enum,               nullable=False, server_default=sa.text("'PENDING'")),
             sa.Column("client_id",       postgresql.UUID(as_uuid=True), nullable=True),
             sa.Column("source_id",       postgresql.UUID(as_uuid=True), nullable=True),
             sa.Column("initiated_by",    postgresql.UUID(as_uuid=True), nullable=False),
@@ -126,9 +131,9 @@ def upgrade() -> None:
             sa.Column("type",             ioc_type_enum,                 nullable=False),
             sa.Column("value",            sa.Text(),                     nullable=False),
             sa.Column("value_normalized", sa.Text(),                     nullable=False),
-            sa.Column("severity",         severity_enum,                 nullable=False, server_default=sa.text("'medium'")),
+            sa.Column("severity",         severity_enum,                 nullable=False, server_default=sa.text("'MEDIUM'")),
             sa.Column("confidence",       sa.Integer(),                  nullable=False, server_default=sa.text("50")),
-            sa.Column("tlp",              tlp_level_enum,                nullable=False, server_default=sa.text("'amber'")),
+            sa.Column("tlp",              tlp_level_enum,                nullable=False, server_default=sa.text("'AMBER'")),
             sa.Column("source_type",      sa.String(100),                nullable=False),
             sa.Column("misp_event_id",    sa.String(255),                nullable=True),
             sa.Column("opencti_id",       sa.String(255),                nullable=True),
@@ -172,7 +177,7 @@ def upgrade() -> None:
             sa.Column("type",              threat_type_enum,              nullable=False),
             sa.Column("description",       sa.Text(),                     nullable=True),
             sa.Column("mitre_techniques",  postgresql.ARRAY(sa.String(20)), nullable=False, server_default=sa.text("'{}'::varchar(20)[]")),
-            sa.Column("severity",          severity_enum,                 nullable=False, server_default=sa.text("'high'")),
+            sa.Column("severity",          severity_enum,                 nullable=False, server_default=sa.text("'HIGH'")),
             sa.Column("hunting_job_id",    postgresql.UUID(as_uuid=True), nullable=True),
             sa.Column("created_at",        sa.DateTime(timezone=True),    nullable=False, server_default=sa.text("CURRENT_TIMESTAMP")),
             sa.ForeignKeyConstraint(["hunting_job_id"], ["hunting_jobs.id"], ondelete="SET NULL"),
@@ -207,9 +212,9 @@ def upgrade() -> None:
             sa.Column("client_id",    postgresql.UUID(as_uuid=True), nullable=False),
             sa.Column("hostname",     sa.String(255),                nullable=True),
             sa.Column("ip_address",   postgresql.INET(),             nullable=True),
-            sa.Column("asset_type",   asset_type_enum,               nullable=False, server_default=sa.text("'other'")),
+            sa.Column("asset_type",   asset_type_enum,               nullable=False, server_default=sa.text("'OTHER'")),
             sa.Column("os",           sa.String(255),                nullable=True),
-            sa.Column("criticality",  asset_crit_enum,               nullable=False, server_default=sa.text("'medium'")),
+            sa.Column("criticality",  asset_crit_enum,               nullable=False, server_default=sa.text("'MEDIUM'")),
             sa.Column("is_active",    sa.Boolean(),                  nullable=False, server_default=sa.text("true")),
             sa.Column("discovered_at",sa.DateTime(timezone=True),    nullable=True),
             sa.Column("created_at",   sa.DateTime(timezone=True),    nullable=False, server_default=sa.text("CURRENT_TIMESTAMP")),
@@ -232,7 +237,7 @@ def upgrade() -> None:
             sa.Column("asset_id",            postgresql.UUID(as_uuid=True), nullable=True),
             sa.Column("threat_id",           postgresql.UUID(as_uuid=True), nullable=True),
             sa.Column("severity",            severity_enum,                 nullable=False),
-            sa.Column("status",              alert_status_enum,             nullable=False, server_default=sa.text("'open'")),
+            sa.Column("status",              alert_status_enum,             nullable=False, server_default=sa.text("'OPEN'")),
             sa.Column("title",               sa.String(500),                nullable=False),
             sa.Column("description",         sa.Text(),                     nullable=True),
             sa.Column("raw_log_ref",         sa.Text(),                     nullable=True),
@@ -283,7 +288,7 @@ def upgrade() -> None:
             sa.Column("title",            sa.String(500),                nullable=False),
             sa.Column("period_start",     sa.Date(),                     nullable=True),
             sa.Column("period_end",       sa.Date(),                     nullable=True),
-            sa.Column("status",           report_status_enum,            nullable=False, server_default=sa.text("'generating'")),
+            sa.Column("status",           report_status_enum,            nullable=False, server_default=sa.text("'GENERATING'")),
             sa.Column("minio_object_key", sa.String(512),                nullable=True),
             sa.Column("file_size_bytes",  sa.BigInteger(),               nullable=True),
             sa.Column("created_at",       sa.DateTime(timezone=True),    nullable=False, server_default=sa.text("CURRENT_TIMESTAMP")),

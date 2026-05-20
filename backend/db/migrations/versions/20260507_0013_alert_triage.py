@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import sqlalchemy as sa
 from alembic import op
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ENUM, JSONB
 
 revision = "20260507_0013"
 down_revision = "20260507_0012"
@@ -88,7 +88,8 @@ def upgrade() -> None:
 
     # 1. Extend alert_status_enum with new lifecycle values
     # ALTER TYPE ... ADD VALUE requires PostgreSQL 12+ inside a transaction.
-    new_status_values = ["suspicious", "true_positive", "escalated", "closed"]
+    # UPPERCASE to match the AlertStatus model member names (.name)
+    new_status_values = ["SUSPICIOUS", "TRUE_POSITIVE", "ESCALATED", "CLOSED"]
     for val in new_status_values:
         if not _enum_value_exists(conn, "alert_status_enum", val):
             op.execute(sa.text(f"ALTER TYPE alert_status_enum ADD VALUE '{val}'"))
@@ -97,7 +98,7 @@ def upgrade() -> None:
     if not _enum_type_exists(conn, "alert_verdict_enum"):
         op.execute(sa.text(
             "CREATE TYPE alert_verdict_enum AS ENUM ("
-            "  'true_positive', 'false_positive', 'suspicious', 'undetermined'"
+            "  'TRUE_POSITIVE', 'FALSE_POSITIVE', 'SUSPICIOUS', 'UNDETERMINED'"
             ")"
         ))
 
@@ -108,7 +109,7 @@ def upgrade() -> None:
         ("false_positive_reason", "ALTER TABLE alerts ADD COLUMN false_positive_reason TEXT"),
         ("analyst_note",          "ALTER TABLE alerts ADD COLUMN analyst_note TEXT"),
         ("recommended_action",    "ALTER TABLE alerts ADD COLUMN recommended_action TEXT"),
-        ("assigned_to",           "ALTER TABLE alerts ADD COLUMN assigned_to UUID REFERENCES users(id) ON DELETE SET NULL"),
+        ("assigned_to",           "ALTER TABLE alerts ADD COLUMN assigned_to UUID"),  # named FK added in migration 0026
         ("triage_started_at",     "ALTER TABLE alerts ADD COLUMN triage_started_at TIMESTAMPTZ"),
         ("triage_closed_at",      "ALTER TABLE alerts ADD COLUMN triage_closed_at TIMESTAMPTZ"),
         ("escalated_to_case_id",  "ALTER TABLE alerts ADD COLUMN escalated_to_case_id VARCHAR(255)"),
@@ -144,8 +145,10 @@ def upgrade() -> None:
             ),
             sa.Column(
                 "verdict",
-                sa.Enum(
-                    "true_positive", "false_positive", "suspicious", "undetermined",
+                # postgresql.ENUM (not sa.Enum) so create_type=False is honoured —
+                # the type is created above; the table must not re-emit CREATE TYPE.
+                ENUM(
+                    "TRUE_POSITIVE", "FALSE_POSITIVE", "SUSPICIOUS", "UNDETERMINED",
                     name="alert_verdict_enum",
                     create_type=False,
                 ),

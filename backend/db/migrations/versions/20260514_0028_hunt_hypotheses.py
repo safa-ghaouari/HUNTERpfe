@@ -20,7 +20,7 @@ def upgrade() -> None:
     op.create_table(
         "hunt_hypotheses",
         sa.Column("id", sa.Uuid(as_uuid=True), primary_key=True),
-        sa.Column("name", sa.String(255), nullable=False, unique=True),
+        sa.Column("attack_name", sa.String(255), nullable=False),
         sa.Column("description", sa.Text, nullable=False),
         sa.Column("attack_category", sa.String(64), nullable=False),
         sa.Column("mitre_technique_id", sa.String(32), nullable=False),
@@ -41,6 +41,22 @@ def upgrade() -> None:
             nullable=False,
             server_default=sa.func.now(),
         ),
+        # Columns required by the HuntHypothesis model / live schema.
+        sa.Column("observable_type", sa.Text(), nullable=True),
+        sa.Column(
+            "client_id",
+            sa.Uuid(as_uuid=True),
+            sa.ForeignKey("clients.id", ondelete="SET NULL"),
+            nullable=True,
+        ),
+        sa.Column(
+            "updated_at",
+            sa.DateTime(timezone=True),
+            nullable=False,
+            server_default=sa.func.now(),
+        ),
+        # Named to match the live unique constraint (originally on column "name").
+        sa.UniqueConstraint("attack_name", name="hunt_hypotheses_name_key"),
     )
 
     op.add_column(
