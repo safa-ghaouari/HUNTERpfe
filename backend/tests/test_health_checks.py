@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import pytest
+
 from backend.services.health import (
     STATUS_DEGRADED,
     STATUS_MISCONFIGURED,
     STATUS_OK,
     STATUS_UNAVAILABLE,
+    _http_component,
     aggregate_status,
     components_to_legacy_services,
     health_component,
@@ -68,3 +71,29 @@ def test_legacy_services_map_structured_statuses():
 
     assert services[0]["status"] == "ok"
     assert services[1]["status"] == "warn"
+
+
+@pytest.mark.asyncio
+async def test_http_component_uses_configured_tls_verification(monkeypatch):
+    captured: dict = {}
+
+    class Response:
+        status_code = 200
+
+    def fake_get(url, **kwargs):
+        captured.update(kwargs)
+        return Response()
+
+    monkeypatch.setattr("backend.services.health.requests.get", fake_get)
+
+    key, component = await _http_component(
+        key="elasticsearch",
+        name="Elasticsearch",
+        url="https://elasticsearch:9200/_cluster/health",
+        category="search",
+        verify="/app/certs/ca/ca.crt",
+    )
+
+    assert key == "elasticsearch"
+    assert component["status"] == STATUS_OK
+    assert captured["verify"] == "/app/certs/ca/ca.crt"

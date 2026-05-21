@@ -33,9 +33,9 @@ class TestNormalizeText:
 
 class TestExtractIoCs:
     def test_extracts_ip(self):
-        results = extract_iocs("Attacker from 192.168.1.1 was seen.", "rss", "test")
+        results = extract_iocs("Attacker from 8.8.8.8 was seen.", "rss", "test")
         ips = _types(results, IocType.IP)
-        assert "192.168.1.1" in ips
+        assert "8.8.8.8" in ips
 
     def test_extracts_url(self):
         results = extract_iocs("Malware at https://evil.example.com/payload.exe", "rss", "test")
@@ -80,10 +80,10 @@ class TestExtractIoCs:
         assert "malware.io" in domains
 
     def test_deduplication_within_text(self):
-        text = "IP 10.0.0.1 seen. IP 10.0.0.1 seen again."
+        text = "IP 1.1.1.1 seen. IP 1.1.1.1 seen again."
         results = extract_iocs(text, "rss", "test")
         ips = _types(results, IocType.IP)
-        assert ips.count("10.0.0.1") == 1
+        assert ips.count("1.1.1.1") == 1
 
     def test_invalid_ip_skipped(self):
         results = extract_iocs("Version 999.999.999.999 installed.", "rss", "test")
@@ -107,3 +107,15 @@ class TestExtractIoCs:
 
     def test_empty_text_returns_empty(self):
         assert extract_iocs("", "rss", "test") == []
+
+    def test_client_log_skips_usernames_and_filenames_as_domains(self):
+        text = (
+            "Login for user mohamed.tah from real-program.exe, "
+            "then callback to evil.com"
+        )
+        results = extract_iocs(text, "client_log", "test")
+        domains = _types(results, IocType.DOMAIN)
+
+        assert "evil.com" in domains
+        assert "mohamed.tah" not in domains
+        assert "real-program.exe" not in domains

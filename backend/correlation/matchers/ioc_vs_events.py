@@ -54,6 +54,7 @@ async def match_ioc_vs_events(
     client_id: UUID,
     ioc: IoC,
     limit: int = 200,
+    skip_normalized: bool = False,
 ) -> list[MatchResult]:
     """Return MatchResults for this IoC against NormalizedEvent rows.
 
@@ -62,6 +63,9 @@ async def match_ioc_vs_events(
     """
     value = ioc.value_normalized.strip().lower()
     ioc_type = ioc.type.value
+
+    if skip_normalized:
+        return await _fallback_es_query(client_id=client_id, ioc=ioc, limit=limit)
 
     observable_rows = await _query_normalized_observables(
         session,
@@ -83,7 +87,7 @@ async def match_ioc_vs_events(
 
     stmt = _build_query(client_id, ioc_type, value, limit)
     if stmt is None:
-        return []
+        return await _fallback_es_query(client_id=client_id, ioc=ioc, limit=limit)
 
     try:
         rows: list[NormalizedEvent] = list((await session.execute(stmt)).scalars().all())

@@ -12,6 +12,7 @@ class ClientLogEntry(BaseModel):
     message: str = Field(min_length=1, max_length=20000)
     hostname: str | None = Field(default=None, min_length=1, max_length=255)
     ip_address: str | None = Field(default=None, min_length=1, max_length=64)
+    username: str | None = Field(default=None, min_length=1, max_length=255)
     source: str | None = Field(default=None, min_length=1, max_length=255)
     event_type: str | None = Field(default=None, min_length=1, max_length=255)
     asset_type: AssetType | None = None
@@ -50,6 +51,7 @@ class IndexedClientLogResponse(BaseModel):
     message: str
     hostname: str | None = None
     ip_address: str | None = None
+    username: str | None = None
     source: str | None = None
     event_type: str | None = None
     indicator_values: list[str] = Field(default_factory=list)

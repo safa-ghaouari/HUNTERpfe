@@ -80,6 +80,23 @@ class TestSecureworks:
         assert "attack_technique_ids CONTAINS 'T1110'" in q
         assert "earliest=-7d" in q
 
+    def test_t1190_secureworks_query_avoids_generic_keywords(self):
+        q = translate(
+            _FakeHypothesis(
+                attack_name="Exploit Public-Facing Application (CVE)",
+                mitre_technique_id="T1190",
+                search_keywords=["exploit", "cve-", "rce", "vulnerable", "patch"],
+            ),
+            "secureworks",
+        )
+
+        assert "attack_technique_ids CONTAINS 'T1190'" in q
+        assert "title CONTAINS 'exploit'" not in q
+        assert "title CONTAINS 'vulnerable'" not in q
+        assert "title CONTAINS 'patch'" not in q
+        assert "title CONTAINS 'CVE-'" in q
+        assert "title CONTAINS 'remote code execution'" in q
+
 
 class TestElastic:
     def test_kql_keywords_or_and_mitre_technique_field(self):

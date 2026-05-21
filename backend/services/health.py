@@ -106,6 +106,7 @@ async def _http_component(
     required: bool = False,
     timeout: float = 1.5,
     headers: dict[str, str] | None = None,
+    verify: bool | str = True,
 ) -> tuple[str, dict[str, Any]]:
     if not enabled:
         return key, health_component(
@@ -132,7 +133,7 @@ async def _http_component(
             headers=headers or {},
             timeout=timeout,
             allow_redirects=False,
-            verify=False,
+            verify=verify,
         )
         elapsed_ms = round((perf_counter() - started) * 1000)
         if response.status_code in _HTTP_OK_CODES:
@@ -544,6 +545,7 @@ async def build_deep_health(session: AsyncSession | None = None, *, include_admi
                     f"{settings.elasticsearch_username or 'elastic'}:{settings.elastic_password or ''}".encode()
                 ).decode()
             } if settings.elastic_password else None,
+            verify=settings.elasticsearch_ca_certs or True,
         ),
         _http_component(
             key="logstash",

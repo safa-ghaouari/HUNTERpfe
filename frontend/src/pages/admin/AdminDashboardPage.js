@@ -99,7 +99,7 @@ const PIPELINE_STAGES = [
   { id: "nlp",          label: "NLP Analysis",      icon: "search",      sub: "docs classified" },
   { id: "ioc",          label: "IoC Extraction",    icon: "iocs",        sub: "indicators stored" },
   { id: "integration",  label: "Client Integration",icon: "clients",     sub: "tenants connected" },
-  { id: "correlation",  label: "Correlation",       icon: "jobs",        sub: "IoC ↔ log matches" },
+  { id: "correlation",  label: "Correlation",       icon: "jobs",        sub: "findings raised" },
   { id: "restitution",  label: "Restitution",       icon: "reports",     sub: "reports generated" },
 ];
 
@@ -122,7 +122,7 @@ function HuntingPipeline({ hunt }) {
     n(rs.items_processed),   // 02 NLP Analysis    — docs classified (a full hunt classifies all collected items)
     n(rs.iocs_extracted),    // 03 IoC Extraction  — indicators stored
     n(rs.logs_ingested),     // 04 Client Integration — client log records pulled from the integration
-    n(rs.alerts_created),    // 05 Correlation     — IoC ↔ log matches (alerts raised)
+    n(rs.correlation_findings_created) + n(rs.alerts_created),    // 05 Correlation — findings raised (IoC matches + identity-compromise)
     reportDone ? 1 : 0,      // 06 Restitution     — report generated
   ];
 

@@ -24,6 +24,16 @@ _NON_TLD_EXTENSIONS = frozenset({
     "py", "rb", "sh", "pl", "c", "cpp", "h",
     "tmp", "bak", "old", "orig",
 })
+_COMMON_PUBLIC_TLDS = frozenset({
+    "ac", "ae", "ai", "app", "ar", "at", "au", "be", "biz", "br", "ca", "cc",
+    "ch", "cl", "cloud", "cn", "co", "com", "de", "dev", "dk", "dz", "edu",
+    "eg", "es", "eu", "fi", "fr", "gov", "hk", "id", "ie", "il", "in", "info",
+    "int", "io", "ir", "it", "jp", "kr", "live", "ma", "me", "mil", "mx",
+    "my", "name", "net", "ng", "nl", "no", "online", "org", "pe", "pk", "pl",
+    "pro", "pt", "ro", "ru", "sa", "se", "sg", "shop", "site", "store", "tech",
+    "th", "tn", "top", "tr", "tv", "tw", "ua", "uk", "us", "vn", "xyz", "za",
+})
+_STRICT_DOMAIN_SOURCES = frozenset({"client_ingest", "client_log", "secureworks"})
 
 _URL_PATTERN = re.compile(r"\bhttps?://[^\s<>\"')\]]+", re.IGNORECASE)
 _DOMAIN_PATTERN = re.compile(
@@ -142,6 +152,20 @@ def _is_public_ip(ip_str: str) -> bool:
         return False
 
 
+def _is_probable_domain(domain: str, source_type: str) -> bool:
+    cleaned = domain.strip().lower().rstrip(".")
+    if not cleaned or "." not in cleaned:
+        return False
+    if "/" in cleaned or "\\" in cleaned or "@" in cleaned:
+        return False
+    tld = cleaned.rsplit(".", 1)[-1]
+    if tld in _NON_TLD_EXTENSIONS:
+        return False
+    if source_type in _STRICT_DOMAIN_SOURCES and tld not in _COMMON_PUBLIC_TLDS:
+        return False
+    return True
+
+
 def _iter_matches(pattern: re.Pattern[str], text: str) -> Iterable[str]:
     for match in pattern.findall(text):
         yield match[0] if isinstance(match, tuple) else match
@@ -202,8 +226,7 @@ def extract_iocs(text: str, source_type: str, description_prefix: str) -> list[d
         cleaned = raw_domain.lower().rstrip(".")
         if cleaned in url_hosts:
             continue
-        tld = cleaned.rsplit(".", 1)[-1] if "." in cleaned else ""
-        if tld in _NON_TLD_EXTENSIONS:
+        if not _is_probable_domain(cleaned, source_type):
             continue
         add_match(IocType.DOMAIN, raw_domain, cleaned)
 

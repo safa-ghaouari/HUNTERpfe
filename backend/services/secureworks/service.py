@@ -45,6 +45,45 @@ _SEVERITY_ENUM = {
     "info": Severity.INFO,
 }
 
+# Secureworks tags identity/heuristic detections "low" or "medium", which buries
+# genuine account-compromise signals under login noise. This triage classifier
+# re-prioritises an alert from its title so the SOC queue reflects real risk:
+#   - account compromise (stolen credential / phishing executing / impossible
+#     travel) is elevated to HIGH
+#   - persistence / exploitable-config findings → MEDIUM
+#   - benign login churn ("unseen IP from user login") and Win11 TPM/SecureBoot
+#     bypass reg values → INFO so they drop out of the active queue
+# Anything that doesn't match keeps the vendor-provided severity.
+_TRIAGE_SEVERITY_RULES: tuple[tuple[Severity, tuple[str, ...]], ...] = (
+    (Severity.HIGH, (
+        "stolen user credential", "stolen credential", "compromised credential",
+        "phishing attachment payload executing", "payload executing",
+        "impossible travel",
+    )),
+    (Severity.MEDIUM, (
+        "anydesk persistence", "remote access", "persistence",
+        "unquoted service path", "web shell", "lsass",
+    )),
+    (Severity.INFO, (
+        "unseen ip address", "unseen ip from", "from user login",
+        "bypasstpmcheckregvalue", "bypasssecurebootcheckregvalue",
+        "tpm check", "secureboot check",
+    )),
+)
+
+
+def triage_alert_severity(title: str | None, base_severity: Severity) -> Severity:
+    """Re-prioritise a Secureworks detection by title (see _TRIAGE_SEVERITY_RULES).
+
+    Returns the highest matching triage severity, otherwise the vendor severity.
+    Account-compromise titles are never downgraded below the matched level.
+    """
+    text = (title or "").lower()
+    for severity, needles in _TRIAGE_SEVERITY_RULES:
+        if any(needle in text for needle in needles):
+            return severity
+    return base_severity
+
 
 def _alert_fingerprint(secureworks_alert_id: str) -> str:
     return hashlib.sha256(f"secureworks:{secureworks_alert_id}".encode()).hexdigest()
@@ -340,7 +379,10 @@ async def _promote_to_unified_alert(
         client_id=client_id,
         title=(mapped.get("title") or "(untitled Secureworks alert)")[:500],
         description=mapped.get("description"),
-        severity=_SEVERITY_ENUM.get(mapped["severity_normalized"], Severity.MEDIUM),
+        severity=triage_alert_severity(
+            mapped.get("title"),
+            _SEVERITY_ENUM.get(mapped["severity_normalized"], Severity.MEDIUM),
+        ),
         status=AlertStatus.OPEN,
         mitre_technique_id=(techniques[0] if techniques else None),
         fingerprint=fingerprint,

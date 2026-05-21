@@ -35,6 +35,25 @@ _SHA1_RE = re.compile(r"\b[0-9a-fA-F]{40}\b")
 _SHA256_RE = re.compile(r"\b[0-9a-fA-F]{64}\b")
 _CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,7}\b", re.IGNORECASE)
 _MITRE_RE = re.compile(r"\bT\d{4}(?:\.\d{3})?\b")
+_NON_TLD_EXTENSIONS = frozenset({
+    "exe", "dll", "bat", "cmd", "ps1", "vbs", "js", "jar", "msi", "scr", "pif",
+    "zip", "rar", "7z", "tar", "gz", "bz2",
+    "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
+    "jpg", "jpeg", "png", "gif", "bmp", "svg", "ico",
+    "txt", "csv", "log", "xml", "json", "yaml", "yml", "ini", "cfg",
+    "php", "asp", "aspx", "jsp", "html", "htm",
+    "py", "rb", "sh", "pl", "c", "cpp", "h",
+    "tmp", "bak", "old", "orig",
+})
+_COMMON_PUBLIC_TLDS = frozenset({
+    "ac", "ae", "ai", "app", "ar", "at", "au", "be", "biz", "br", "ca", "cc",
+    "ch", "cl", "cloud", "cn", "co", "com", "de", "dev", "dk", "dz", "edu",
+    "eg", "es", "eu", "fi", "fr", "gov", "hk", "id", "ie", "il", "in", "info",
+    "int", "io", "ir", "it", "jp", "kr", "live", "ma", "me", "mil", "mx",
+    "my", "name", "net", "ng", "nl", "no", "online", "org", "pe", "pk", "pl",
+    "pro", "pt", "ro", "ru", "sa", "se", "sg", "shop", "site", "store", "tech",
+    "th", "tn", "top", "tr", "tv", "tw", "ua", "uk", "us", "vn", "xyz", "za",
+})
 
 _IP_FIELD_NAMES = {
     "ip",
@@ -79,6 +98,18 @@ def normalize_severity(raw: str | None) -> str:
     return _SEVERITY_MAP.get(raw.lower().strip(), "medium")
 
 
+def _is_probable_domain(value: Any) -> bool:
+    cleaned = str(value or "").strip().lower().rstrip(".")
+    if not cleaned or "." not in cleaned:
+        return False
+    if "/" in cleaned or "\\" in cleaned or "@" in cleaned:
+        return False
+    tld = cleaned.rsplit(".", 1)[-1]
+    if tld in _NON_TLD_EXTENSIONS:
+        return False
+    return tld in _COMMON_PUBLIC_TLDS
+
+
 def extract_observables_from_text(text: str) -> dict[str, list[str]]:
     """Extract IoC values from free text using regex fallback."""
     result: dict[str, list[str]] = {
@@ -99,7 +130,10 @@ def extract_observables_from_text(text: str) -> dict[str, list[str]]:
     result["ips"] = list(set(_IPV4_RE.findall(remaining)))
     potential_domains = _DOMAIN_RE.findall(remaining)
     # Filter out IPs mistaken as domains
-    result["domains"] = [d for d in set(potential_domains) if not _IPV4_RE.match(d)]
+    result["domains"] = [
+        d for d in set(potential_domains)
+        if not _IPV4_RE.match(d) and _is_probable_domain(d)
+    ]
     return result
 
 
@@ -153,6 +187,8 @@ def _append_observable(
     source_field: str,
 ) -> None:
     for raw_value in _as_values(value):
+        if observable_type == "domain" and not _is_probable_domain(raw_value):
+            continue
         normalized = normalize_observable_value(observable_type, raw_value)
         if not normalized:
             continue

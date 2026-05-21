@@ -1,6 +1,8 @@
 import asyncio
 import logging
+import re
 from datetime import datetime, timedelta, timezone
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import cast, or_, select
@@ -57,10 +59,114 @@ _CRITICALITY_BOOST = {
     AssetCriticality.HIGH: 1,
     AssetCriticality.CRITICAL: 2,
 }
+_MITRE_ID_RE = re.compile(r"\bT\d{4}(?:\.\d{3})?\b", re.IGNORECASE)
+_TECHNIQUE_FIELD_NAMES = {
+    "attack_technique_ids",
+    "attacktechniqueids",
+    "attack_technique_id",
+    "attacktechniqueid",
+    "mitre_techniques",
+    "mitretechniques",
+    "mitre_technique",
+    "mitretechnique",
+    "technique_ids",
+    "techniqueids",
+    "technique_id",
+    "techniqueid",
+}
+_WEAK_PATTERN_KEYWORDS = {
+    "base64",
+    "bypass",
+    "encrypt",
+    "exploit",
+    "patch",
+    "vulnerable",
+    "vulnerability",
+}
+_STRONG_FALLBACK_KEYWORDS_BY_TECHNIQUE = {
+    "T1190": (
+        "cve-",
+        "remote code execution",
+        "rce",
+        "public-facing",
+        "public facing",
+        "web server",
+        "web application",
+        "web app",
+        "vpn",
+        "firewall",
+        "exchange",
+        "apache",
+        "nginx",
+        "tomcat",
+        "confluence",
+        "citrix",
+        "fortinet",
+        "sonicwall",
+        "ivanti",
+        "proof of concept",
+    ),
+}
+_USERNAME_FIELD_NAMES = {
+    "account_name",
+    "accountname",
+    "email_address",
+    "emailaddress",
+    "principal_name",
+    "principalname",
+    "user",
+    "user_id",
+    "userid",
+    "user_name",
+    "username",
+}
 
 
-def _asset_label(hostname: str | None, ip_address: str | None) -> str:
-    return hostname or ip_address or "unknown-asset"
+def _asset_label(hostname: str | None, ip_address: str | None, username: str | None = None) -> str:
+    return hostname or ip_address or (f"user:{username}" if username else "unknown-asset")
+
+
+def _clean_attribution_value(value: Any) -> str | None:
+    if value is None:
+        return None
+    cleaned = str(value).strip()
+    if not cleaned:
+        return None
+    return cleaned[:255]
+
+
+def _first_value_for_keys(data: Any, field_names: set[str], *, max_depth: int = 6) -> str | None:
+    if max_depth < 0:
+        return None
+
+    if isinstance(data, dict):
+        for key, value in data.items():
+            if _normalise_field_key(str(key)) not in field_names:
+                continue
+            if isinstance(value, (list, dict)):
+                nested = _first_value_for_keys(value, field_names, max_depth=max_depth - 1)
+                if nested:
+                    return nested
+            cleaned = _clean_attribution_value(value)
+            if cleaned:
+                return cleaned
+
+        for value in data.values():
+            nested = _first_value_for_keys(value, field_names, max_depth=max_depth - 1)
+            if nested:
+                return nested
+
+    if isinstance(data, list):
+        for item in data:
+            nested = _first_value_for_keys(item, field_names, max_depth=max_depth - 1)
+            if nested:
+                return nested
+
+    return None
+
+
+def _hit_username(hit_source: dict) -> str | None:
+    return _first_value_for_keys(hit_source, _USERNAME_FIELD_NAMES)
 
 
 def _default_asset_criticality(asset_type: AssetType | None) -> AssetCriticality:
@@ -76,6 +182,88 @@ def _score_severity(base_severity: Severity, criticality: AssetCriticality) -> S
     return _SEVERITY_BY_RANK[min(ranked, max(_SEVERITY_BY_RANK))]
 
 
+def _normalise_field_key(value: str) -> str:
+    return re.sub(r"[^a-z0-9_]", "", value.strip().lower())
+
+
+def _extract_mitre_ids_from_technique_fields(value: Any, *, field_key: str | None = None) -> set[str]:
+    techniques: set[str] = set()
+    if isinstance(value, dict):
+        for key, child in value.items():
+            normalised_key = _normalise_field_key(str(key))
+            child_field_key = normalised_key if normalised_key in _TECHNIQUE_FIELD_NAMES else field_key
+            techniques.update(_extract_mitre_ids_from_technique_fields(child, field_key=child_field_key))
+        return techniques
+    if isinstance(value, list):
+        for item in value:
+            techniques.update(_extract_mitre_ids_from_technique_fields(item, field_key=field_key))
+        return techniques
+    if field_key in _TECHNIQUE_FIELD_NAMES and isinstance(value, (str, int, float)):
+        techniques.update(match.upper() for match in _MITRE_ID_RE.findall(str(value)))
+    return techniques
+
+
+def _hit_match_text(hit_source: dict) -> str:
+    fields = [
+        hit_source.get("message"),
+        hit_source.get("title"),
+        hit_source.get("description"),
+        hit_source.get("headline"),
+    ]
+    raw_event = hit_source.get("raw_event")
+    if isinstance(raw_event, dict):
+        for key in ("headline", "title", "description", "message"):
+            fields.append(raw_event.get(key))
+        raw_inner = raw_event.get("_raw")
+        if isinstance(raw_inner, dict):
+            metadata = raw_inner.get("metadata")
+            if isinstance(metadata, dict):
+                fields.extend([metadata.get("title"), metadata.get("description")])
+    return " ".join(str(field) for field in fields if field)
+
+
+def _keyword_matches_text(keyword: str, text_lower: str) -> bool:
+    cleaned = str(keyword or "").strip().lower()
+    if not cleaned:
+        return False
+    if re.fullmatch(r"[a-z0-9_-]+", cleaned):
+        return bool(re.search(rf"(?<![a-z0-9_-]){re.escape(cleaned)}(?![a-z0-9_-])", text_lower))
+    return cleaned in text_lower
+
+
+def _technique_matches(expected_technique: str, observed_techniques: set[str]) -> bool:
+    return expected_technique in observed_techniques or any(
+        observed.startswith(f"{expected_technique}.") or expected_technique.startswith(f"{observed}.")
+        for observed in observed_techniques
+    )
+
+
+def _hit_matches_hypothesis(hit_source: dict, hypothesis: Any, keywords: list[str]) -> bool:
+    """Validate a keyword candidate before creating a pattern alert.
+
+    Secureworks MITRE technique IDs are higher quality than generic text terms.
+    If technique IDs are present on the detection, require the selected
+    hypothesis technique to be present. Text matching remains as a fallback for
+    records without technique metadata.
+    """
+    expected_technique = str(getattr(hypothesis, "mitre_technique_id", "") or "").upper()
+    observed_techniques = _extract_mitre_ids_from_technique_fields(hit_source)
+    if observed_techniques and expected_technique:
+        return _technique_matches(expected_technique, observed_techniques)
+
+    text_lower = _hit_match_text(hit_source).lower()
+    strong_keywords = _STRONG_FALLBACK_KEYWORDS_BY_TECHNIQUE.get(expected_technique)
+    if strong_keywords is not None:
+        return any(_keyword_matches_text(keyword, text_lower) for keyword in strong_keywords)
+
+    useful_keywords = [
+        keyword
+        for keyword in keywords
+        if str(keyword).strip().lower() not in _WEAK_PATTERN_KEYWORDS
+    ]
+    return any(_keyword_matches_text(keyword, text_lower) for keyword in useful_keywords)
+
+
 async def _get_or_create_asset(
     session: AsyncSession,
     *,
@@ -84,8 +272,11 @@ async def _get_or_create_asset(
     ip_address: str | None,
     asset_type_value: str | None,
     os_value: str | None,
+    username: str | None = None,
 ) -> Asset | None:
-    if not hostname and not ip_address:
+    username = _clean_attribution_value(username)
+    user_asset_id = f"user:{username}" if username and not hostname and not ip_address else None
+    if not hostname and not ip_address and not user_asset_id:
         return None
 
     filters = []
@@ -93,6 +284,8 @@ async def _get_or_create_asset(
         filters.append(Asset.hostname == hostname)
     if ip_address:
         filters.append(Asset.ip_address == cast(ip_address, INET))
+    if user_asset_id:
+        filters.append(Asset.asset_id == user_asset_id)
 
     statement = select(Asset).where(Asset.client_id == client_id, or_(*filters))
     asset = (await session.execute(statement)).scalar_one_or_none()
@@ -102,10 +295,12 @@ async def _get_or_create_asset(
     if asset is None:
         asset = Asset(
             client_id=client_id,
+            asset_id=user_asset_id,
             hostname=hostname,
             ip_address=ip_address,
             asset_type=asset_type,
             os=os_value,
+            owner=username,
             criticality=_default_asset_criticality(asset_type),
             discovered_at=datetime.now(timezone.utc),
         )
@@ -117,8 +312,12 @@ async def _get_or_create_asset(
         asset.hostname = hostname
     if ip_address and not asset.ip_address:
         asset.ip_address = ip_address
+    if user_asset_id and not asset.asset_id:
+        asset.asset_id = user_asset_id
     if os_value and not asset.os:
         asset.os = os_value
+    if username and not asset.owner:
+        asset.owner = username
     if asset.asset_type == AssetType.OTHER and asset_type != AssetType.OTHER:
         asset.asset_type = asset_type
     if asset.discovered_at is None:
@@ -142,6 +341,9 @@ def _build_alert_description(hit_source: dict, matched_iocs: list[IoC]) -> str:
         f"Event type: {hit_source.get('event_type', 'generic')}",
         f"Observed at: {hit_source.get('@timestamp', 'unknown')}",
     ]
+    username = _hit_username(hit_source)
+    if username:
+        lines.append(f"User: {username}")
     if message_excerpt:
         lines.append(f"Message: {message_excerpt}")
     return "\n".join(lines)
@@ -255,6 +457,7 @@ async def correlate_iocs_for_client(
         matched_iocs = list({ioc.id: ioc for ioc in bucket["iocs"]}.values())
         hostname = hit_source.get("hostname")
         ip_address = hit_source.get("ip_address")
+        username = _hit_username(hit_source)
 
         asset = await _get_or_create_asset(
             session,
@@ -263,12 +466,13 @@ async def correlate_iocs_for_client(
             ip_address=ip_address,
             asset_type_value=hit_source.get("asset_type"),
             os_value=hit_source.get("os"),
+            username=username,
         )
 
         primary_ioc = max(matched_iocs, key=lambda candidate: _SEVERITY_RANK[candidate.severity])
         asset_criticality = asset.criticality if asset is not None else AssetCriticality.MEDIUM
         severity = _score_severity(primary_ioc.severity, asset_criticality)
-        asset_name = _asset_label(hostname, ip_address)
+        asset_name = _asset_label(hostname, ip_address, username)
         enrichment_lines = await _enrich_matched_iocs(matched_iocs)
         description = _build_alert_description(hit_source, matched_iocs)
         if enrichment_lines:
@@ -368,15 +572,29 @@ async def run_hypothesis_hunts_for_client(
             notes.append(f"pattern '{label}' skipped: no search keywords to match")
             continue
 
-        hits = await asyncio.to_thread(
+        candidate_hits = await asyncio.to_thread(
             search_client_logs_by_keywords,
             client_id,
             keywords=keywords,
             period_days=period_days,
             limit=per_pattern_limit,
         )
+        hits = [
+            hit
+            for hit in candidate_hits
+            if _hit_matches_hypothesis(hit.get("_source", {}) or {}, hypothesis, keywords)
+        ]
+        stats["pattern_candidate_log_matches"] = (
+            stats.get("pattern_candidate_log_matches", 0) + len(candidate_hits)
+        )
         stats["pattern_log_matches"] += len(hits)
-        notes.append(f"pattern '{label}' matched {len(hits)} client log event(s)")
+        if len(candidate_hits) == len(hits):
+            notes.append(f"pattern '{label}' matched {len(hits)} client log event(s)")
+        else:
+            notes.append(
+                f"pattern '{label}' matched {len(hits)} client log event(s) "
+                f"after validating {len(candidate_hits)} keyword candidate(s)"
+            )
 
         for hit in hits:
             hit_id = f"{hit.get('_index')}:{hit.get('_id')}"
@@ -394,6 +612,7 @@ async def run_hypothesis_hunts_for_client(
 
         hostname = hit_source.get("hostname")
         ip_address = hit_source.get("ip_address")
+        username = _hit_username(hit_source)
         asset = await _get_or_create_asset(
             session,
             client_id=client_id,
@@ -401,6 +620,7 @@ async def run_hypothesis_hunts_for_client(
             ip_address=ip_address,
             asset_type_value=hit_source.get("asset_type"),
             os_value=hit_source.get("os"),
+            username=username,
         )
 
         primary_hyp = max(
@@ -409,7 +629,7 @@ async def run_hypothesis_hunts_for_client(
         )
         asset_criticality = asset.criticality if asset is not None else AssetCriticality.MEDIUM
         severity = _score_severity(_severity_from_hint(primary_hyp.severity_hint), asset_criticality)
-        asset_name = _asset_label(hostname, ip_address)
+        asset_name = _asset_label(hostname, ip_address, username)
 
         pattern_names = ", ".join(sorted({h.attack_name for h in matched_hyps}))
         techniques = sorted({h.mitre_technique_id for h in matched_hyps if h.mitre_technique_id})
@@ -425,6 +645,8 @@ async def run_hypothesis_hunts_for_client(
             f"Event type: {hit_source.get('event_type', 'generic')}",
             f"Observed at: {hit_source.get('@timestamp', 'unknown')}",
         ]
+        if username:
+            description_lines.append(f"User: {username}")
         if message_excerpt:
             description_lines.append(f"Message: {message_excerpt}")
         description = "\n".join(description_lines)

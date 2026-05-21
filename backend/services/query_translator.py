@@ -46,6 +46,39 @@ def _attack_name(hypothesis: Any) -> str:
 
 
 _DEFAULT_PERIOD_DAYS = 7
+_WEAK_SECUREWORKS_KEYWORDS = {
+    "base64",
+    "bypass",
+    "encrypt",
+    "exploit",
+    "patch",
+    "vulnerable",
+    "vulnerability",
+}
+_STRONG_SECUREWORKS_KEYWORDS_BY_TECHNIQUE = {
+    "T1190": [
+        "CVE-",
+        "remote code execution",
+        "RCE",
+        "public-facing",
+        "public facing",
+        "web server",
+        "web application",
+        "web app",
+        "VPN",
+        "firewall",
+        "Exchange",
+        "Apache",
+        "nginx",
+        "Tomcat",
+        "Confluence",
+        "Citrix",
+        "Fortinet",
+        "SonicWall",
+        "Ivanti",
+        "proof of concept",
+    ],
+}
 
 
 def _earliest_offset(period_days: int | None) -> str:
@@ -61,6 +94,17 @@ def _earliest_offset(period_days: int | None) -> str:
     if days < 1:
         days = _DEFAULT_PERIOD_DAYS
     return f"-{days}d"
+
+
+def _secureworks_keywords(hypothesis: Any) -> list[str]:
+    mitre = (_mitre(hypothesis) or "").upper()
+    if mitre in _STRONG_SECUREWORKS_KEYWORDS_BY_TECHNIQUE:
+        return _STRONG_SECUREWORKS_KEYWORDS_BY_TECHNIQUE[mitre]
+    return [
+        keyword
+        for keyword in _keywords(hypothesis)
+        if keyword.strip().lower() not in _WEAK_SECUREWORKS_KEYWORDS
+    ]
 
 
 # ── Per-platform templates ────────────────────────────────────────────────
@@ -101,7 +145,7 @@ def _translate_secureworks(hypothesis: Any, period_days: int | None = None) -> s
     supports fields such as `title` and `attack_technique_ids`, so keep the
     query valid for the native API instead of emitting an events-only reference.
     """
-    keywords = _keywords(hypothesis)
+    keywords = _secureworks_keywords(hypothesis)
     mitre = _mitre(hypothesis)
     where_parts: list[str] = []
     if keywords:

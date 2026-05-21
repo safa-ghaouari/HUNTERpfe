@@ -74,6 +74,30 @@ def test_secureworks_mapper_extracts_many_observables():
     assert ("mitre", "T1059") in pairs
 
 
+def test_secureworks_mapper_does_not_type_users_or_filenames_as_domains():
+    raw = {
+        "id": "sw-alert-pollution",
+        "headline": "Unseen IP Address 41.188.100.47 From User Login (mohamed.tah)",
+        "description": (
+            "A registry event referenced C:\\Program Files\\Vk9 Security\\real-program.exe "
+            "and malware.exe before contacting evil.com."
+        ),
+        "severity": {"value": "low"},
+        "status": {"value": "OPEN"},
+        "createdAt": "2026-05-20T10:00:00Z",
+        "events": [],
+    }
+
+    mapped = map_alert(raw)
+    observables = extract_secureworks_observables(raw, mapped=mapped)
+    pairs = {(item["observable_type"], item["observable_value"]) for item in observables}
+
+    assert ("domain", "evil.com") in pairs
+    assert ("domain", "mohamed.tah") not in pairs
+    assert ("domain", "real-program.exe") not in pairs
+    assert ("domain", "malware.exe") not in pairs
+
+
 @pytest.mark.asyncio
 async def test_secureworks_upsert_creates_normalized_event_and_observables(db_session):
     client = Client(name="Secureworks Normalized Client", api_key_vault_path="secret/test")
@@ -309,6 +333,7 @@ async def test_correlation_engine_uses_passed_iocs_without_loading_all_active():
         patch("backend.correlation.engine.match_ioc_vs_events", new_callable=AsyncMock, return_value=[]),
         patch("backend.correlation.engine.match_cve_vs_vulnerabilities", new_callable=AsyncMock, return_value=[]),
         patch("backend.correlation.engine._create_alerts_for_high_findings", new_callable=AsyncMock, return_value=0),
+        patch("backend.correlation.engine._correlate_identity_alerts", new_callable=AsyncMock, return_value=0),
     ):
         result = await correlate_for_client(
             mock_session,

@@ -792,6 +792,18 @@ export default function HuntLaunchPage() {
     });
   }
 
+  function selectVisibleHypotheses() {
+    setSelectedHypotheses((prev) => {
+      const next = new Set(prev);
+      visibleHypotheses.forEach((h) => next.add(h.id));
+      return next;
+    });
+  }
+
+  function selectAllHypotheses() {
+    setSelectedHypotheses(new Set(allHypotheses.map((h) => h.id)));
+  }
+
   // When hypothesis selection changes, drop extract targets that are no longer
   // in the union of available observable_types
   useEffect(() => {
@@ -1151,6 +1163,22 @@ export default function HuntLaunchPage() {
                   {/* Count + clear */}
                   <div style={{ display: "flex", alignItems: "center", gap: ".6rem", marginBottom: ".7rem", fontSize: ".74rem", color: "var(--text-2)" }}>
                     <span>{visibleHypotheses.length} pattern{visibleHypotheses.length !== 1 ? "s" : ""} available</span>
+                    {visibleHypotheses.length > 0 && (
+                      <button
+                        onClick={selectVisibleHypotheses}
+                        style={{ background: "none", border: "none", cursor: "pointer", color: "var(--accent)", textDecoration: "underline", fontSize: ".72rem", padding: 0 }}
+                      >
+                        Select all {visibleHypotheses.length} visible
+                      </button>
+                    )}
+                    {allHypotheses.length > visibleHypotheses.length && (
+                      <button
+                        onClick={selectAllHypotheses}
+                        style={{ background: "none", border: "none", cursor: "pointer", color: "var(--accent)", textDecoration: "underline", fontSize: ".72rem", padding: 0 }}
+                      >
+                        Select all {allHypotheses.length}
+                      </button>
+                    )}
                     {selectedHypotheses.size > 0 && (
                       <>
                         <span style={{ color: "var(--accent)", fontWeight: 700 }}>· {selectedHypotheses.size} selected</span>

@@ -27,10 +27,12 @@ from __future__ import annotations
 
 import logging
 import re
+from collections import Counter
 from datetime import datetime, timedelta, timezone
+from typing import Any
 from uuid import UUID
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -40,6 +42,7 @@ from backend.models.asset import Asset
 from backend.models.correlation import CorrelationFinding
 from backend.models.enums import AlertStatus, AssetCriticality, Severity
 from backend.models.ioc import IoC
+from backend.models.normalized import NormalizedEvent, NormalizedObservable
 from backend.models.openvas import OpenVASFinding
 from backend.models.secureworks import (
     InternalTelemetryEvent,
@@ -66,6 +69,81 @@ from .scoring import build_explanation, build_recommendation, calculate_risk_sco
 
 logger = logging.getLogger(__name__)
 
+_HASH_IOC_TYPES = {"md5", "sha1", "sha256"}
+_COMPATIBLE_OBSERVABLE_TYPES = {
+    "ip": {"ip", "ipv4", "ipv6", "ip_address"},
+    "domain": {"domain", "hostname", "url", "url_host"},
+    "url": {"url", "domain", "hostname", "url_host"},
+    "hash": {"hash", "md5", "sha1", "sha256"},
+    "email": {"email"},
+    "cve": {"cve"},
+}
+
+
+def _canonical_ioc_type(ioc_type: str) -> str:
+    normalized = str(ioc_type or "").strip().lower()
+    return "hash" if normalized in _HASH_IOC_TYPES else normalized
+
+
+def _has_compatible_observable(ioc_type: str, available_types: set[str]) -> bool:
+    compatible = _COMPATIBLE_OBSERVABLE_TYPES.get(_canonical_ioc_type(ioc_type), {ioc_type})
+    return bool(compatible & available_types)
+
+
+async def _observable_type_counts(session: AsyncSession, client_id: UUID) -> dict[str, int]:
+    try:
+        result = await session.execute(
+            select(
+                func.lower(NormalizedObservable.observable_type),
+                func.count(NormalizedObservable.id),
+            )
+            .where(NormalizedObservable.client_id == client_id)
+            .group_by(func.lower(NormalizedObservable.observable_type))
+        )
+        rows = result.all()
+        if hasattr(rows, "__await__"):
+            close = getattr(rows, "close", None)
+            if callable(close):
+                close()
+            return {}
+        return {str(observable_type): int(count) for observable_type, count in rows}
+    except Exception as exc:
+        logger.debug("Unable to count normalized observable types for client %s: %s", client_id, exc)
+        return {}
+
+
+async def _normalized_event_signal_counts(session: AsyncSession, client_id: UUID) -> dict[str, int]:
+    empty = {"ip": 0, "domain": 0, "url": 0, "hash": 0, "email": 0, "cve": 0}
+    try:
+        result = await session.execute(
+            select(
+                func.count(NormalizedEvent.id)
+                .filter(or_(NormalizedEvent.source_ip.is_not(None), NormalizedEvent.destination_ip.is_not(None)))
+                .label("ip"),
+                func.count(NormalizedEvent.domain).label("domain"),
+                func.count(NormalizedEvent.url).label("url"),
+                func.count(NormalizedEvent.file_hash).label("hash"),
+                func.count(NormalizedEvent.user_name).label("email"),
+            ).where(NormalizedEvent.client_id == client_id)
+        )
+        row = result.one()
+        if hasattr(row, "__await__"):
+            close = getattr(row, "close", None)
+            if callable(close):
+                close()
+            return empty
+        return {
+            "ip": int(row.ip or 0),
+            "domain": int(row.domain or 0),
+            "url": int(row.url or 0),
+            "hash": int(row.hash or 0),
+            "email": int(row.email or 0),
+            "cve": 0,
+        }
+    except Exception as exc:
+        logger.debug("Unable to count normalized event signals for client %s: %s", client_id, exc)
+        return empty
+
 
 # ---------------------------------------------------------------------------
 # Public API
@@ -79,7 +157,7 @@ async def correlate_for_client(
     hunting_job_id: UUID | None = None,
     iocs: list[IoC] | None = None,
     include_sigma: bool = True,
-) -> dict[str, int]:
+) -> dict[str, Any]:
     """Run full correlation for a client.
 
     Returns a dict with finding/alert counts:
@@ -98,11 +176,28 @@ async def correlate_for_client(
         )
         return {"findings_created": 0, "findings_updated": 0, "alerts_created": 0, "iocs_correlated": 0}
 
+    ioc_type_counts = Counter(ioc.type.value for ioc in iocs)
+    observable_counts = await _observable_type_counts(session, client_id)
+    available_observable_types = set(observable_counts)
+    event_signal_counts = await _normalized_event_signal_counts(session, client_id)
+    skip_normalized_types = {
+        ioc_type
+        for ioc_type in ioc_type_counts
+        if not _has_compatible_observable(ioc_type, available_observable_types)
+        and event_signal_counts.get(_canonical_ioc_type(ioc_type), 0) == 0
+    }
+
     logger.info(
-        "Correlation starting for client %s hunt %s: iocs=%d sample=%s",
+        "Correlation starting for client %s hunt %s: iocs=%d ioc_types=%s "
+        "normalized_observable_types=%s normalized_event_signals=%s "
+        "skip_normalized_for_ioc_types=%s sample=%s",
         client_id,
         hunting_job_id,
         len(iocs),
+        dict(sorted(ioc_type_counts.items())),
+        dict(sorted(observable_counts.items())),
+        dict(sorted(event_signal_counts.items())),
+        sorted(skip_normalized_types),
         [getattr(ioc, "value_normalized", "") for ioc in iocs[:5]],
     )
 
@@ -120,6 +215,7 @@ async def correlate_for_client(
     findings_created = 0
     findings_updated = 0
     alerts_created = 0
+    matches_by_ioc_type: Counter[str] = Counter()
 
     for ioc in iocs:
         ioc_type = ioc.type.value
@@ -130,12 +226,18 @@ async def correlate_for_client(
 
         # --- 1. NormalizedEvent matches ---
         try:
-            norm_matches = await match_ioc_vs_events(session, client_id=client_id, ioc=ioc)
+            norm_matches = await match_ioc_vs_events(
+                session,
+                client_id=client_id,
+                ioc=ioc,
+                skip_normalized=ioc_type in skip_normalized_types,
+            )
         except Exception as exc:
             logger.warning("NormalizedEvent matcher failed for IoC %s: %s", ioc.id, exc)
             norm_matches = []
 
         for match in norm_matches:
+            matches_by_ioc_type[ioc_type] += 1
             created, updated = await _process_match(
                 session,
                 client_id=client_id,
@@ -154,6 +256,7 @@ async def correlate_for_client(
             for ip_key, sw_alert in sw_alert_map.get("ips", {}).items():
                 if _normalize_ip(ip_key) == value:
                     match = _sw_alert_to_match(value, "ip", sw_alert, session, client_id)
+                    matches_by_ioc_type[ioc_type] += 1
                     c, u = await _process_match(
                         session, client_id=client_id, ioc=ioc, match=match,
                         source_external=source_name, hunt_id=hunting_job_id,
@@ -164,6 +267,7 @@ async def correlate_for_client(
             for ip_key, event in telemetry_map.get("ips", {}).items():
                 if _normalize_ip(ip_key) == value:
                     match = _telemetry_to_match(value, "ip", event)
+                    matches_by_ioc_type[ioc_type] += 1
                     c, u = await _process_match(
                         session, client_id=client_id, ioc=ioc, match=match,
                         source_external=source_name, hunt_id=hunting_job_id,
@@ -174,6 +278,7 @@ async def correlate_for_client(
             for domain_key, sw_alert in sw_alert_map.get("domains", {}).items():
                 if _normalize_domain(domain_key) == value:
                     match = _sw_alert_to_match(value, "domain", sw_alert, session, client_id)
+                    matches_by_ioc_type[ioc_type] += 1
                     c, u = await _process_match(
                         session, client_id=client_id, ioc=ioc, match=match,
                         source_external=source_name, hunt_id=hunting_job_id,
@@ -184,6 +289,7 @@ async def correlate_for_client(
             for domain_key, event in telemetry_map.get("domains", {}).items():
                 if _normalize_domain(domain_key) == value:
                     match = _telemetry_to_match(value, "domain", event)
+                    matches_by_ioc_type[ioc_type] += 1
                     c, u = await _process_match(
                         session, client_id=client_id, ioc=ioc, match=match,
                         source_external=source_name, hunt_id=hunting_job_id,
@@ -195,6 +301,7 @@ async def correlate_for_client(
             for hash_key, sw_alert in sw_alert_map.get("hashes", {}).items():
                 if _normalize_hash(hash_key) == norm_hash:
                     match = _sw_alert_to_match(norm_hash, "hash", sw_alert, session, client_id)
+                    matches_by_ioc_type[ioc_type] += 1
                     c, u = await _process_match(
                         session, client_id=client_id, ioc=ioc, match=match,
                         source_external=source_name, hunt_id=hunting_job_id,
@@ -207,6 +314,7 @@ async def correlate_for_client(
             for url_key, sw_alert in sw_alert_map.get("urls", {}).items():
                 if _normalize_url(url_key) == norm_url:
                     match = _sw_alert_to_match(value, "url", sw_alert, session, client_id)
+                    matches_by_ioc_type[ioc_type] += 1
                     c, u = await _process_match(
                         session, client_id=client_id, ioc=ioc, match=match,
                         source_external=source_name, hunt_id=hunting_job_id,
@@ -217,6 +325,7 @@ async def correlate_for_client(
             for url_key, event in telemetry_map.get("urls", {}).items():
                 if _normalize_url(url_key) == norm_url:
                     match = _telemetry_to_match(value, "url", event)
+                    matches_by_ioc_type[ioc_type] += 1
                     c, u = await _process_match(
                         session, client_id=client_id, ioc=ioc, match=match,
                         source_external=source_name, hunt_id=hunting_job_id,
@@ -228,6 +337,7 @@ async def correlate_for_client(
             for email_key, sw_alert in sw_alert_map.get("emails", {}).items():
                 if _normalize_email(email_key) == norm_email:
                     match = _sw_alert_to_match(value, "email", sw_alert, session, client_id)
+                    matches_by_ioc_type[ioc_type] += 1
                     c, u = await _process_match(
                         session, client_id=client_id, ioc=ioc, match=match,
                         source_external=source_name, hunt_id=hunting_job_id,
@@ -238,6 +348,7 @@ async def correlate_for_client(
             for email_key, event in telemetry_map.get("emails", {}).items():
                 if _normalize_email(email_key) == norm_email:
                     match = _telemetry_to_match(value, "email", event)
+                    matches_by_ioc_type[ioc_type] += 1
                     c, u = await _process_match(
                         session, client_id=client_id, ioc=ioc, match=match,
                         source_external=source_name, hunt_id=hunting_job_id,
@@ -259,6 +370,7 @@ async def correlate_for_client(
                 cve_matches = []
 
             for match in cve_matches:
+                matches_by_ioc_type[ioc_type] += 1
                 c, u = await _process_match(
                     session, client_id=client_id, ioc=ioc, match=match,
                     source_external=source_name, hunt_id=hunting_job_id,
@@ -270,6 +382,7 @@ async def correlate_for_client(
             for cve_key, event in telemetry_map.get("cves", {}).items():
                 if cve_key == value:  # both are already .upper()
                     match = _telemetry_to_match(value, "cve", event)
+                    matches_by_ioc_type[ioc_type] += 1
                     c, u = await _process_match(
                         session, client_id=client_id, ioc=ioc, match=match,
                         source_external=source_name, hunt_id=hunting_job_id,
@@ -291,16 +404,57 @@ async def correlate_for_client(
         session, client_id=client_id, hunting_job_id=hunting_job_id
     )
 
+    # --- 6. Identity-compromise correlation ---
+    # Group corroborating client identity alerts (stolen credential + impossible
+    # travel for the same user) into a single CorrelationFinding so likely
+    # account-compromise surfaces in the Correlations view even when no OSINT IoC
+    # matches. Runs AFTER alert creation so it does NOT spawn duplicate alerts —
+    # the underlying T1078 identity alerts already exist.
+    identity_findings = await _correlate_identity_alerts(
+        session, client_id=client_id, hunting_job_id=hunting_job_id
+    )
+    findings_created += identity_findings
+
     await session.flush()
+    zero_match_reason = None
+    if findings_created == 0 and findings_updated == 0:
+        zero_match_reason = (
+            "0 matches because no scoped IoC values overlapped client "
+            "normalized observables, normalized events, legacy telemetry, vulnerabilities, or ES fallback logs."
+        )
+        logger.info(
+            "Correlation zero-match explanation for client %s hunt %s: %s "
+            "ioc_types=%s normalized_observable_types=%s normalized_event_signals=%s "
+            "skip_normalized_for_ioc_types=%s",
+            client_id,
+            hunting_job_id,
+            zero_match_reason,
+            dict(sorted(ioc_type_counts.items())),
+            dict(sorted(observable_counts.items())),
+            dict(sorted(event_signal_counts.items())),
+            sorted(skip_normalized_types),
+        )
     logger.info(
-        "Correlation complete for client %s hunt %s: iocs=%d created=%d updated=%d alerts=%d",
-        client_id, hunting_job_id, len(iocs), findings_created, findings_updated, alerts_created,
+        "Correlation complete for client %s hunt %s: iocs=%d created=%d updated=%d alerts=%d matches_by_type=%s",
+        client_id,
+        hunting_job_id,
+        len(iocs),
+        findings_created,
+        findings_updated,
+        alerts_created,
+        dict(sorted(matches_by_ioc_type.items())),
     )
     return {
         "findings_created": findings_created,
         "findings_updated": findings_updated,
         "alerts_created": alerts_created,
         "iocs_correlated": len(iocs),
+        "matches_by_type": dict(sorted(matches_by_ioc_type.items())),
+        "ioc_types": dict(sorted(ioc_type_counts.items())),
+        "normalized_observable_types": dict(sorted(observable_counts.items())),
+        "normalized_event_signals": dict(sorted(event_signal_counts.items())),
+        "skipped_normalized_ioc_types": sorted(skip_normalized_types),
+        "zero_match_reason": zero_match_reason,
     }
 
 
@@ -496,6 +650,174 @@ async def _process_sigma_match(
         return 0, 0
 
     return 1, 0
+
+
+def _identity_alert_username(title: str | None) -> str | None:
+    """Pull the account name from a Secureworks identity alert title."""
+    m = re.search(r"for user (\S+)", title or "", re.IGNORECASE)
+    if m:
+        return m.group(1).strip().lower()
+    m = re.search(r"\(([^)]+)\)\s*$", title or "")
+    return m.group(1).strip().lower() if m else None
+
+
+# Account-takeover signals recognised by detection title across identity
+# sources (Secureworks Taegis, Azure AD/Entra, Okta, Google Workspace, …) so
+# compromise surfaces even when the source doesn't tag a MITRE technique. All
+# map to MITRE T1078 (Valid Accounts).
+_HIGH_VALUE_IDENTITY_SIGNALS = {
+    "stolen_credential", "impossible_travel", "account_takeover", "mfa_abuse",
+}
+# Title substrings used to pre-filter candidate alerts in SQL (Python
+# classification via _identity_signal is authoritative).
+_IDENTITY_TITLE_TERMS = (
+    "stolen", "impossible travel", "credential theft", "compromised credential",
+    "leaked credential", "account takeover", "account compromise", "suspicious sign",
+    "anomalous sign", "anomalous login", "risky sign", "mfa fatigue", "mfa bombing",
+    "prompt bombing", "push fatigue", "mfa interception", "unseen ip",
+)
+
+
+def _identity_signal(title: str) -> str | None:
+    """Classify an alert title into an account-takeover signal (MITRE T1078)."""
+    t = (title or "").lower()
+    if ("stolen" in t and "credential" in t) or "credential theft" in t \
+            or "compromised credential" in t or "leaked credential" in t:
+        return "stolen_credential"
+    if "impossible travel" in t:
+        return "impossible_travel"
+    if any(p in t for p in ("account takeover", "account compromise", "suspicious sign",
+                            "anomalous sign", "anomalous login", "risky sign")):
+        return "account_takeover"
+    if any(p in t for p in ("mfa fatigue", "mfa bombing", "prompt bombing",
+                            "push fatigue", "mfa interception")):
+        return "mfa_abuse"
+    if "unseen ip" in t:
+        return "unseen_ip"
+    return None
+
+
+async def _correlate_identity_alerts(
+    session: AsyncSession,
+    *,
+    client_id: UUID,
+    hunting_job_id: UUID | None,
+    window_days: int = 30,
+) -> int:
+    """Correlate the client's own identity alerts into per-user findings.
+
+    Secureworks reports identity anomalies (stolen credential, impossible travel,
+    unseen-IP login) as separate low-context detections. This groups them by
+    account and raises a CorrelationFinding when an account shows a high-value
+    signal — CRITICAL when both stolen-credential AND impossible-travel
+    corroborate (a likely compromised account), HIGH otherwise. Deduped per
+    user per hunt via fingerprint so re-runs update rather than duplicate.
+    """
+    since = datetime.now(timezone.utc) - timedelta(days=window_days)
+    # Match on the signal itself (title) OR an existing T1078 tag, so this works
+    # for any client/connector — not only sources that pre-tag MITRE techniques.
+    title_filters = [Alert.title.ilike(f"%{term}%") for term in _IDENTITY_TITLE_TERMS]
+    rows = list((await session.execute(
+        select(Alert).where(
+            Alert.client_id == client_id,
+            Alert.created_at >= since,
+            or_(Alert.mitre_technique_id == "T1078", *title_filters),
+        )
+    )).scalars().all())
+
+    by_user: dict[str, dict[str, Any]] = {}
+    for alert in rows:
+        user = _identity_alert_username(alert.title)
+        signal = _identity_signal(alert.title or "")
+        if not user or signal is None:
+            continue
+        info = by_user.setdefault(
+            user,
+            {"signals": set(), "alerts": [], "first": alert.created_at, "last": alert.created_at},
+        )
+        info["signals"].add(signal)
+        info["alerts"].append(alert)
+        if alert.created_at:
+            info["first"] = min(info["first"], alert.created_at)
+            info["last"] = max(info["last"], alert.created_at)
+
+    created = 0
+    for user, info in by_user.items():
+        signals: set[str] = info["signals"]
+        high_value = signals & _HIGH_VALUE_IDENTITY_SIGNALS
+        if not high_value:
+            continue  # unseen-IP login alone is noise — needs a real compromise signal
+        corroborated = len(high_value) >= 2  # ≥2 distinct strong signals = likely compromise
+        severity = "critical" if corroborated else "high"
+        risk_score = 90 if corroborated else 70
+        alerts = info["alerts"]
+        signal_label = ", ".join(s.replace("_", " ") for s in sorted(signals))
+        explanation = (
+            f"Account '{user}' triggered {len(alerts)} identity alert(s) "
+            f"({signal_label}) — MITRE T1078 (Valid Accounts). "
+            + (
+                "Multiple corroborating account-compromise indicators — treat as a "
+                "likely compromised account."
+                if corroborated
+                else "Anomalous valid-account activity warranting review."
+            )
+        )
+        recommendation = (
+            f"Reset {user}'s password, revoke active sessions, verify MFA enrollment, "
+            "and review recent sign-in locations and inbox/forwarding-rule changes."
+        )
+        evidence = {
+            "account": user,
+            "mitre_technique": "T1078",
+            "signal_types": sorted(signals),
+            "alert_count": len(alerts),
+            "alerts": [
+                {
+                    "id": str(a.id),
+                    "title": a.title,
+                    "at": a.created_at.isoformat() if a.created_at else None,
+                }
+                for a in alerts[:25]
+            ],
+        }
+        fingerprint = compute_fingerprint(
+            client_id=client_id,
+            matched_value=user,
+            asset_id=None,
+            match_type="identity_compromise",
+            dedup_bucket=f"hunt:{hunting_job_id}" if hunting_job_id else None,
+        )
+        existing = await find_existing_by_fingerprint(session, fingerprint=fingerprint)
+        if existing is not None:
+            existing.severity = severity
+            existing.risk_score = risk_score
+            existing.frequency = len(alerts)
+            existing.first_seen = info["first"]
+            existing.last_seen = info["last"]
+            existing.explanation = explanation
+            existing.recommendation = recommendation
+            existing.evidence = evidence
+            continue
+        session.add(CorrelationFinding(
+            client_id=client_id,
+            hunt_id=hunting_job_id,
+            match_type="identity_compromise",
+            matched_value=user,
+            source_external="secureworks",
+            source_internal=f"identity:{user}",
+            confidence=85,
+            risk_score=risk_score,
+            severity=severity,
+            explanation=explanation,
+            recommendation=recommendation,
+            evidence=evidence,
+            fingerprint=fingerprint,
+            first_seen=info["first"],
+            last_seen=info["last"],
+            frequency=len(alerts),
+        ))
+        created += 1
+    return created
 
 
 async def _create_alerts_for_high_findings(

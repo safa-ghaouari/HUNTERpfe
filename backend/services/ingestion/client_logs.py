@@ -337,6 +337,7 @@ def _raw_to_client_log_entry(
         message=message[:20000],
         hostname=raw.get("hostname"),
         ip_address=raw.get("ip_address") or raw.get("source_ip"),
+        username=raw.get("username") or raw.get("user_name"),
         source=platform,
         event_type=f"{platform}_{data_type}",
         external_id=str(external_id)[:255] if external_id else None,
