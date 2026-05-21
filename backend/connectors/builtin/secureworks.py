@@ -63,6 +63,16 @@ class SecureworksConnector(BaseConnector):
     def search_observable(self, value: str) -> dict[str, Any] | None:
         return self._client().search_observable(value)
 
+    def execute_hunt_query(self, query: str, *, limit: int = 50) -> list[dict[str, Any]]:
+        """Execute a native Taegis detection query for a threat hunt."""
+        try:
+            return [
+                self._alert_to_normalized(raw)
+                for raw in self._client().search_detections(query, limit=limit)
+            ]
+        except SecureworksError as exc:
+            raise ConnectorConnectionError(sanitize_error_message(exc)) from exc
+
     def _client(self) -> SecureworksClient:
         credentials = self._load_credentials()
         client_id = credentials.get("secureworks_client_id") or credentials.get("client_id")

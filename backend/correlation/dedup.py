@@ -1,11 +1,13 @@
 """Deduplication helpers for the correlation engine.
 
 Fingerprint formula:
-    sha256(client_id:matched_value:asset_id:match_type:date_bucket)
+    sha256(client_id:matched_value:asset_id:match_type:dedup_bucket)
 
-Where date_bucket = YYYY-MM-DD (UTC). This means the same IoC matching the
-same asset on the same day is a duplicate finding. Matching on a new day
-creates a fresh finding (tracking recurring detections over time).
+For unscoped client-wide correlation, dedup_bucket = YYYY-MM-DD (UTC). This
+means the same IoC matching the same asset on the same day is a duplicate
+finding. Hunt-scoped correlation passes a hunt-specific dedup bucket so each
+hunt can retain its own findings while still deduplicating re-runs of the same
+hunt.
 
 For database-level dedup, CorrelationFinding also has a UniqueConstraint on
 (client_id, ioc_id, match_type, matched_value, source_internal).
@@ -35,16 +37,17 @@ def compute_fingerprint(
     asset_id: UUID | None,
     match_type: str,
     date_bucket: str | None = None,
+    dedup_bucket: str | None = None,
 ) -> str:
     """Return a 64-char hex fingerprint (first 64 chars of sha256)."""
-    if date_bucket is None:
-        date_bucket = date.today().isoformat()
+    if dedup_bucket is None:
+        dedup_bucket = date_bucket or date.today().isoformat()
     return correlation_fingerprint(
         client_id=client_id,
         matched_value=matched_value,
         asset_id=asset_id,
         match_type=match_type,
-        bucket=date_bucket,
+        bucket=dedup_bucket,
     )[:64]
 
 

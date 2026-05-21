@@ -10,7 +10,7 @@ from backend.models.client_integration import ClientIntegration
 from backend.models.enums import SourceType
 from backend.models.source import Source
 from backend.schemas.log_ingestion import ClientLogCollectionRequest
-from backend.services.ingestion.client_logs import collect_client_logs
+from backend.services.ingestion.client_logs import collect_client_logs, execute_platform_hunt_queries
 
 pytestmark = pytest.mark.asyncio
 
@@ -162,3 +162,66 @@ class TestClientLogCollection:
         assert seen["data_type"] == "alerts"
         assert before - timedelta(days=1) <= seen["start_time"] <= after - timedelta(days=1)
         assert before <= seen["end_time"] <= after
+
+    async def test_execute_platform_hunt_queries_runs_native_secureworks_search(self, db_session):
+        client = Client(
+            name="Secureworks Native Query Client",
+            api_key_vault_path="secret/clients/native-query",
+        )
+        db_session.add(client)
+        await db_session.flush()
+        db_session.add(
+            ClientIntegration(
+                client_id=client.id,
+                platform="secureworks",
+                is_enabled=True,
+                status="ok",
+                vault_path=f"secret/integrations/{client.id}/secureworks",
+                config={"region": "US2", "tenant_id": "134938"},
+            )
+        )
+        await db_session.commit()
+
+        seen: dict[str, str | int] = {}
+
+        class FakeSecureworksConnector:
+            def __init__(self, connector, fallback_secret):
+                self.connector = connector
+                self.fallback_secret = fallback_secret
+
+            def execute_hunt_query(self, query, *, limit=50):
+                seen["query"] = query
+                seen["limit"] = limit
+                return [{
+                    "message": "PowerShell encoded command detection",
+                    "description": "PowerShell encoded command detection",
+                    "external_id": "alert-native-1",
+                }]
+
+        translated_queries = [{
+            "hypothesis": "PowerShell Encoded Command Execution",
+            "query": "FROM detection WHERE title CONTAINS 'powershell' earliest=-1d",
+        }]
+
+        with (
+            patch("backend.services.ingestion.client_logs.read_secret", return_value={"client_id": "cid", "client_secret": "secret"}),
+            patch("backend.connectors.registry.CONNECTORS", {"secureworks": FakeSecureworksConnector}),
+            patch("backend.services.ingestion.client_logs.ingest_client_logs", return_value=("client-secureworks", 1)) as mock_ingest,
+        ):
+            result = await execute_platform_hunt_queries(
+                db_session,
+                client_id=client.id,
+                platform="secureworks",
+                translated_queries=translated_queries,
+                limit_per_query=25,
+            )
+
+        assert result["executed_queries"] == 1
+        assert result["native_matches"] == 1
+        assert result["native_logs_ingested"] == 1
+        assert translated_queries[0]["executed"] is True
+        assert translated_queries[0]["matching_backend"] == "secureworks_taegis"
+        assert seen["query"].startswith("FROM detection")
+        assert seen["limit"] == 25
+        ingested_logs = mock_ingest.call_args.args[1]
+        assert ingested_logs[0].event_type == "secureworks_native_query"

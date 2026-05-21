@@ -63,9 +63,11 @@ async def test_valid_config_returns_client_and_config():
     )
 
     mock_session = AsyncMock()
-    mock_result = MagicMock()
-    mock_result.scalar_one_or_none.return_value = config
-    mock_session.execute.return_value = mock_result
+    integration_result = MagicMock()
+    integration_result.scalar_one_or_none.return_value = None
+    legacy_result = MagicMock()
+    legacy_result.scalar_one_or_none.return_value = config
+    mock_session.execute.side_effect = [integration_result, legacy_result]
     mock_session.get.return_value = None
     mock_session.__aenter__ = AsyncMock(return_value=mock_session)
     mock_session.__aexit__ = AsyncMock(return_value=False)
@@ -189,6 +191,49 @@ def test_graphql_query_omits_tenant_context_header_when_not_set(monkeypatch):
 
     client.graphql_query("query { dummy }")
     assert "X-Tenant-Context" not in captured_headers
+
+
+def test_search_detections_submits_native_cql_query(monkeypatch):
+    from backend.services.secureworks.client import SecureworksClient
+
+    client = SecureworksClient(
+        client_id="cid",
+        client_secret="csec",
+        mode="live",
+    )
+    captured: dict = {}
+
+    def fake_graphql_query(query, variables=None):
+        captured["variables"] = variables
+        return {
+            "alertsServiceSearch": {
+                "alerts": {
+                    "list": [{
+                        "id": "alert-native-1",
+                        "status": "OPEN",
+                        "metadata": {
+                            "title": "PowerShell Encoded Command",
+                            "description": "Encoded command detected",
+                            "severity": 0.9,
+                            "confidence": 0.8,
+                        },
+                    }]
+                }
+            }
+        }
+
+    monkeypatch.setattr(client, "graphql_query", fake_graphql_query)
+
+    rows = client.search_detections(
+        "FROM detection WHERE title CONTAINS 'powershell' earliest=-1d",
+        limit=10,
+    )
+
+    assert captured["variables"]["in"]["cql_query"].startswith("FROM detection")
+    assert captured["variables"]["in"]["limit"] == 10
+    assert rows[0]["id"] == "alert-native-1"
+    assert rows[0]["headline"] == "PowerShell Encoded Command"
+    assert rows[0]["severity"]["value"] == "critical"
 
 
 # ---------------------------------------------------------------------------

@@ -16,16 +16,24 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.connectors.normalization import normalize_event
 from backend.models.alert import Alert
 from backend.models.asset import Asset
 from backend.models.enums import AlertStatus, AssetType, AssetCriticality, Severity
+from backend.models.normalized import NormalizedEvent, NormalizedObservable
 from backend.models.secureworks import (
     InternalTelemetryEvent,
     SecureworksAlert,
     SecureworksEntity,
     SecureworksInvestigation,
 )
-from backend.services.secureworks.mapper import map_alert, map_entity, map_investigation
+from backend.services.deduplication import normalize_observable_value, stable_hash
+from backend.services.secureworks.mapper import (
+    extract_secureworks_observables,
+    map_alert,
+    map_entity,
+    map_investigation,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +48,273 @@ _SEVERITY_ENUM = {
 
 def _alert_fingerprint(secureworks_alert_id: str) -> str:
     return hashlib.sha256(f"secureworks:{secureworks_alert_id}".encode()).hexdigest()
+
+
+def _normalized_event_fingerprint(
+    *,
+    client_id: UUID,
+    event_category: str,
+    external_event_id: str | None,
+    fallback: str,
+) -> str:
+    return stable_hash(
+        "secureworks_normalized_event",
+        client_id,
+        event_category,
+        external_event_id or fallback,
+    )
+
+
+async def _find_normalized_event(
+    session: AsyncSession,
+    *,
+    client_id: UUID,
+    fingerprint: str,
+    external_event_id: str | None,
+    event_category: str | None,
+) -> NormalizedEvent | None:
+    found = (
+        await session.execute(
+            select(NormalizedEvent).where(NormalizedEvent.fingerprint == fingerprint)
+        )
+    ).scalar_one_or_none()
+    if found is not None:
+        return found
+    if not external_event_id:
+        return None
+    statement = select(NormalizedEvent).where(
+        NormalizedEvent.client_id == client_id,
+        NormalizedEvent.source_type == "secureworks",
+        NormalizedEvent.external_event_id == external_event_id,
+    )
+    if event_category:
+        statement = statement.where(NormalizedEvent.event_category == event_category)
+    return (await session.execute(statement)).scalar_one_or_none()
+
+
+def _refresh_normalized_event(existing: NormalizedEvent, data: dict[str, Any]) -> bool:
+    changed = False
+    for field in (
+        "event_id",
+        "external_event_id",
+        "event_time",
+        "hostname",
+        "user_name",
+        "source_ip",
+        "destination_ip",
+        "domain",
+        "url",
+        "file_hash",
+        "process_name",
+        "command_line",
+        "event_category",
+        "event_action",
+        "severity",
+        "raw_event",
+        "fingerprint",
+    ):
+        value = data.get(field)
+        if value not in (None, "") and getattr(existing, field) != value:
+            setattr(existing, field, value)
+            changed = True
+    return changed
+
+
+async def _store_normalized_observables(
+    session: AsyncSession,
+    *,
+    client_id: UUID,
+    event: NormalizedEvent,
+    observables: list[dict[str, str]],
+) -> int:
+    created = 0
+    for observable in observables:
+        observable_type = str(observable.get("observable_type") or "").strip().lower()
+        if not observable_type:
+            continue
+        observable_value = normalize_observable_value(
+            observable_type,
+            observable.get("observable_value"),
+        )
+        if not observable_value:
+            continue
+        fingerprint = stable_hash(
+            "observable",
+            client_id,
+            event.id,
+            None,
+            observable_type,
+            observable_value,
+        )
+        existing = (
+            await session.execute(
+                select(NormalizedObservable.id).where(
+                    NormalizedObservable.fingerprint == fingerprint
+                )
+            )
+        ).scalar_one_or_none()
+        if existing is not None:
+            continue
+        session.add(
+            NormalizedObservable(
+                client_id=client_id,
+                event_id=event.id,
+                observable_type=observable_type,
+                observable_value=observable_value,
+                source_field=observable.get("source_field") or "secureworks.raw",
+                fingerprint=fingerprint,
+            )
+        )
+        created += 1
+    return created
+
+
+async def _upsert_secureworks_normalized_event(
+    session: AsyncSession,
+    *,
+    client_id: UUID,
+    record: dict[str, Any],
+    observables: list[dict[str, str]],
+    data_type: str,
+) -> dict[str, int | str]:
+    event_category = str(record.get("event_category") or f"secureworks_{data_type}")
+    raw_event = record.get("raw_event") if isinstance(record.get("raw_event"), dict) else dict(record)
+    normalize_input = {**record, "raw_event": raw_event}
+    data = normalize_event(
+        normalize_input,
+        client_id=client_id,
+        environment_id=None,
+        connector_id=None,
+        source_type="secureworks",
+    )
+    data["event_category"] = event_category
+    data["event_action"] = record.get("event_action") or record.get("status") or data.get("event_action")
+    data["raw_event"] = raw_event
+    external_event_id = data.get("external_event_id") or data.get("event_id")
+    data["fingerprint"] = _normalized_event_fingerprint(
+        client_id=client_id,
+        event_category=event_category,
+        external_event_id=external_event_id,
+        fallback=data["fingerprint"],
+    )
+
+    event = await _find_normalized_event(
+        session,
+        client_id=client_id,
+        fingerprint=data["fingerprint"],
+        external_event_id=external_event_id,
+        event_category=event_category,
+    )
+    if event is None:
+        event = NormalizedEvent(**data)
+        session.add(event)
+        await session.flush()
+        action = "created"
+    else:
+        action = "updated" if _refresh_normalized_event(event, data) else "skipped"
+        await session.flush()
+
+    observables_created = await _store_normalized_observables(
+        session,
+        client_id=client_id,
+        event=event,
+        observables=observables,
+    )
+    logger.debug(
+        "Secureworks normalized %s for client %s: event=%s observables_created=%d",
+        data_type,
+        client_id,
+        action,
+        observables_created,
+    )
+    return {"event": action, "observables_created": observables_created}
+
+
+def _alert_normalized_record(mapped: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "external_event_id": mapped.get("secureworks_alert_id"),
+        "event_id": mapped.get("secureworks_alert_id"),
+        "event_time": mapped.get("event_time"),
+        "hostname": mapped.get("hostname"),
+        "user_name": mapped.get("username"),
+        "source_ip": mapped.get("src_ip"),
+        "destination_ip": mapped.get("dst_ip"),
+        "domain": mapped.get("domain"),
+        "url": mapped.get("url"),
+        "file_hash": mapped.get("file_hash"),
+        "process_name": mapped.get("process_name"),
+        "command_line": mapped.get("command_line"),
+        "event_category": "secureworks_alert",
+        "event_action": mapped.get("status"),
+        "severity": mapped.get("severity_normalized"),
+        "title": mapped.get("title"),
+        "description": mapped.get("description"),
+        "raw_event": mapped.get("raw_data") or {},
+    }
+
+
+def _investigation_normalized_record(mapped: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "external_event_id": mapped.get("secureworks_investigation_id"),
+        "event_id": mapped.get("secureworks_investigation_id"),
+        "event_time": mapped.get("created_time"),
+        "event_category": "secureworks_investigation",
+        "event_action": mapped.get("status"),
+        "severity": mapped.get("severity_normalized"),
+        "title": mapped.get("title"),
+        "description": mapped.get("description"),
+        "raw_event": mapped.get("raw_data") or {},
+    }
+
+
+def _entity_normalized_record(mapped: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "external_event_id": mapped.get("secureworks_entity_id"),
+        "event_id": mapped.get("secureworks_entity_id"),
+        "hostname": mapped.get("hostname") or mapped.get("value"),
+        "user_name": mapped.get("username"),
+        "source_ip": mapped.get("ip_address"),
+        "event_category": "secureworks_entity",
+        "event_action": mapped.get("entity_type"),
+        "raw_event": mapped.get("raw_data") or {},
+    }
+
+
+async def upsert_secureworks_normalized_record(
+    session: AsyncSession,
+    *,
+    client_id: UUID,
+    record: dict[str, Any],
+    data_type: str,
+) -> dict[str, int | str]:
+    """Normalize a mapped Secureworks connector record into universal tables."""
+    raw = record.get("raw_event") if isinstance(record.get("raw_event"), dict) else record
+    observables = extract_secureworks_observables(raw, mapped=record)
+    event_record = {
+        **record,
+        "external_event_id": (
+            record.get("external_event_id")
+            or record.get("external_id")
+            or record.get("event_id")
+            or record.get("id")
+            or record.get("asset_id")
+        ),
+        "event_id": (
+            record.get("event_id")
+            or record.get("external_event_id")
+            or record.get("external_id")
+            or record.get("asset_id")
+        ),
+        "event_category": record.get("event_category") or f"secureworks_{data_type}",
+        "raw_event": raw,
+    }
+    return await _upsert_secureworks_normalized_event(
+        session,
+        client_id=client_id,
+        record=event_record,
+        observables=observables,
+        data_type=data_type,
+    )
 
 
 async def _promote_to_unified_alert(
@@ -153,6 +428,13 @@ async def upsert_secureworks_alert(
             )
 
     await _promote_to_unified_alert(session, client_id=client_id, mapped=mapped)
+    await _upsert_secureworks_normalized_event(
+        session,
+        client_id=client_id,
+        record=_alert_normalized_record(mapped),
+        observables=mapped.get("observables") or [],
+        data_type="alert",
+    )
 
 
 async def upsert_secureworks_investigation(
@@ -192,6 +474,13 @@ async def upsert_secureworks_investigation(
             },
         )
     )
+    await _upsert_secureworks_normalized_event(
+        session,
+        client_id=client_id,
+        record=_investigation_normalized_record(mapped),
+        observables=mapped.get("observables") or [],
+        data_type="investigation",
+    )
 
 
 async def upsert_secureworks_entity(
@@ -201,6 +490,7 @@ async def upsert_secureworks_entity(
     raw: dict[str, Any],
 ) -> None:
     mapped = map_entity(raw)
+    observables = mapped.pop("observables", [])
 
     # Atomic upsert — requires migration uq_secureworks_entities_client_entity.
     insert_stmt = pg_insert(SecureworksEntity).values(client_id=client_id, **mapped)
@@ -224,6 +514,13 @@ async def upsert_secureworks_entity(
             hostname=mapped.get("hostname"),
             ip_address=mapped.get("ip_address"),
         )
+    await _upsert_secureworks_normalized_event(
+        session,
+        client_id=client_id,
+        record=_entity_normalized_record(mapped),
+        observables=observables,
+        data_type="entity",
+    )
 
 
 async def _upsert_asset(

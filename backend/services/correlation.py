@@ -9,7 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
 
 from backend.integrations.elasticsearch_client import (
-    search_client_logs_by_ioc,
+    _IOC_FIELD_MAP,
+    search_client_logs_by_iocs,
     search_client_logs_by_keywords,
 )
 from backend.integrations.enrichment_client import enrich_ioc
@@ -208,23 +209,42 @@ async def correlate_iocs_for_client(
     grouped_hits: dict[str, dict] = {}
     client_name = await _resolve_client_name(session, client_id)
 
+    # Bulk-match ALL IoCs against the client logs in a single ES query (grouped
+    # by observed-field). The previous per-IoC loop fired one ES round-trip per
+    # IoC — with thousands of IoCs that held the DB transaction idle past
+    # idle_in_transaction_session_timeout and crashed the hunt. One query per
+    # field keeps Postgres untouched during the (now single) ES call.
+    values_by_field: dict[str, set[str]] = {}
+    iocs_by_field_value: dict[tuple[str, str], list[IoC]] = {}
     for ioc in iocs:
+        field = _IOC_FIELD_MAP.get(ioc.type)
+        if not field:
+            continue
+        value = ioc.value_normalized
+        values_by_field.setdefault(field, set()).add(value)
+        iocs_by_field_value.setdefault((field, value), []).append(ioc)
+
+    if values_by_field:
         hits = await asyncio.to_thread(
-            search_client_logs_by_ioc,
+            search_client_logs_by_iocs,
             client_id,
-            ioc_type=ioc.type,
-            value=ioc.value_normalized,
+            values_by_field=values_by_field,
         )
         for hit in hits:
             hit_id = f"{hit.get('_index')}:{hit.get('_id')}"
-            bucket = grouped_hits.setdefault(
-                hit_id,
-                {
-                    "hit": hit,
-                    "iocs": [],
-                },
-            )
-            bucket["iocs"].append(ioc)
+            hit_source = hit.get("_source", {})
+            matched: list[IoC] = []
+            for field, wanted in values_by_field.items():
+                doc_values = hit_source.get(field) or []
+                if isinstance(doc_values, str):
+                    doc_values = [doc_values]
+                for doc_value in doc_values:
+                    if doc_value in wanted:
+                        matched.extend(iocs_by_field_value.get((field, doc_value), []))
+            if not matched:
+                continue
+            bucket = grouped_hits.setdefault(hit_id, {"hit": hit, "iocs": []})
+            bucket["iocs"].extend(matched)
 
     created_alerts: list[Alert] = []
     primary_technique = threat.mitre_techniques[0] if threat and threat.mitre_techniques else None

@@ -405,6 +405,44 @@ class SecureworksClient:
             offset += page_size
         return all_alerts[:limit]
 
+    def search_detections(
+        self,
+        cql_query: str,
+        *,
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        """Run a native Taegis detection search and return normalized alerts.
+
+        This is used by threat hunts after query translation. The query is sent
+        to Secureworks' `alertsServiceSearch` endpoint, so detections are found
+        in Taegis first and then ingested locally for HUNTER correlation.
+        """
+        if self.mode == "demo":
+            self._ensure_demo_allowed()
+            return self._load_demo_file("alerts.json")[:limit]
+
+        query = (cql_query or "").strip()
+        if not query:
+            return []
+
+        page_size = min(max(limit, 1), 100)
+        offset = 0
+        all_alerts: list[dict] = []
+        while True:
+            in_arg: dict[str, Any] = {
+                "cql_query": query,
+                "limit": page_size,
+                "offset": offset,
+            }
+            data = self.graphql_query(ALERTS_QUERY, {"in": in_arg})
+            container = ((data.get("alertsServiceSearch") or {}).get("alerts") or {})
+            page = container.get("list") or []
+            all_alerts.extend(_normalize_alert(a) for a in page)
+            if not page or len(page) < page_size or len(all_alerts) >= limit:
+                break
+            offset += page_size
+        return all_alerts[:limit]
+
     # ------------------------------------------------------------------
     # Investigations
     # ------------------------------------------------------------------

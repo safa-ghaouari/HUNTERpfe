@@ -14,6 +14,8 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.models.ioc import IoC
+
 logger = logging.getLogger(__name__)
 
 
@@ -22,6 +24,8 @@ async def correlate_for_client(
     *,
     client_id: UUID,
     hunting_job_id: UUID | None = None,
+    iocs: list[IoC] | None = None,
+    include_sigma: bool = True,
 ) -> dict[str, int]:
     """Delegate to the centralized correlation engine.
 
@@ -37,4 +41,6 @@ async def correlate_for_client(
         session,
         client_id=client_id,
         hunting_job_id=hunting_job_id,
+        iocs=iocs,
+        include_sigma=include_sigma,
     )

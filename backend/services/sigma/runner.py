@@ -38,7 +38,7 @@ logger = logging.getLogger(__name__)
 
 # sigma_rules/ is copied to /app/sigma_rules in the Docker image.
 # When running locally the path resolves to <repo-root>/sigma_rules.
-_SIGMA_RULES_DIR: Path = Path(__file__).parent.parent.parent / "sigma_rules"
+_SIGMA_RULES_DIR: Path = Path(__file__).resolve().parents[3] / "sigma_rules"
 
 _SIGMA_LEVEL_TO_SEVERITY: dict[object, Severity] = {}
 if SigmaLevel is not None:

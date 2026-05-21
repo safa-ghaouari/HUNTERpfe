@@ -6,6 +6,8 @@ import logging
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
+from backend.db.database import AsyncSessionLocal
+from backend.integrations.vault_client import read_secret
 from backend.services.secrets import sanitize_error_message
 from backend.tasks.celery_app import celery_app
 from backend.tasks.loop_runner import run_async
@@ -50,16 +52,21 @@ def sync_secureworks_recent(self, client_id: str):
 async def _get_sw_client_and_config(client_id: str):
     """Load the client's Vault-based Secureworks integration and build a live client.
 
-    Reads from ClientIntegration (configured via the client Integrations page),
-    pulling credentials from Vault. The companion object returned is the
-    ClientIntegration row.
+    Prefer ClientIntegration (configured via the client Integrations page),
+    pulling credentials from Vault. Fall back to the deprecated
+    SecureworksConfig row for older deployments; this is a per-client read
+    fallback only and never uses global environment credentials.
     """
     from sqlalchemy import select
     from backend.config import settings
-    from backend.db.database import AsyncSessionLocal
-    from backend.integrations.vault_client import read_secret
+    from backend.models.client import Client
     from backend.models.client_integration import ClientIntegration
-    from backend.services.secureworks.client import SecureworksAuthError, SecureworksClient
+    from backend.models.secureworks import SecureworksConfig
+    from backend.services.secureworks.client import (
+        SecureworksAuthError,
+        SecureworksClient,
+        build_client_from_config,
+    )
 
     async with AsyncSessionLocal() as session:
         stmt = select(ClientIntegration).where(
@@ -69,36 +76,60 @@ async def _get_sw_client_and_config(client_id: str):
         )
         integration = (await session.execute(stmt)).scalar_one_or_none()
 
+        legacy_stmt = select(SecureworksConfig).where(
+            SecureworksConfig.client_id == UUID(client_id),
+            SecureworksConfig.enabled == True,
+        )
+        legacy_config = (await session.execute(legacy_stmt)).scalar_one_or_none()
+        client = await session.get(Client, UUID(client_id))
+
+    if integration is not None:
+        secrets: dict = {}
+        if integration.vault_path:
+            try:
+                secrets = read_secret(integration.vault_path) or {}
+            except Exception as exc:
+                raise SecureworksAuthError(
+                    f"Could not read Secureworks credentials from Vault: "
+                    f"{sanitize_error_message(str(exc))}"
+                ) from exc
+
+        config = integration.config or {}
+        sw_client = SecureworksClient(
+            client_id=secrets.get("client_id", ""),
+            client_secret=secrets.get("client_secret", ""),
+            region=(config.get("region") or "US1"),
+            tenant_id=config.get("tenant_id"),
+            base_url=(config.get("api_base_url") or None),
+            verify_ssl=True,
+            timeout=settings.secureworks_timeout,
+            mode="demo" if settings.connector_demo_enabled else "live",
+            demo_data_path=settings.secureworks_demo_data_path,
+            allow_demo=settings.connector_demo_enabled,
+        )
+        return sw_client, integration
+
+    if legacy_config is not None:
+        credentials: dict = {}
+        if client is not None and client.api_key_vault_path:
+            try:
+                credentials = read_secret(client.api_key_vault_path) or {}
+            except Exception:
+                credentials = {}
+
+        sw_client = build_client_from_config(
+            legacy_config,
+            settings.secureworks_demo_data_path,
+            credentials=credentials,
+            allow_demo=settings.connector_demo_enabled,
+        )
+        return sw_client, legacy_config
+
     if integration is None:
         raise SecureworksAuthError(
-            f"Client {client_id} has no enabled Secureworks integration. "
+            f"Client {client_id} has no active Secureworks configuration. "
             "Connect Secureworks Taegis XDR from the client Integrations page."
         )
-
-    secrets: dict = {}
-    if integration.vault_path:
-        try:
-            secrets = read_secret(integration.vault_path) or {}
-        except Exception as exc:
-            raise SecureworksAuthError(
-                f"Could not read Secureworks credentials from Vault: "
-                f"{sanitize_error_message(str(exc))}"
-            ) from exc
-
-    config = integration.config or {}
-    sw_client = SecureworksClient(
-        client_id=secrets.get("client_id", ""),
-        client_secret=secrets.get("client_secret", ""),
-        region=(config.get("region") or "US1"),
-        tenant_id=config.get("tenant_id"),
-        base_url=(config.get("api_base_url") or None),
-        verify_ssl=True,
-        timeout=settings.secureworks_timeout,
-        mode="demo" if settings.connector_demo_enabled else "live",
-        demo_data_path=settings.secureworks_demo_data_path,
-        allow_demo=settings.connector_demo_enabled,
-    )
-    return sw_client, integration
 
 
 async def _update_source_health(client_id: str, status: str, error: str | None = None, records: int = 0):

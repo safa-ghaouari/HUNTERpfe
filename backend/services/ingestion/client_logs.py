@@ -135,6 +135,49 @@ async def _resolve_integration(
     return (integration.config or {}, secrets)
 
 
+async def _build_client_integration_connector(
+    session: AsyncSession,
+    *,
+    client_id: UUID,
+    platform: str,
+):
+    from backend.connectors.registry import CONNECTORS, connector_key as _connector_key
+
+    key = _connector_key(platform)
+    connector_cls = CONNECTORS.get(key)
+    if connector_cls is None:
+        raise ValueError(
+            f"Platform '{platform}' has no built-in connector implementation registered."
+        )
+
+    config, secrets = await _resolve_integration(session, client_id, platform)
+    base_url = (
+        config.get("url")
+        or config.get("api_base_url")
+        or config.get(f"{key}_url")
+    )
+
+    # Minimal shim that satisfies BaseConnector's attribute access without
+    # depending on the ClientConnector ORM model.
+    shim_env = type("_EnvShim", (), {"client_id": client_id, "id": None})()
+    shim_connector = type(
+        "_ConnShim",
+        (),
+        {
+            "id": None,
+            "base_url": base_url,
+            "config": config,
+            "vault_path": None,  # secrets are passed via fallback_secret below
+            "environment": shim_env,
+            "environment_id": None,
+        },
+    )()
+    return connector_cls(
+        connector=shim_connector,
+        fallback_secret=secrets,
+    )
+
+
 def _collect_source_logs(source: Source, client: Client, limit: int) -> list[ClientLogEntry]:
     if source.type == SourceType.MANUAL:
         payload_text = _read_source_payload(source)
@@ -179,48 +222,23 @@ async def _collect_via_client_integration(
     the results into Elasticsearch so the hunt's downstream stages can
     consume them.
     """
-    # Local imports keep the connector stack out of the import path for the
-    # legacy Source-row code path used by the public route.
-    from backend.connectors.registry import CONNECTORS, connector_key as _connector_key
     from backend.services.secrets import sanitize_error_message
 
-    key = _connector_key(platform)
-    connector_cls = CONNECTORS.get(key)
-    if connector_cls is None:
-        raise ValueError(
-            f"Platform '{platform}' has no built-in connector implementation registered."
-        )
-
-    config, secrets = await _resolve_integration(session, client_id, platform)
-    base_url = (
-        config.get("url")
-        or config.get("api_base_url")
-        or config.get(f"{key}_url")
+    implementation = await _build_client_integration_connector(
+        session,
+        client_id=client_id,
+        platform=platform,
     )
-
-    # Minimal shim that satisfies BaseConnector's attribute access without
-    # depending on the ClientConnector ORM model.
-    shim_env = type("_EnvShim", (), {"client_id": client_id, "id": None})()
-    shim_connector = type(
-        "_ConnShim",
-        (),
-        {
-            "id": None,
-            "base_url": base_url,
-            "config": config,
-            "vault_path": None,  # secrets are passed via fallback_secret below
-            "environment": shim_env,
-            "environment_id": None,
-        },
-    )()
-    implementation = connector_cls(
-        connector=shim_connector,
-        fallback_secret=secrets,
-    )
+    # Connector construction reads integration config from Postgres. Close that
+    # transaction before calling a real vendor API, otherwise a slow Taegis call
+    # can trip idle_in_transaction_session_timeout.
+    await session.commit()
 
     data_types = implementation.default_data_types() or ["alerts"]
     collected_logs: list[ClientLogEntry] = []
     errors: list[str] = []
+    normalized_records = 0
+    normalized_observables_created = 0
     for data_type in data_types:
         try:
             raw_records = await asyncio.to_thread(
@@ -235,9 +253,26 @@ async def _collect_via_client_integration(
         for raw in raw_records or []:
             if len(collected_logs) >= limit:
                 break
+            if platform == "secureworks":
+                try:
+                    from backend.services.secureworks.service import upsert_secureworks_normalized_record
+
+                    normalized_result = await upsert_secureworks_normalized_record(
+                        session,
+                        client_id=client_id,
+                        record=raw,
+                        data_type=data_type,
+                    )
+                    normalized_records += 1
+                    normalized_observables_created += int(
+                        normalized_result.get("observables_created") or 0
+                    )
+                except Exception as exc:
+                    errors.append(f"{data_type} normalization: {sanitize_error_message(exc)}")
             entry = _raw_to_client_log_entry(raw, platform=platform, data_type=data_type)
             if entry is not None:
                 collected_logs.append(entry)
+        await session.commit()
         if len(collected_logs) >= limit:
             break
 
@@ -248,6 +283,9 @@ async def _collect_via_client_integration(
             )
         raise ValueError(f"No logs collected from '{platform}' integration.")
 
+    # Normalized rows are durable before the ES ingest starts, and no DB
+    # transaction sits idle while Elasticsearch work happens.
+    await session.commit()
     index_name, ingested_count = await asyncio.to_thread(
         ingest_client_logs,
         client_id,
@@ -255,11 +293,19 @@ async def _collect_via_client_integration(
     )
 
     notes = [f"collected {ingested_count} records via '{platform}' (built-in connector)"]
+    if platform == "secureworks":
+        notes.append(
+            "normalized "
+            f"{normalized_records} Secureworks record(s) with "
+            f"{normalized_observables_created} observable(s)"
+        )
     notes.extend(errors)
     return {
         "client_id": client_id,
         "index_name": index_name,
         "ingested_count": ingested_count,
+        "normalized_records": normalized_records,
+        "normalized_observables_created": normalized_observables_created,
         "source_ids": [],
         "sources_processed": 1,
         "notes": notes,
@@ -298,6 +344,153 @@ def _raw_to_client_log_entry(
     )
 
 
+async def execute_platform_hunt_queries(
+    session: AsyncSession,
+    *,
+    client_id: UUID,
+    platform: str,
+    translated_queries: list[dict],
+    limit_per_query: int = 50,
+) -> dict:
+    """Execute platform-native hunt queries and ingest returned records.
+
+    Secureworks supports this through Taegis `alertsServiceSearch`. Returned
+    detections are normalized into the same client-log index used by the
+    correlation stage, which keeps alert creation, duplicate suppression, and
+    reporting behavior consistent.
+    """
+    from backend.services.secrets import sanitize_error_message
+
+    if not translated_queries:
+        return {
+            "supported": False,
+            "executed_queries": 0,
+            "failed_queries": 0,
+            "native_matches": 0,
+            "native_logs_ingested": 0,
+            "notes": [],
+        }
+
+    if platform != "secureworks":
+        return {
+            "supported": False,
+            "executed_queries": 0,
+            "failed_queries": 0,
+            "native_matches": 0,
+            "native_logs_ingested": 0,
+            "notes": [f"native query execution is not implemented for '{platform}'"],
+        }
+
+    implementation = await _build_client_integration_connector(
+        session,
+        client_id=client_id,
+        platform=platform,
+    )
+    await session.commit()
+    execute_query = getattr(implementation, "execute_hunt_query", None)
+    if not callable(execute_query):
+        return {
+            "supported": False,
+            "executed_queries": 0,
+            "failed_queries": 0,
+            "native_matches": 0,
+            "native_logs_ingested": 0,
+            "notes": [f"connector '{platform}' does not support native hunt query execution"],
+        }
+
+    collected_logs: list[ClientLogEntry] = []
+    notes: list[str] = []
+    executed_queries = 0
+    failed_queries = 0
+    native_matches = 0
+    normalized_records = 0
+    normalized_observables_created = 0
+
+    for item in translated_queries:
+        query = str(item.get("query") or "").strip()
+        label = item.get("hypothesis") or item.get("hypothesis_id") or "hunt query"
+        if not query:
+            failed_queries += 1
+            item["executed"] = False
+            item["execution_error"] = "empty query"
+            notes.append(f"native Taegis query for '{label}' skipped: empty query")
+            continue
+
+        item["execution_mode"] = "native_taegis_detection_search"
+        item["matching_backend"] = "secureworks_taegis"
+        try:
+            raw_records = await asyncio.to_thread(
+                execute_query,
+                query,
+                limit=limit_per_query,
+            )
+        except Exception as exc:
+            failed_queries += 1
+            error = sanitize_error_message(exc)
+            item["executed"] = False
+            item["execution_error"] = error
+            notes.append(f"native Taegis query for '{label}' failed: {error}")
+            continue
+
+        records = list(raw_records or [])
+        executed_queries += 1
+        native_matches += len(records)
+        item["executed"] = True
+        item["native_matches"] = len(records)
+        notes.append(f"native Taegis query for '{label}' returned {len(records)} detection(s)")
+
+        for raw in records:
+            try:
+                from backend.services.secureworks.service import upsert_secureworks_normalized_record
+
+                normalized_result = await upsert_secureworks_normalized_record(
+                    session,
+                    client_id=client_id,
+                    record=raw,
+                    data_type="native_query",
+                )
+                normalized_records += 1
+                normalized_observables_created += int(
+                    normalized_result.get("observables_created") or 0
+                )
+            except Exception as exc:
+                error = sanitize_error_message(exc)
+                notes.append(f"native Taegis normalization for '{label}' failed: {error}")
+            entry = _raw_to_client_log_entry(
+                raw,
+                platform=platform,
+                data_type="native_query",
+            )
+            if entry is not None:
+                collected_logs.append(entry)
+        await session.commit()
+
+    index_name = None
+    native_logs_ingested = 0
+    if collected_logs:
+        await session.commit()
+        index_name, native_logs_ingested = await asyncio.to_thread(
+            ingest_client_logs,
+            client_id,
+            collected_logs,
+        )
+        notes.append(
+            f"ingested {native_logs_ingested} Secureworks native-query detection(s) into client logs"
+        )
+
+    return {
+        "supported": True,
+        "index_name": index_name,
+        "executed_queries": executed_queries,
+        "failed_queries": failed_queries,
+        "native_matches": native_matches,
+        "native_logs_ingested": native_logs_ingested,
+        "native_records_normalized": normalized_records,
+        "native_observables_created": normalized_observables_created,
+        "notes": notes,
+    }
+
+
 async def collect_client_logs(
     session: AsyncSession,
     *,
@@ -313,6 +506,7 @@ async def collect_client_logs(
             (await session.execute(client_statement)).scalar_one_or_none(),
             client_id,
         )
+        await session.commit()
         limit = payload.limit if payload is not None else 200
         end_time = datetime.now(timezone.utc)
         start_time = end_time - timedelta(days=period_days) if period_days else None
@@ -333,6 +527,7 @@ async def collect_client_logs(
 
         elif platform == "openvas":
             config, _secrets = await _resolve_integration(session, client_id, platform)
+            await session.commit()
             from backend.integrations.openvas_client import pull_scan_results_for_client
             vault_path_row = (await session.execute(
                 select(ClientIntegration.vault_path).where(
@@ -340,6 +535,7 @@ async def collect_client_logs(
                     ClientIntegration.platform == platform,
                 )
             )).scalar_one_or_none()
+            await session.commit()
             url = config.get("url") or config.get("openvas_url")
             findings = await asyncio.to_thread(
                 pull_scan_results_for_client,
@@ -392,6 +588,7 @@ async def collect_client_logs(
         (await session.execute(client_statement)).scalar_one_or_none(),
         client_id,
     )
+    await session.commit()
 
     statement = select(Source).where(
         Source.is_active.is_(True),
@@ -419,6 +616,7 @@ async def collect_client_logs(
             break
 
         source.last_attempted_at = datetime.now(timezone.utc)
+        await session.commit()
         try:
             source_logs = await asyncio.to_thread(_collect_source_logs, source, client, remaining)
         except Exception as exc:
@@ -434,6 +632,7 @@ async def collect_client_logs(
         if not source_logs:
             notes.append(f"source '{source.name}' returned no logs")
             _record_source_success(source, datetime.now(timezone.utc))
+            await session.commit()
             continue
 
         collected_logs.extend(source_logs)
@@ -441,6 +640,7 @@ async def collect_client_logs(
         _record_source_success(source, datetime.now(timezone.utc))
         remaining -= len(source_logs)
         notes.append(f"source '{source.name}' returned {len(source_logs)} logs")
+        await session.commit()
 
     await session.commit()
 

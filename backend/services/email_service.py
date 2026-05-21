@@ -21,14 +21,18 @@ import asyncio
 import logging
 import smtplib
 from email.message import EmailMessage
+from types import SimpleNamespace
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.config import settings
+from backend.models.asset import Asset
+from backend.models.associations import alert_iocs
 from backend.models.alert import Alert
 from backend.models.client import Client
 from backend.models.enums import Severity
+from backend.models.ioc import IoC
 from backend.models.user import User, UserRole
 from backend.services.email_templates import build_alert_email
 
@@ -94,6 +98,64 @@ async def _resolve_client_email(session: AsyncSession, client_id) -> str | None:
     return (await session.execute(statement)).scalar_one_or_none()
 
 
+async def _build_alert_email_snapshot(
+    session: AsyncSession,
+    alert: Alert,
+    client: Client | None,
+) -> tuple[SimpleNamespace, SimpleNamespace | None]:
+    """Copy notification fields into plain objects.
+
+    The template reads relationship-like attributes such as `asset` and `iocs`.
+    Passing live async ORM objects can trigger lazy loading outside SQLAlchemy's
+    greenlet context. Explicitly load the small amount of related data needed
+    for the email, then render from inert snapshots.
+    """
+    asset_snapshot = None
+    if alert.asset_id is not None:
+        asset = await session.get(Asset, alert.asset_id)
+        if asset is not None:
+            asset_snapshot = SimpleNamespace(
+                hostname=asset.hostname,
+                name=getattr(asset, "name", None),
+                ip_address=str(asset.ip_address) if asset.ip_address is not None else None,
+            )
+
+    ioc_rows = (
+        await session.execute(
+            select(IoC)
+            .join(alert_iocs, alert_iocs.c.ioc_id == IoC.id)
+            .where(alert_iocs.c.alert_id == alert.id)
+            .limit(10)
+        )
+    ).scalars().all()
+    ioc_snapshots = [
+        SimpleNamespace(
+            type=ioc.type,
+            value=ioc.value,
+            value_normalized=ioc.value_normalized,
+        )
+        for ioc in ioc_rows
+    ]
+
+    alert_snapshot = SimpleNamespace(
+        id=alert.id,
+        severity=alert.severity,
+        title=alert.title,
+        description=alert.description,
+        raw_log_ref=alert.raw_log_ref,
+        mitre_technique_id=alert.mitre_technique_id,
+        created_at=alert.created_at,
+        detected_at=getattr(alert, "detected_at", None),
+        hunting_job_id=alert.hunting_job_id,
+        asset=asset_snapshot,
+        iocs=ioc_snapshots,
+    )
+    client_snapshot = None
+    if client is not None:
+        client_snapshot = SimpleNamespace(id=client.id, name=client.name)
+    return alert_snapshot, client_snapshot
+
+
 async def notify_alert_created(
     session: AsyncSession,
     alert: Alert,
@@ -127,7 +189,8 @@ async def notify_alert_created(
         if not recipients:
             return
 
-        subject, body = build_alert_email(alert, client)
+        alert_snapshot, client_snapshot = await _build_alert_email_snapshot(session, alert, client)
+        subject, body = build_alert_email(alert_snapshot, client_snapshot)
         for recipient in recipients:
             await send_email(recipient, subject, body)
     except Exception as exc:

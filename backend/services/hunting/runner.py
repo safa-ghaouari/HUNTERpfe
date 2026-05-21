@@ -7,7 +7,9 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm.attributes import flag_modified
 
+from backend.correlation.engine import correlate_for_client as run_scoped_correlation
 from backend.db.database import AsyncSessionLocal, engine
+from backend.models.correlation import CorrelationFinding
 from backend.models.enums import JobStatus, JobType, ReportStatus, ReportType, Severity, ThreatType, TlpLevel
 from backend.models.hunting_job import HuntingJob
 from backend.models.ioc import IoC
@@ -17,7 +19,6 @@ from backend.models.threat import Threat
 from backend.models.hunt_hypothesis import HuntHypothesis
 from backend.services.correlation import (
     collect_connector_warnings,
-    correlate_iocs_for_client,
     run_hypothesis_hunts_for_client,
 )
 from backend.services.ioc_extraction import extract_iocs
@@ -101,6 +102,18 @@ def _build_allowed_ioc_types(extract_targets: list[str]) -> frozenset | None:
 
 def _ignored_extract_targets(extract_targets: list[str]) -> list[str]:
     return sorted({str(key) for key in extract_targets if str(key) not in _EXTRACT_TARGET_TYPES})
+
+
+async def _matched_asset_ids_for_hunt(session, hunting_job_id: UUID) -> set[UUID]:
+    rows = (
+        await session.execute(
+            select(CorrelationFinding.asset_id).where(
+                CorrelationFinding.hunt_id == hunting_job_id,
+                CorrelationFinding.asset_id.is_not(None),
+            )
+        )
+    ).scalars().all()
+    return {asset_id for asset_id in rows if asset_id is not None}
 
 
 def _enrich_theme_from_focus(base_theme: str, focus_categories: list[str]) -> str:
@@ -341,6 +354,18 @@ async def _resolve_ioc_ids_for_hunt(session, deduplicated_iocs: list[IoC]) -> li
     return [row.id for row in rows if (row.type.value, row.value_normalized.lower()) in wanted]
 
 
+async def _load_iocs_by_ids(session, ioc_ids: list) -> list[IoC]:
+    if not ioc_ids:
+        return []
+    rows = (
+        await session.execute(
+            select(IoC).where(IoC.id.in_(ioc_ids))
+        )
+    ).scalars().all()
+    by_id = {ioc.id: ioc for ioc in rows}
+    return [by_id[ioc_id] for ioc_id in ioc_ids if ioc_id in by_id]
+
+
 async def _resolve_entries(job: HuntingJob, session) -> tuple[list[dict[str, str]], list[str]]:
     entries: list[dict[str, str]] = []
     notes: list[str] = []
@@ -439,6 +464,8 @@ async def _run_collection_job(job: HuntingJob, session, entries: list[dict[str, 
             if ioc.type in _VT_ELIGIBLE_TYPES:
                 enrich_ioc_vt_task.delay(str(ioc.id))
 
+    await session.commit()
+
     preview_items = [
         {
             "source_name": entry["source_name"],
@@ -460,7 +487,9 @@ async def _run_collection_job(job: HuntingJob, session, entries: list[dict[str, 
             iocs=inserted or deduplicated_iocs,
             theme=_enrich_theme_from_focus(base_theme, focus_cats),
         )
+        await session.commit()
     except Exception as nlp_exc:
+        await session.rollback()
         nlp_result = {"error": str(nlp_exc)}
 
     job.result_summary = {
@@ -512,6 +541,7 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
     # Record m2m link for every IoC this hunt touched (new + re-extracted).
     touched_ids = await _resolve_ioc_ids_for_hunt(session, deduplicated_iocs)
     await _link_iocs_to_hunt(session, job.id, touched_ids)
+    correlation_iocs = await _load_iocs_by_ids(session, touched_ids)
 
     sync_summary: dict = {"iocs_seen_before": updated}
 
@@ -566,22 +596,25 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
             )
         await session.flush()
 
+    # Persist the extracted IoCs and threat before long-running NLP.  The NLP
+    # pipeline can spend more than db_idle_in_transaction_timeout_ms inside
+    # model/RAG work, so keeping a DB transaction open here causes Postgres to
+    # invalidate the connection and roll back the hunt.
+    await session.commit()
+
     # --- Phase 3: NLP pipeline (NER + SecBERT + clustering + RAG) ---
-    # Run inside a SAVEPOINT: NLP is non-fatal, but a DB error here would leave
-    # the session in an aborted-transaction state and break the correlation /
-    # report phases that follow. The nested transaction rolls back just this
-    # phase on failure, keeping the outer hunt transaction usable.
     nlp_result: dict = {}
     try:
-        async with session.begin_nested():
-            nlp_result = await run_nlp_for_job(
-                session,
-                job=job,
-                entries=entries,
-                iocs=deduplicated_iocs,
-                theme=theme,
-            )
+        nlp_result = await run_nlp_for_job(
+            session,
+            job=job,
+            entries=entries,
+            iocs=deduplicated_iocs,
+            theme=theme,
+        )
+        await session.commit()
     except Exception as nlp_exc:
+        await session.rollback()
         nlp_result = {"error": str(nlp_exc)}
 
     report_id = None
@@ -595,6 +628,7 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
     # Hypotheses loaded for query translation are reused to execute the patterns
     # against the client's logs further down — load them once here.
     hypothesis_rows: list = []
+    translated_queries: list[dict] = []
 
     # Gap 3 — translate each hypothesis into a platform-native reference query
     # for the analyst. The automated pattern execution below still searches
@@ -611,37 +645,58 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
                 except (TypeError, ValueError):
                     continue
 
-            translated_queries: list[dict] = []
             if hyp_uuids:
                 hypothesis_rows = list((await session.execute(
                     select(HuntHypothesis).where(HuntHypothesis.id.in_(hyp_uuids))
                 )).scalars().all())
                 for hyp in hypothesis_rows:
                     q = _translate_query(hyp, platform, period_days)
+                    native_secureworks = platform in {"secureworks", "secureworks_taegis_xdr"}
                     translated_queries.append({
                         "hypothesis_id": str(hyp.id),
                         "hypothesis": hyp.attack_name,
                         "mitre": hyp.mitre_technique_id,
                         "platform": platform,
                         "query": q,
-                        "execution_mode": "reference_only",
-                        "matching_backend": "ingested_log_keyword_search",
+                        "execution_mode": (
+                            "native_taegis_detection_search" if native_secureworks else "reference_only"
+                        ),
+                        "matching_backend": (
+                            "secureworks_taegis" if native_secureworks else "ingested_log_keyword_search"
+                        ),
                         "executed": False,
                     })
-                    notes.append(
-                        f"[{platform}] reference query for '{hyp.attack_name}' ({hyp.mitre_technique_id}) "
-                        f"(automated detections use ingested-log pattern matching): "
-                        f"{q[:280]}"
-                    )
+                    if native_secureworks:
+                        notes.append(
+                            f"[{platform}] native Taegis query prepared for '{hyp.attack_name}' "
+                            f"({hyp.mitre_technique_id}): {q[:280]}"
+                        )
+                    else:
+                        notes.append(
+                            f"[{platform}] reference query for '{hyp.attack_name}' ({hyp.mitre_technique_id}) "
+                            f"(automated detections use ingested-log pattern matching): "
+                            f"{q[:280]}"
+                        )
             if translated_queries:
                 job.params["translated_queries"] = translated_queries
+                native_secureworks = platform in {"secureworks", "secureworks_taegis_xdr"}
                 job.params["translated_query_execution"] = {
-                    "mode": "reference_only",
-                    "matching_backend": "ingested_log_keyword_search",
+                    "mode": (
+                        "native_taegis_detection_search" if native_secureworks else "reference_only"
+                    ),
+                    "matching_backend": (
+                        "secureworks_taegis" if native_secureworks else "ingested_log_keyword_search"
+                    ),
                     "executed": False,
+                    "status": "pending" if native_secureworks else "reference_only",
                     "description": (
-                        "Platform-native queries are retained as analyst references; "
-                        "automated detections search the client's ingested logs."
+                        "Platform-native queries will be submitted to Secureworks Taegis; "
+                        "returned detections are ingested locally before correlation."
+                        if native_secureworks
+                        else (
+                            "Platform-native queries are retained as analyst references; "
+                            "automated detections search the client's ingested logs."
+                        )
                     ),
                 }
                 flag_modified(job, "params")
@@ -649,6 +704,14 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
             notes.append(f"query translation for '{platform}' failed: {_xlate_exc}")
 
     logs_ingested = 0
+    native_query_stats: dict[str, int] = {
+        "native_queries_executed": 0,
+        "native_query_failures": 0,
+        "native_query_matches": 0,
+        "native_query_logs_ingested": 0,
+        "native_query_records_normalized": 0,
+        "native_query_observables_created": 0,
+    }
     pattern_alerts_created = 0
     pattern_stats: dict[str, int] = {
         "patterns_evaluated": 0,
@@ -661,13 +724,13 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
         if platform:
             from backend.services.ingestion.client_logs import collect_client_logs
             try:
-                async with session.begin_nested():
-                    collection_result = await collect_client_logs(
-                        session,
-                        client_id=job.client_id,
-                        platform=platform,
-                        period_days=period_days,
-                    )
+                await session.commit()
+                collection_result = await collect_client_logs(
+                    session,
+                    client_id=job.client_id,
+                    platform=platform,
+                    period_days=period_days,
+                )
                 # Surface what the platform collection actually pulled — previously
                 # the result (ingested count + notes) was discarded, so a hunt that
                 # collected real telemetry looked identical to one that collected
@@ -678,17 +741,71 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
                 )
                 notes.extend(collection_result.get("notes") or [])
             except Exception as _collect_exc:
+                await session.rollback()
                 notes.append(f"platform log collection for '{platform}' failed: {_collect_exc}")
 
-        created_alerts = await correlate_iocs_for_client(
+            if translated_queries and platform in {"secureworks", "secureworks_taegis_xdr"}:
+                try:
+                    from backend.services.ingestion.client_logs import execute_platform_hunt_queries
+
+                    await session.commit()
+                    native_result = await execute_platform_hunt_queries(
+                        session,
+                        client_id=job.client_id,
+                        platform="secureworks",
+                        translated_queries=translated_queries,
+                        limit_per_query=50,
+                    )
+                    native_query_stats = {
+                        "native_queries_executed": int(native_result.get("executed_queries") or 0),
+                        "native_query_failures": int(native_result.get("failed_queries") or 0),
+                        "native_query_matches": int(native_result.get("native_matches") or 0),
+                        "native_query_logs_ingested": int(native_result.get("native_logs_ingested") or 0),
+                        "native_query_records_normalized": int(native_result.get("native_records_normalized") or 0),
+                        "native_query_observables_created": int(native_result.get("native_observables_created") or 0),
+                    }
+                    logs_ingested += native_query_stats["native_query_logs_ingested"]
+                    notes.extend(native_result.get("notes") or [])
+                    job.params["translated_queries"] = translated_queries
+                    job.params["translated_query_execution"] = {
+                        "mode": "native_taegis_detection_search",
+                        "matching_backend": "secureworks_taegis",
+                        "executed": native_query_stats["native_queries_executed"] > 0,
+                        "status": (
+                            "success"
+                            if native_query_stats["native_query_failures"] == 0
+                            else "partial"
+                        ),
+                        "description": (
+                            "Native Secureworks Taegis detection queries were submitted; "
+                            "returned detections were ingested locally before correlation."
+                        ),
+                        **native_query_stats,
+                    }
+                    flag_modified(job, "params")
+                except Exception as _native_exc:
+                    await session.rollback()
+                    native_query_stats["native_query_failures"] = len(translated_queries)
+                    notes.append(f"native Taegis query execution failed: {_native_exc}")
+
+        await session.commit()
+        correlation_result = await run_scoped_correlation(
             session,
             client_id=job.client_id,
             hunting_job_id=job.id,
-            iocs=deduplicated_iocs,
-            threat=threat,
+            iocs=correlation_iocs,
+            include_sigma=False,
         )
-        alerts_created = len(created_alerts)
-        matched_asset_ids = {alert.asset_id for alert in created_alerts if alert.asset_id is not None}
+        alerts_created = int(correlation_result.get("alerts_created") or 0)
+        matched_asset_ids = await _matched_asset_ids_for_hunt(session, job.id)
+        notes.append(
+            "correlation engine: "
+            f"{correlation_result.get('iocs_correlated', len(correlation_iocs))} IoC(s), "
+            f"{correlation_result.get('findings_created', 0)} finding(s) created, "
+            f"{correlation_result.get('findings_updated', 0)} updated, "
+            f"{alerts_created} alert(s) created"
+        )
+        await session.commit()
 
         # Execute the selected attack patterns against the client's ingested logs
         # so pattern selection actually drives detections (not just a rendered
@@ -710,9 +827,11 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
                 )
                 notes.extend(pattern_notes)
             except Exception as _pattern_exc:
+                await session.rollback()
                 notes.append(f"pattern execution against client logs failed: {_pattern_exc}")
 
         impacted_assets = len(matched_asset_ids)
+        await session.commit()
 
         # Run Sigma scan linked to this hunt so Sigma alerts appear in the report
         from backend.tasks.sigma_scan import run_sigma_scan_for_client as _sigma_scan
@@ -767,7 +886,11 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
             "iocs_extracted": len(inserted),
             "iocs_seen_before": updated,
             "alerts_created": alerts_created,
+            "correlation_iocs": int(correlation_result.get("iocs_correlated") or 0),
+            "correlation_findings_created": int(correlation_result.get("findings_created") or 0),
+            "correlation_findings_updated": int(correlation_result.get("findings_updated") or 0),
             "pattern_alerts_created": pattern_alerts_created,
+            **native_query_stats,
             **pattern_stats,
             "matched_assets": impacted_assets,
             "logs_ingested": logs_ingested,
@@ -804,14 +927,20 @@ async def _run_nlp_job(job: HuntingJob, session, entries: list[dict[str, str]], 
     inserted, updated = await _upsert_iocs(session, deduplicated_iocs)
     touched_ids = await _resolve_ioc_ids_for_hunt(session, deduplicated_iocs)
     await _link_iocs_to_hunt(session, job.id, touched_ids)
+    await session.commit()
 
-    nlp_result = await run_nlp_for_job(
-        session,
-        job=job,
-        entries=entries,
-        iocs=inserted or deduplicated_iocs,
-        theme=theme,
-    )
+    try:
+        nlp_result = await run_nlp_for_job(
+            session,
+            job=job,
+            entries=entries,
+            iocs=inserted or deduplicated_iocs,
+            theme=theme,
+        )
+        await session.commit()
+    except Exception as nlp_exc:
+        await session.rollback()
+        nlp_result = {"error": str(nlp_exc)}
     job.result_summary = {
         "theme": base_theme,
         "items_processed": len(entries),
@@ -846,18 +975,21 @@ async def _run_correlation_job(job: HuntingJob, session, entries: list[dict[str,
     session.add(threat)
     await session.flush()
 
-    alerts = await correlate_iocs_for_client(
+    correlation_result = await run_scoped_correlation(
         session,
         client_id=job.client_id,
         hunting_job_id=job.id,
         iocs=iocs,
-        threat=threat,
+        include_sigma=False,
     )
+    matched_asset_ids = await _matched_asset_ids_for_hunt(session, job.id)
     job.result_summary = {
         "items_processed": len(entries),
         "iocs_correlated": len(iocs),
-        "alerts_created": len(alerts),
-        "matched_assets": len({alert.asset_id for alert in alerts if alert.asset_id is not None}),
+        "alerts_created": int(correlation_result.get("alerts_created") or 0),
+        "findings_created": int(correlation_result.get("findings_created") or 0),
+        "findings_updated": int(correlation_result.get("findings_updated") or 0),
+        "matched_assets": len(matched_asset_ids),
         "notes": notes,
     }
     job.result_summary["connector_warnings"] = await collect_connector_warnings(session, job.client_id)

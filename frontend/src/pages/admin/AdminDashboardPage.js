@@ -73,7 +73,6 @@ function compact(n) {
 function truncate(s, n = 40) { return s && s.length > n ? s.slice(0, n - 1) + "…" : (s || ""); }
 function tc(v) { return String(v || "").replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase()); }
 function within24h(iso) { return iso && (Date.now() - new Date(iso).getTime()) < 86_400_000; }
-function withinHours(iso, h) { return iso && (Date.now() - new Date(iso).getTime()) < h * 3_600_000; }
 function duration(start, end) {
   if (!start) return "—";
   const ms = (end ? new Date(end) : new Date()) - new Date(start);
@@ -104,52 +103,27 @@ const PIPELINE_STAGES = [
   { id: "restitution",  label: "Restitution",       icon: "reports",     sub: "reports generated" },
 ];
 
-function HuntingPipeline({ jobs, totalIocs, totalFindings, clientList, reportList }) {
-  const j = jobs || [];
-
-  // The 24h window — applied once, reused everywhere below.
-  const recent = j.filter((x) => within24h(x.created_at));
-
-  // FULL_HUNT jobs ALSO perform Collection and NLP — counting only
-  // type==="collection" or type==="nlp" misses everything the FULL_HUNT
-  // pipeline does (which is the main use case). Sum result_summary fields
-  // instead so the numbers match what the labels actually promise.
-  const itemsCollected = recent
-    .filter((x) => x.type === "collection" || x.type === "full_hunt")
-    .reduce((sum, x) => sum + (x.result_summary?.items_processed || 0), 0);
-
-  const docsClassified = recent
-    .filter((x) => x.status === "success" && (x.type === "nlp" || x.type === "full_hunt"))
-    .reduce((sum, x) => sum + (x.result_summary?.items_processed || 0), 0);
-
-  const collJobs = recent.filter(
-    (x) => x.type === "collection" || x.type === "full_hunt"
-  );
-  const nlpJobs = recent.filter(
-    (x) => x.status === "success" && (x.type === "nlp" || x.type === "full_hunt")
-  );
-
-  const activeClients = (clientList || []).filter((c) => c.is_active && c.connection_type);
-  const readyReports  = (reportList || []).filter(
-    (r) => (r.status === "ready" || r.review_status === "generated") && withinHours(r.created_at, 168)
-  );
+function HuntingPipeline({ hunt }) {
+  // Every stage is derived from THIS hunt's result_summary so the pipeline
+  // reflects the actual run. (Previously it mixed per-hunt counters with global
+  // DB counts and read the wrong tables — Collection/NLP came from a running
+  // hunt whose result_summary is empty until it finishes, Correlation read
+  // correlation_findings instead of alerts, Restitution had a status
+  // case-mismatch — so it showed 0 even on a successful hunt.)
+  // result_summary is written when the hunt completes, so a still-running hunt
+  // shows "…" with the flow animated, then fills in on completion and persists.
+  const rs = (hunt && hunt.result_summary) || {};
+  const running = !!hunt && (hunt.status === "running" || hunt.status === "pending");
+  const n = (v) => (typeof v === "number" && v > 0 ? v : 0);
+  const reportDone = Boolean(rs.report_ready || rs.report_id);
 
   const counts = [
-    itemsCollected,
-    docsClassified,
-    totalIocs != null ? totalIocs : 0,
-    activeClients.length,
-    totalFindings != null ? totalFindings : 0,
-    readyReports.length,
-  ];
-
-  const recentActivity = [
-    collJobs.some((x) => withinHours(x.created_at, 0.083)),
-    nlpJobs.some((x) => withinHours(x.created_at, 0.083)),
-    totalIocs > 0,
-    activeClients.length > 0,
-    totalFindings > 0,
-    readyReports.length > 0,
+    n(rs.items_processed),   // 01 Collection      — articles ingested
+    n(rs.items_processed),   // 02 NLP Analysis    — docs classified (a full hunt classifies all collected items)
+    n(rs.iocs_extracted),    // 03 IoC Extraction  — indicators stored
+    n(rs.logs_ingested),     // 04 Client Integration — client log records pulled from the integration
+    n(rs.alerts_created),    // 05 Correlation     — IoC ↔ log matches (alerts raised)
+    reportDone ? 1 : 0,      // 06 Restitution     — report generated
   ];
 
   return (
@@ -157,7 +131,7 @@ function HuntingPipeline({ jobs, totalIocs, totalFindings, clientList, reportLis
       {PIPELINE_STAGES.map((stage, i) => {
         const count  = counts[i];
         const active = count > 0;
-        const flowing = recentActivity[i];
+        const flowing = running;
         return (
           <React.Fragment key={stage.id}>
             <div className={`pipeline-stage${active ? " is-active" : " is-dim"}`}>
@@ -166,7 +140,7 @@ function HuntingPipeline({ jobs, totalIocs, totalFindings, clientList, reportLis
                 <Icon name={stage.icon} size={22} color={active ? "var(--teal)" : "var(--text-3)"} />
               </span>
               <div className="pipeline-stage__label">{stage.label}</div>
-              <div className="pipeline-stage__value">{compact(count)}</div>
+              <div className="pipeline-stage__value">{running && count === 0 ? "…" : compact(count)}</div>
               <div className="pipeline-stage__sub">{stage.sub}</div>
             </div>
             {i < PIPELINE_STAGES.length - 1 && (
@@ -591,8 +565,11 @@ export default function AdminDashboardPage() {
   const recentJobs      = soc?.recent_jobs || [];
   const last24hJobs     = recentJobs.filter((j) => within24h(j.created_at)).length;
 
+  // Pipeline reflects ONE hunt: the running one if any, else the most recent.
+  const huntIsRunning   = !!(runningHunts && runningHunts.length > 0);
+  const activeHunt       = huntIsRunning ? runningHunts[0] : (recentJobs[0] || null);
+
   const totalIocs       = soc?.total_iocs ?? null;
-  const totalFindings   = soc?.total_correlation_findings ?? null;
 
   const hlStatus        = hl?.status ?? null;
   const hlChecks        = hl?.checks || null;
@@ -711,19 +688,17 @@ export default function AdminDashboardPage() {
 
         {/* 3. Hunting Pipeline — visual centerpiece */}
         <Panel
-          title="Hunting Pipeline · Last 24 hours"
-          subtitle="Threat intelligence flow across the 7-stage hunt mechanism."
+          title={huntIsRunning ? "Hunting Pipeline · Active hunt" : "Hunting Pipeline · Last hunt"}
+          subtitle={huntIsRunning
+            ? "Threat intelligence flow for the currently running hunt."
+            : "Threat intelligence flow for the most recent hunt."}
         >
           {loading && !soc ? (
             <LoadingState label={slowLoad ? "Still loading pipeline data…" : "Loading…"} />
+          ) : activeHunt ? (
+            <HuntingPipeline hunt={activeHunt} />
           ) : (
-            <HuntingPipeline
-              jobs={recentJobs}
-              totalIocs={totalIocs || 0}
-              totalFindings={totalFindings || 0}
-              clientList={cl}
-              reportList={rp}
-            />
+            <LoadingState label="No hunts yet — launch one from the Launch Center." />
           )}
         </Panel>
 

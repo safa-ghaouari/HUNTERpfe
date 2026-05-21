@@ -4,10 +4,11 @@ Replaces the scattered logic in services/correlation.py and
 services/correlation_engine.py with a single authoritative implementation.
 
 Data sources matched (in order of priority):
-  1. NormalizedEvent — universal normalized client logs (Phase 4)
+  1. NormalizedObservable / NormalizedEvent — universal normalized client telemetry
   2. SecureworksAlert / InternalTelemetryEvent — legacy vendor tables
   3. Vulnerability / OpenVASFinding — CVE correlation (both models)
-  4. Sigma detections — async stub (no-op if sigma-cli unavailable)
+  4. Elasticsearch client logs — fallback inside the normalized matcher
+  5. Sigma detections — async stub (no-op if sigma-cli unavailable)
 
 For each IoC → match pair, the engine:
   a. Computes a fingerprint for dedup.
@@ -29,10 +30,11 @@ import re
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.models.associations import hunt_ioc_links
 from backend.models.alert import Alert
 from backend.models.asset import Asset
 from backend.models.correlation import CorrelationFinding
@@ -75,16 +77,34 @@ async def correlate_for_client(
     *,
     client_id: UUID,
     hunting_job_id: UUID | None = None,
+    iocs: list[IoC] | None = None,
+    include_sigma: bool = True,
 ) -> dict[str, int]:
     """Run full correlation for a client.
 
     Returns a dict with finding/alert counts:
         {"findings_created": N, "findings_updated": N, "alerts_created": N}
     """
-    iocs = await _load_active_iocs(session)
+    if iocs is None:
+        iocs = await _load_active_iocs(session, hunting_job_id=hunting_job_id)
+    else:
+        iocs = [ioc for ioc in iocs if getattr(ioc, "is_active", True)]
+
     if not iocs:
-        logger.info("No active IoCs — skipping correlation for client %s", client_id)
-        return {"findings_created": 0, "findings_updated": 0, "alerts_created": 0}
+        logger.info(
+            "No active IoCs — skipping correlation for client %s hunt %s",
+            client_id,
+            hunting_job_id,
+        )
+        return {"findings_created": 0, "findings_updated": 0, "alerts_created": 0, "iocs_correlated": 0}
+
+    logger.info(
+        "Correlation starting for client %s hunt %s: iocs=%d sample=%s",
+        client_id,
+        hunting_job_id,
+        len(iocs),
+        [getattr(ioc, "value_normalized", "") for ioc in iocs[:5]],
+    )
 
     cisa_kev_set = await get_cisa_kev_set()
 
@@ -258,12 +278,13 @@ async def correlate_for_client(
                     findings_created += c; findings_updated += u
 
     # --- 4. Sigma detections (source-independent, not per-IoC) ---
-    sigma_matches = await match_sigma_vs_logs(session, client_id=client_id)
-    for match in sigma_matches:
-        c, u = await _process_sigma_match(
-            session, client_id=client_id, match=match, hunt_id=hunting_job_id
-        )
-        findings_created += c; findings_updated += u
+    if include_sigma:
+        sigma_matches = await match_sigma_vs_logs(session, client_id=client_id)
+        for match in sigma_matches:
+            c, u = await _process_sigma_match(
+                session, client_id=client_id, match=match, hunt_id=hunting_job_id
+            )
+            findings_created += c; findings_updated += u
 
     # --- 5. Create Alerts for high/critical findings ---
     alerts_created = await _create_alerts_for_high_findings(
@@ -272,13 +293,14 @@ async def correlate_for_client(
 
     await session.flush()
     logger.info(
-        "Correlation complete for client %s: created=%d updated=%d alerts=%d",
-        client_id, findings_created, findings_updated, alerts_created,
+        "Correlation complete for client %s hunt %s: iocs=%d created=%d updated=%d alerts=%d",
+        client_id, hunting_job_id, len(iocs), findings_created, findings_updated, alerts_created,
     )
     return {
         "findings_created": findings_created,
         "findings_updated": findings_updated,
         "alerts_created": alerts_created,
+        "iocs_correlated": len(iocs),
     }
 
 
@@ -329,12 +351,14 @@ async def _process_match(
         breakdown=breakdown,
         reasons=reasons,
     )
+    source_internal = _scoped_source_internal(match.source_internal, hunt_id)
 
     fingerprint = compute_fingerprint(
         client_id=client_id,
         matched_value=match.matched_value,
         asset_id=match.asset_id,
         match_type=match.match_type,
+        dedup_bucket=f"hunt:{hunt_id}" if hunt_id else None,
     )
 
     # Check by fingerprint first (fastest path for NormalizedEvent findings)
@@ -348,7 +372,7 @@ async def _process_match(
             ioc_id=ioc.id,
             match_type=match.match_type,
             matched_value=match.matched_value,
-            source_internal=match.source_internal,
+            source_internal=source_internal,
         )
 
     if existing:
@@ -377,7 +401,7 @@ async def _process_match(
         match_type=match.match_type,
         matched_value=match.matched_value,
         source_external=source_external,
-        source_internal=match.source_internal,
+        source_internal=source_internal,
         confidence=ioc.confidence,
         risk_score=score,
         severity=severity,
@@ -407,6 +431,12 @@ async def _process_match(
     return 1, 0
 
 
+def _scoped_source_internal(source_internal: str, hunt_id: UUID | None) -> str:
+    if not hunt_id:
+        return source_internal
+    return f"{source_internal}:hunt:{hunt_id}"
+
+
 async def _process_sigma_match(
     session: AsyncSession,
     *,
@@ -429,6 +459,7 @@ async def _process_sigma_match(
         matched_value=match.matched_value,
         asset_id=match.asset_id,
         match_type="sigma",
+        dedup_bucket=f"hunt:{hunt_id}" if hunt_id else None,
     )
 
     existing = await find_existing_by_fingerprint(session, fingerprint=fingerprint)
@@ -442,7 +473,7 @@ async def _process_sigma_match(
         match_type="sigma",
         matched_value=match.matched_value,
         source_external="sigma",
-        source_internal=match.source_internal,
+        source_internal=_scoped_source_internal(match.source_internal, hunt_id),
         confidence=70,
         risk_score=score,
         severity=severity,
@@ -478,6 +509,8 @@ async def _create_alerts_for_high_findings(
         CorrelationFinding.client_id == client_id,
         CorrelationFinding.severity.in_(["high", "critical"]),
     )
+    if hunting_job_id is not None:
+        stmt = stmt.where(CorrelationFinding.hunt_id == hunting_job_id)
     findings = list((await session.execute(stmt)).scalars().all())
 
     created = 0
@@ -606,8 +639,19 @@ async def _try_auto_map_alert(session: AsyncSession, alert: Alert) -> None:
 # ---------------------------------------------------------------------------
 
 
-async def _load_active_iocs(session: AsyncSession) -> list[IoC]:
+async def _load_active_iocs(session: AsyncSession, hunting_job_id: UUID | None = None) -> list[IoC]:
     stmt = select(IoC).where(IoC.is_active == True)  # noqa: E712
+    if hunting_job_id is not None:
+        stmt = stmt.where(
+            or_(
+                IoC.hunting_job_id == hunting_job_id,
+                IoC.id.in_(
+                    select(hunt_ioc_links.c.ioc_id).where(
+                        hunt_ioc_links.c.hunting_job_id == hunting_job_id
+                    )
+                ),
+            )
+        )
     return list((await session.execute(stmt)).scalars().all())
 
 

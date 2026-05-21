@@ -98,6 +98,8 @@ async def soc_dashboard(
                     "iocs_extracted":    (r.result_summary or {}).get("iocs_extracted", 0),
                     "alerts_created":    (r.result_summary or {}).get("alerts_created", 0),
                     "matched_assets":    (r.result_summary or {}).get("matched_assets", 0),
+                    "logs_ingested":     (r.result_summary or {}).get("logs_ingested", 0),
+                    "report_ready":      bool((r.result_summary or {}).get("report_id")),
                 } if r.result_summary else None,
             }
             for r in job_rows

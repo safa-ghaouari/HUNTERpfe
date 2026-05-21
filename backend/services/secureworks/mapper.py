@@ -8,6 +8,9 @@ from __future__ import annotations
 import re
 from datetime import datetime, timezone
 from typing import Any
+from urllib.parse import urlparse
+
+from backend.services.deduplication import normalize_observable_value
 
 # Severity normalization table
 _SEVERITY_MAP: dict[str, str] = {
@@ -32,6 +35,42 @@ _SHA1_RE = re.compile(r"\b[0-9a-fA-F]{40}\b")
 _SHA256_RE = re.compile(r"\b[0-9a-fA-F]{64}\b")
 _CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,7}\b", re.IGNORECASE)
 _MITRE_RE = re.compile(r"\bT\d{4}(?:\.\d{3})?\b")
+
+_IP_FIELD_NAMES = {
+    "ip",
+    "ipaddress",
+    "ipaddresses",
+    "sourceip",
+    "destinationip",
+    "srcip",
+    "dstip",
+    "ip_address",
+    "source_ip",
+    "destination_ip",
+}
+_DOMAIN_FIELD_NAMES = {"domain", "fqdn", "dnsquery", "dns_query"}
+_URL_FIELD_NAMES = {"url", "uri", "requesturl", "request_url"}
+_HOST_FIELD_NAMES = {"hostname", "host", "computername", "computer_name", "endpointname"}
+_USER_FIELD_NAMES = {"username", "user", "userid", "user_id", "accountname", "account_name"}
+_EMAIL_FIELD_NAMES = {"email", "emailaddress", "email_address"}
+_PROCESS_FIELD_NAMES = {"process", "processname", "process_name", "image", "commandline", "command_line"}
+_HASH_FIELD_NAMES = {"hash", "filehash", "file_hash", "md5", "sha1", "sha256"}
+_CVE_FIELD_NAMES = {"cve", "cveid", "cve_id"}
+_MITRE_FIELD_NAMES = {
+    "mitre",
+    "mitretechnique",
+    "mitretechniques",
+    "mitre_technique",
+    "mitre_techniques",
+    "techniqueid",
+    "techniqueids",
+    "technique_id",
+    "technique_ids",
+    "attacktechniqueid",
+    "attacktechniqueids",
+    "attack_technique_id",
+    "attack_technique_ids",
+}
 
 
 def normalize_severity(raw: str | None) -> str:
@@ -62,6 +101,200 @@ def extract_observables_from_text(text: str) -> dict[str, list[str]]:
     # Filter out IPs mistaken as domains
     result["domains"] = [d for d in set(potential_domains) if not _IPV4_RE.match(d)]
     return result
+
+
+def _field_key(path: str) -> str:
+    leaf = path.rsplit(".", 1)[-1]
+    leaf = re.sub(r"\[\d+\]$", "", leaf)
+    return leaf.replace("-", "_").lower()
+
+
+def _as_values(value: Any) -> list[str]:
+    if value in (None, ""):
+        return []
+    if isinstance(value, list):
+        values: list[str] = []
+        for item in value:
+            values.extend(_as_values(item))
+        return values
+    if isinstance(value, (str, int, float)):
+        text = str(value).strip()
+        return [text] if text else []
+    return []
+
+
+def _url_host(value: str) -> str | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    parsed = urlparse(text if "://" in text else f"http://{text}")
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    return host or None
+
+
+def _walk_leaf_values(value: Any, path: str = "raw") -> list[tuple[str, Any]]:
+    if isinstance(value, dict):
+        rows: list[tuple[str, Any]] = []
+        for key, child in value.items():
+            rows.extend(_walk_leaf_values(child, f"{path}.{key}"))
+        return rows
+    if isinstance(value, list):
+        rows = []
+        for index, child in enumerate(value):
+            rows.extend(_walk_leaf_values(child, f"{path}[{index}]"))
+        return rows
+    return [(path, value)]
+
+
+def _append_observable(
+    observables: list[dict[str, str]],
+    observable_type: str,
+    value: Any,
+    source_field: str,
+) -> None:
+    for raw_value in _as_values(value):
+        normalized = normalize_observable_value(observable_type, raw_value)
+        if not normalized:
+            continue
+        observables.append(
+            {
+                "observable_type": observable_type,
+                "observable_value": normalized,
+                "source_field": source_field,
+            }
+        )
+        if observable_type == "url":
+            host = _url_host(normalized)
+            if host:
+                observables.append(
+                    {
+                        "observable_type": "domain",
+                        "observable_value": host,
+                        "source_field": f"{source_field}.host",
+                    }
+                )
+
+
+def _append_text_observables(
+    observables: list[dict[str, str]],
+    text: str,
+    source_field: str,
+) -> None:
+    extracted = extract_observables_from_text(text)
+    for ip in extracted["ips"]:
+        _append_observable(observables, "ip", ip, source_field)
+    for domain in extracted["domains"]:
+        _append_observable(observables, "domain", domain, source_field)
+    for url in extracted["urls"]:
+        _append_observable(observables, "url", url, source_field)
+    for email in extracted["emails"]:
+        _append_observable(observables, "email", email, source_field)
+    for value in [*extracted["md5s"], *extracted["sha1s"], *extracted["sha256s"]]:
+        _append_observable(observables, "hash", value, source_field)
+    for cve in extracted["cves"]:
+        _append_observable(observables, "cve", cve, source_field)
+    for technique in extracted["mitre_techniques"]:
+        _append_observable(observables, "mitre", technique, source_field)
+
+
+def _append_field_observable(
+    observables: list[dict[str, str]],
+    path: str,
+    value: Any,
+) -> None:
+    key = _field_key(path)
+    if key in _IP_FIELD_NAMES:
+        _append_observable(observables, "ip", value, path)
+    elif key in _DOMAIN_FIELD_NAMES:
+        _append_observable(observables, "domain", value, path)
+    elif key in _URL_FIELD_NAMES:
+        _append_observable(observables, "url", value, path)
+    elif key in _HOST_FIELD_NAMES:
+        _append_observable(observables, "hostname", value, path)
+    elif key in _USER_FIELD_NAMES:
+        _append_observable(observables, "user", value, path)
+    elif key in _EMAIL_FIELD_NAMES:
+        _append_observable(observables, "email", value, path)
+    elif key in _PROCESS_FIELD_NAMES:
+        _append_observable(observables, "process", value, path)
+    elif key in _HASH_FIELD_NAMES:
+        _append_observable(observables, "hash", value, path)
+    elif key in _CVE_FIELD_NAMES:
+        _append_observable(observables, "cve", value, path)
+    elif key in _MITRE_FIELD_NAMES:
+        _append_observable(observables, "mitre", value, path)
+
+
+def _dedupe_observables(observables: list[dict[str, str]]) -> list[dict[str, str]]:
+    seen: set[tuple[str, str]] = set()
+    result: list[dict[str, str]] = []
+    for observable in observables:
+        observable_type = observable["observable_type"].strip().lower()
+        value = normalize_observable_value(observable_type, observable["observable_value"])
+        if not value:
+            continue
+        key = (observable_type, value)
+        if key in seen:
+            continue
+        seen.add(key)
+        result.append(
+            {
+                "observable_type": observable_type,
+                "observable_value": value,
+                "source_field": observable.get("source_field") or "raw",
+            }
+        )
+    return result
+
+
+def extract_secureworks_observables(
+    raw: dict[str, Any],
+    *,
+    mapped: dict[str, Any] | None = None,
+) -> list[dict[str, str]]:
+    """Extract all useful observables from Secureworks records.
+
+    Secureworks alert/entity/investigation payloads can carry many values in
+    nested entity objects. The legacy mapper keeps one value per field for
+    backward compatibility; this helper returns the complete observable set for
+    normalized correlation.
+    """
+    observables: list[dict[str, str]] = []
+
+    if mapped:
+        mapped_fields = {
+            "hostname": "hostname",
+            "username": "user",
+            "src_ip": "ip",
+            "dst_ip": "ip",
+            "ip_address": "ip",
+            "domain": "domain",
+            "url": "url",
+            "file_hash": "hash",
+            "process_name": "process",
+            "command_line": "process",
+        }
+        for field, observable_type in mapped_fields.items():
+            if mapped.get(field):
+                _append_observable(observables, observable_type, mapped[field], field)
+        for cve in mapped.get("cves") or []:
+            _append_observable(observables, "cve", cve, "cves")
+        for technique in mapped.get("mitre_techniques") or []:
+            _append_observable(observables, "mitre", technique, "mitre_techniques")
+
+    for path, value in _walk_leaf_values(raw):
+        _append_field_observable(observables, path, value)
+        if isinstance(value, str):
+            _append_text_observables(observables, value, path)
+
+    return _dedupe_observables(observables)
+
+
+def _first_observable(observables: list[dict[str, str]], observable_type: str) -> str | None:
+    for observable in observables:
+        if observable["observable_type"] == observable_type:
+            return observable["observable_value"]
+    return None
 
 
 def _safe_dt(value: Any) -> datetime | None:
@@ -100,9 +333,6 @@ def map_alert(raw: dict[str, Any]) -> dict[str, Any]:
     command_line = None
     cves: list[str] = []
     mitre_techniques: list[str] = []
-    ips: list[str] = []
-    domains: list[str] = []
-
     for event in (raw.get("events") or []):
         for entity in (event.get("entities") or []):
             etype = entity.get("__typename", "")
@@ -149,7 +379,7 @@ def map_alert(raw: dict[str, Any]) -> dict[str, Any]:
         if not url and extracted["urls"]:
             url = extracted["urls"][0]
 
-    return {
+    mapped = {
         "secureworks_alert_id": str(raw.get("id", "")),
         "title": raw.get("headline") or raw.get("title") or "",
         "description": raw.get("description") or "",
@@ -173,6 +403,25 @@ def map_alert(raw: dict[str, Any]) -> dict[str, Any]:
         "cves": cves,
         "mitre_techniques": mitre_techniques,
     }
+    observables = extract_secureworks_observables(raw, mapped=mapped)
+    mapped["src_ip"] = mapped["src_ip"] or _first_observable(observables, "ip")
+    mapped["domain"] = mapped["domain"] or _first_observable(observables, "domain")
+    mapped["url"] = mapped["url"] or _first_observable(observables, "url")
+    mapped["file_hash"] = mapped["file_hash"] or _first_observable(observables, "hash")
+    if not mapped["cves"]:
+        mapped["cves"] = [
+            observable["observable_value"]
+            for observable in observables
+            if observable["observable_type"] == "cve"
+        ]
+    if not mapped["mitre_techniques"]:
+        mapped["mitre_techniques"] = [
+            observable["observable_value"]
+            for observable in observables
+            if observable["observable_type"] == "mitre"
+        ]
+    mapped["observables"] = observables
+    return mapped
 
 
 def map_investigation(raw: dict[str, Any]) -> dict[str, Any]:
@@ -180,7 +429,7 @@ def map_investigation(raw: dict[str, Any]) -> dict[str, Any]:
     description_text = (raw.get("description") or "") + " " + (raw.get("keyFindings") or "")
     extracted = extract_observables_from_text(description_text)
 
-    return {
+    mapped = {
         "secureworks_investigation_id": str(raw.get("id", "")),
         "short_id": raw.get("shortId"),
         "title": raw.get("title") or "",
@@ -195,6 +444,8 @@ def map_investigation(raw: dict[str, Any]) -> dict[str, Any]:
         "cves": extracted["cves"],
         "mitre_techniques": extracted["mitre_techniques"],
     }
+    mapped["observables"] = extract_secureworks_observables(raw, mapped=mapped)
+    return mapped
 
 
 def map_entity(raw: dict[str, Any]) -> dict[str, Any]:
@@ -203,7 +454,7 @@ def map_entity(raw: dict[str, Any]) -> dict[str, Any]:
     ip_address = ip_list[0] if isinstance(ip_list, list) and ip_list else (
         ip_list if isinstance(ip_list, str) else None
     )
-    return {
+    mapped = {
         "secureworks_entity_id": str(raw.get("id", "")),
         "entity_type": raw.get("type") or raw.get("__typename"),
         "value": raw.get("value") or raw.get("name"),
@@ -213,3 +464,5 @@ def map_entity(raw: dict[str, Any]) -> dict[str, Any]:
         "mac_address": raw.get("macAddress"),
         "raw_data": raw,
     }
+    mapped["observables"] = extract_secureworks_observables(raw, mapped=mapped)
+    return mapped

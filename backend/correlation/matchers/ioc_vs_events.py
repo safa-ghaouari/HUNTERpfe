@@ -12,14 +12,15 @@ import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
+from urllib.parse import urlparse
 
-from sqlalchemy import cast, or_, select
+from sqlalchemy import cast, func, or_, select
 from sqlalchemy.dialects.postgresql import INET
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.models.asset import Asset
 from backend.models.ioc import IoC
-from backend.models.normalized import NormalizedEvent
+from backend.models.normalized import NormalizedEvent, NormalizedObservable
 
 from . import MatchResult
 
@@ -61,6 +62,24 @@ async def match_ioc_vs_events(
     """
     value = ioc.value_normalized.strip().lower()
     ioc_type = ioc.type.value
+
+    observable_rows = await _query_normalized_observables(
+        session,
+        client_id=client_id,
+        ioc_type=ioc_type,
+        value=value,
+        limit=limit,
+        ioc_id=ioc.id,
+    )
+    if observable_rows:
+        observable_results = await _results_from_observables(
+            session,
+            ioc_type=ioc_type,
+            value=value,
+            rows=observable_rows,
+        )
+        if observable_results:
+            return observable_results
 
     stmt = _build_query(client_id, ioc_type, value, limit)
     if stmt is None:
@@ -113,6 +132,109 @@ async def match_ioc_vs_events(
                     "connector_id": str(first_ev.connector_id) if first_ev.connector_id else None,
                     "environment_id": str(first_ev.environment_id) if first_ev.environment_id else None,
                     "source_type": first_ev.source_type,
+                },
+            )
+        )
+
+    return results
+
+
+async def _query_normalized_observables(
+    session: AsyncSession,
+    *,
+    client_id: UUID,
+    ioc_type: str,
+    value: str,
+    limit: int,
+    ioc_id: UUID,
+) -> list[NormalizedObservable]:
+    stmt = _build_observable_query(client_id, ioc_type, value, limit)
+    if stmt is None:
+        return []
+    try:
+        return list((await session.execute(stmt)).scalars().all())
+    except Exception as exc:
+        logger.warning("NormalizedObservable query failed for IoC %s: %s", ioc_id, exc)
+        return []
+
+
+async def _results_from_observables(
+    session: AsyncSession,
+    *,
+    ioc_type: str,
+    value: str,
+    rows: list[NormalizedObservable],
+) -> list[MatchResult]:
+    canonical_type = "hash" if ioc_type in _HASH_TYPES else ioc_type
+    groups: dict[str, list[NormalizedObservable]] = {}
+
+    for observable in rows:
+        observable_type = str(getattr(observable, "observable_type", "") or "").strip().lower()
+        observable_value = str(getattr(observable, "observable_value", "") or "").strip()
+        if not _observable_matches_ioc(observable_type, observable_value, ioc_type, value):
+            continue
+        event = getattr(observable, "event", None)
+        asset_id = getattr(event, "asset_id", None) if event is not None else None
+        event_id = getattr(event, "id", None) if event is not None else getattr(observable, "event_id", None)
+        hostname = getattr(event, "hostname", None) if event is not None else None
+        group_key = str(asset_id or event_id or getattr(observable, "id", "unknown"))
+        if hostname and not asset_id:
+            group_key = hostname
+        groups.setdefault(group_key, []).append(observable)
+
+    results: list[MatchResult] = []
+    for group_key, observables in groups.items():
+        first = observables[0]
+        first_event = getattr(first, "event", None)
+        asset_id = getattr(first_event, "asset_id", None) if first_event is not None else None
+        hostname = getattr(first_event, "hostname", None) if first_event is not None else None
+
+        criticality = None
+        if asset_id:
+            criticality = await _asset_criticality(session, asset_id)
+
+        timestamps: list[datetime] = []
+        event_ids: list[str] = []
+        source_types: set[str] = set()
+        source_fields: set[str] = set()
+        for observable in observables:
+            event = getattr(observable, "event", None)
+            event_id = getattr(event, "id", None) if event is not None else getattr(observable, "event_id", None)
+            if event_id:
+                event_ids.append(str(event_id))
+            event_time = getattr(event, "event_time", None) if event is not None else None
+            first_seen = getattr(observable, "first_seen", None)
+            if event_time:
+                timestamps.append(event_time)
+            elif first_seen:
+                timestamps.append(first_seen)
+            source_type = getattr(event, "source_type", None) if event is not None else None
+            if source_type:
+                source_types.add(str(source_type))
+            source_field = getattr(observable, "source_field", None)
+            if source_field:
+                source_fields.add(str(source_field))
+
+        first_seen = min(timestamps) if timestamps else None
+        last_seen = max(timestamps) if timestamps else None
+        source_internal = f"normalized_observable:{canonical_type}:{group_key}"
+        results.append(
+            MatchResult(
+                matched_value=value,
+                match_type=canonical_type,
+                source_internal=source_internal,
+                asset_id=asset_id,
+                asset_criticality=criticality,
+                event_ids=list(dict.fromkeys(event_ids)),
+                first_seen=first_seen,
+                last_seen=last_seen,
+                frequency=len(observables),
+                is_recent=_is_recent(last_seen),
+                extra={
+                    "hostname": hostname,
+                    "source_type": ",".join(sorted(source_types)) if source_types else None,
+                    "source_fields": sorted(source_fields)[:10],
+                    "observable_match": True,
                 },
             )
         )
@@ -221,3 +343,155 @@ def _build_query(client_id: UUID, ioc_type: str, value: str, limit: int):
         return base.where(NormalizedEvent.user_name == value).limit(limit)
 
     return None
+
+
+def _build_observable_query(client_id: UUID, ioc_type: str, value: str, limit: int):
+    base = select(NormalizedObservable).where(NormalizedObservable.client_id == client_id)
+    lowered_value = value.lower()
+    observable_value_lower = func.lower(NormalizedObservable.observable_value)
+    observable_type_lower = func.lower(NormalizedObservable.observable_type)
+
+    if ioc_type == "ip":
+        return base.where(
+            observable_type_lower.in_(["ip", "ipv4", "ipv6", "ip_address"]),
+            observable_value_lower == lowered_value,
+        ).limit(limit)
+
+    if ioc_type == "domain":
+        safe_value = lowered_value.replace("%", r"\%").replace("_", r"\_")
+        return base.where(
+            or_(
+                observable_type_lower.in_(["domain", "hostname", "url_host"])
+                & (
+                    (observable_value_lower == lowered_value)
+                    | observable_value_lower.like(f"%.{safe_value}", escape="\\")
+                ),
+                (observable_type_lower == "url")
+                & observable_value_lower.like(f"%{safe_value}%", escape="\\"),
+            )
+        ).limit(limit)
+
+    if ioc_type == "url":
+        host = _url_host(value)
+        safe_value = lowered_value.replace("%", r"\%").replace("_", r"\_")
+        conditions = [
+            (observable_type_lower == "url")
+            & observable_value_lower.like(f"%{safe_value}%", escape="\\")
+        ]
+        if host:
+            safe_host = host.replace("%", r"\%").replace("_", r"\_")
+            conditions.append(
+                observable_type_lower.in_(["domain", "hostname", "url_host"])
+                & (
+                    (observable_value_lower == host)
+                    | observable_value_lower.like(f"%.{safe_host}", escape="\\")
+                    | observable_value_lower.like(
+                        f"%{_domain_like_suffix(host)}",
+                        escape="\\",
+                    )
+                )
+            )
+        return base.where(or_(*conditions)).limit(limit)
+
+    if ioc_type in _HASH_TYPES:
+        return base.where(
+            observable_type_lower.in_(["hash", "md5", "sha1", "sha256"]),
+            observable_value_lower == lowered_value,
+        ).limit(limit)
+
+    if ioc_type == "email":
+        return base.where(
+            observable_type_lower == "email",
+            observable_value_lower == lowered_value,
+        ).limit(limit)
+
+    if ioc_type == "cve":
+        return base.where(
+            observable_type_lower == "cve",
+            func.upper(NormalizedObservable.observable_value) == value.upper(),
+        ).limit(limit)
+
+    return None
+
+
+def _url_host(value: str | None) -> str | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    parsed = urlparse(text if "://" in text else f"http://{text}")
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    return host or None
+
+
+def _normalize_url(value: str | None) -> str | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    parsed = urlparse(text if "://" in text else f"http://{text}")
+    scheme = (parsed.scheme or "http").lower()
+    host = (parsed.hostname or "").lower().rstrip(".")
+    path = parsed.path.rstrip("/")
+    query = f"?{parsed.query}" if parsed.query else ""
+    if not host:
+        return text.lower().rstrip("/")
+    return f"{scheme}://{host}{path}{query}"
+
+
+def _domain_matches(candidate: str | None, value: str) -> bool:
+    normalized = str(candidate or "").strip().lower().rstrip(".")
+    target = value.strip().lower().rstrip(".")
+    return bool(
+        normalized
+        and (
+            normalized == target
+            or normalized.endswith(f".{target}")
+            or target.endswith(f".{normalized}")
+        )
+    )
+
+
+def _domain_like_suffix(host: str) -> str:
+    parts = host.strip().lower().rstrip(".").split(".")
+    if len(parts) <= 2:
+        return host.replace("%", r"\%").replace("_", r"\_")
+    return ".".join(parts[-2:]).replace("%", r"\%").replace("_", r"\_")
+
+
+def _observable_matches_ioc(
+    observable_type: str,
+    observable_value: str,
+    ioc_type: str,
+    value: str,
+) -> bool:
+    observable_type = observable_type.strip().lower()
+    observable_value = observable_value.strip()
+    lowered = observable_value.lower()
+
+    if ioc_type == "ip":
+        return observable_type in {"ip", "ipv4", "ipv6", "ip_address"} and lowered == value
+
+    if ioc_type == "domain":
+        if observable_type in {"domain", "hostname", "url_host"}:
+            return _domain_matches(observable_value, value)
+        if observable_type == "url":
+            return _domain_matches(_url_host(observable_value), value)
+        return False
+
+    if ioc_type == "url":
+        target_url = _normalize_url(value)
+        if observable_type == "url":
+            return _normalize_url(observable_value) == target_url
+        if observable_type in {"domain", "hostname", "url_host"}:
+            return _domain_matches(observable_value, _url_host(value) or value)
+        return False
+
+    if ioc_type in _HASH_TYPES:
+        return observable_type in {"hash", "md5", "sha1", "sha256"} and lowered == value
+
+    if ioc_type == "email":
+        return observable_type == "email" and lowered == value
+
+    if ioc_type == "cve":
+        return observable_type == "cve" and observable_value.upper() == value.upper()
+
+    return False

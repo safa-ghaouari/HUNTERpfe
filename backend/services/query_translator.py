@@ -9,9 +9,9 @@ keyword-only fallback, and any per-platform template error degrades to
 that same fallback with a `# translation failed` comment.
 
 Used by hunting_runner to attach `translated_queries` to job params and
-hunt notes as analyst reference material. Automated detections still run
-against ingested client logs unless a connector implements direct query
-execution.
+hunt notes. Platforms that implement native query execution can submit these
+queries directly and then feed the returned events/detections into the normal
+correlation flow.
 """
 
 from __future__ import annotations
@@ -94,25 +94,32 @@ def _translate_fortinet(hypothesis: Any, period_days: int | None = None) -> str:
 
 
 def _translate_secureworks(hypothesis: Any, period_days: int | None = None) -> str:
-    """Secureworks Taegis Query Language (XQL-style).
+    """Secureworks Taegis Advanced Search query for detections.
 
-    Reference: https://docs.ctpx.secureworks.com/search/searchquery/
+    Secureworks' Alerts GraphQL API exposes `alertsServiceSearch`, which
+    accepts the same query language used by Advanced Search. Detection search
+    supports fields such as `title` and `attack_technique_ids`, so keep the
+    query valid for the native API instead of emitting an events-only reference.
     """
     keywords = _keywords(hypothesis)
     mitre = _mitre(hypothesis)
     where_parts: list[str] = []
     if keywords:
-        formatted = ", ".join(f'"{k}"' for k in keywords)
-        where_parts.append(f"message_data.description CONTAINS_ANY ({formatted})")
+        where_parts.extend(f"title CONTAINS '{_escape_taegis_string(k)}'" for k in keywords)
     if mitre:
-        where_parts.append(f'mitre.technique_id = "{mitre}"')
+        where_parts.append(f"attack_technique_ids CONTAINS '{_escape_taegis_string(mitre)}'")
     if not where_parts:
-        where_parts.append(f'message_data.description CONTAINS "{_attack_name(hypothesis)}"')
+        where_parts.append(f"title CONTAINS '{_escape_taegis_string(_attack_name(hypothesis))}'")
     return (
-        "FROM events WHERE "
-        + " AND ".join(where_parts)
-        + f" EARLIEST = {_earliest_offset(period_days)}"
+        "FROM detection WHERE ("
+        + " OR ".join(where_parts)
+        + f") earliest={_earliest_offset(period_days)}"
     )
+
+
+def _escape_taegis_string(value: str) -> str:
+    """Escape a value for Taegis single-quoted query strings."""
+    return value.replace("\\", "\\\\").replace("'", "\\'")
 
 
 def _translate_elastic(hypothesis: Any, period_days: int | None = None) -> str:

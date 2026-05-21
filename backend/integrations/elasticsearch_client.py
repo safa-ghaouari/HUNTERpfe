@@ -168,3 +168,42 @@ def search_client_logs_by_keywords(
         sort=[{"@timestamp": {"order": "desc", "unmapped_type": "date"}}],
     )
     return response["hits"]["hits"]
+
+
+def search_client_logs_by_iocs(
+    client_id: UUID,
+    *,
+    values_by_field: dict[str, set[str]],
+    limit: int = 1000,
+) -> list[dict]:
+    """Bulk IoC correlation — match MANY IoCs against client logs in ONE query.
+
+    `values_by_field` maps an observed-field name (observed_ips, observed_domains,
+    …) to the set of IoC values to look for in it. A single ES `terms` query per
+    field (combined with should/minimum_should_match=1) replaces the previous
+    per-IoC loop, so correlating thousands of IoCs is one round-trip instead of
+    thousands — which is what kept the DB transaction idle past the
+    idle-in-transaction timeout and crashed large hunts.
+
+    Returns the matching log hits; the caller maps each hit back to the IoCs that
+    matched by intersecting the hit's observed-* arrays with the queried values.
+    """
+    cleaned = {
+        field: [v for v in values if v]
+        for field, values in (values_by_field or {}).items()
+        if values
+    }
+    cleaned = {field: vals for field, vals in cleaned.items() if vals}
+    if not cleaned:
+        return []
+
+    client = get_elasticsearch_client()
+    index_name = ensure_client_logs_index(client_id)
+    should = [{"terms": {field: vals}} for field, vals in cleaned.items()]
+    response = client.search(
+        index=index_name,
+        size=limit,
+        query={"bool": {"should": should, "minimum_should_match": 1}},
+        sort=[{"@timestamp": {"order": "desc", "unmapped_type": "date"}}],
+    )
+    return response["hits"]["hits"]

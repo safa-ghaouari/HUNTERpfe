@@ -72,13 +72,13 @@ class TestFortinet:
 
 
 class TestSecureworks:
-    def test_uses_xql_contains_any_and_time_window(self):
+    def test_uses_native_detection_search_and_time_window(self):
         q = translate(_FakeHypothesis(), "secureworks")
-        assert q.startswith("FROM events WHERE ")
-        assert "CONTAINS_ANY" in q
-        assert '"ftp"' in q and '"failed login"' in q
-        assert 'mitre.technique_id = "T1110"' in q
-        assert "EARLIEST = -7d" in q
+        assert q.startswith("FROM detection WHERE ")
+        assert "title CONTAINS 'ftp'" in q
+        assert "title CONTAINS 'failed login'" in q
+        assert "attack_technique_ids CONTAINS 'T1110'" in q
+        assert "earliest=-7d" in q
 
 
 class TestElastic:

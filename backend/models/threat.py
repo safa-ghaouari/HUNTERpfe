@@ -93,7 +93,11 @@ class Threat(Base):
     )
     # IoCs attributed to this threat — the core of the intel grouping
     iocs: Mapped[list["IoC"]] = relationship(  # noqa: F821
-        "IoC", secondary=threat_iocs, back_populates="threats", lazy="selectin"
+        # noload (not selectin): a hunt can link a Threat to thousands of IoCs,
+        # and the IoC.threats <-> Threat.iocs selectin pair recursively exploded
+        # into a multi-table join that wedged the API. Assignment at creation
+        # still works; readers needing a threat's IoCs must query threat_iocs.
+        "IoC", secondary=threat_iocs, back_populates="threats", lazy="noload"
     )
     # Alerts that are linked to this threat
     alerts: Mapped[list["Alert"]] = relationship(  # noqa: F821
