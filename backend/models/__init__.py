@@ -45,6 +45,9 @@ from backend.models.hunting_job import HuntingJob
 from backend.models.tag import Tag
 from backend.models.ioc import IoC
 from backend.models.threat import Threat
+# Collected-article knowledge base (FKs sources + hunting_jobs from Group 2)
+from backend.models.article import Article, ArticleHuntLink
+from backend.models.article_chunk import ArticleChunk
 
 # ── Group 4: Client Environment ───────────────────────────────────────────
 from backend.models.asset import Asset
@@ -135,6 +138,9 @@ __all__ = [
     "Alert",
     "AlertFeedback",
     "AlertMitreMapping",
+    "Article",
+    "ArticleChunk",
+    "ArticleHuntLink",
     "Asset",
     "AuditLog",
     "Client",

@@ -23,7 +23,7 @@ import smtplib
 from email.message import EmailMessage
 from types import SimpleNamespace
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.config import settings
@@ -40,7 +40,7 @@ logger = logging.getLogger(__name__)
 
 
 def _smtp_configured() -> bool:
-    return bool(settings.smtp_host and settings.smtp_from_email)
+    return bool(settings.email_enabled and settings.smtp_host and settings.smtp_from_email)
 
 
 def _send_email_sync(to_email: str, subject: str, body: str) -> None:
@@ -66,6 +66,9 @@ async def send_email(to_email: str, subject: str, body: str) -> bool:
     Never raises — SMTP failures are logged and swallowed so callers can use
     this helper without protecting their own logic with try/except.
     """
+    if not settings.email_enabled:
+        logger.debug("Email disabled (EMAIL_ENABLED=false); skipping '%s'", subject)
+        return False
     if not to_email:
         logger.warning("send_email called without a recipient; skipping")
         return False
@@ -161,41 +164,63 @@ async def notify_alert_created(
     alert: Alert,
     client: Client | None = None,
 ) -> None:
-    """Send SOC notifications for newly created High / Critical alerts.
+    """No-op: per-alert emails were removed.
 
-    Safe to call unconditionally — non-eligible severities are skipped and any
-    failure is contained inside this function so alert creation flows are
-    never broken by notification problems.
+    Alert notifications are now delivered as a SINGLE summary email per hunt
+    (see ``notify_hunt_summary``) instead of one email per alert. This stub is
+    kept so the alert-creation paths can keep calling it harmlessly.
+    """
+    return None
+
+
+async def notify_hunt_summary(session: AsyncSession, job) -> None:
+    """Send ONE summary email when a hunt finishes, with the run stats.
+
+    Replaces the per-alert email flood: instead of an email per alert, the SOC
+    inbox gets a single message per hunt ("a hunt ran, here is what it found").
+    Best-effort and never raises so it can't break the hunt pipeline.
     """
     try:
-        if alert.severity not in (Severity.HIGH, Severity.CRITICAL):
+        if not settings.email_enabled:
+            return
+        recipient = settings.alert_notification_email
+        if not recipient:
+            logger.warning("ALERT_NOTIFICATION_EMAIL not set; skipping hunt summary email")
             return
 
-        recipients: list[str] = []
-        if settings.alert_notification_email:
-            recipients.append(settings.alert_notification_email)
-        else:
-            logger.warning(
-                "ALERT_NOTIFICATION_EMAIL not set; SOC analyst will not be "
-                "notified for alert %s",
-                alert.id,
-            )
+        rs = job.result_summary or {}
+        status = getattr(getattr(job, "status", None), "value", getattr(job, "status", "unknown"))
+        theme = rs.get("theme") or (job.params or {}).get("theme") or "threat hunt"
 
-        if alert.severity == Severity.CRITICAL and client is not None:
-            client_email = await _resolve_client_email(session, client.id)
-            if client_email and client_email not in recipients:
-                recipients.append(client_email)
+        # Critical alert count for this hunt (the only severity worth surfacing here).
+        critical = await session.scalar(
+            select(func.count())
+            .select_from(Alert)
+            .where(Alert.hunting_job_id == job.id, Alert.severity == Severity.CRITICAL)
+        ) or 0
 
-        if not recipients:
-            return
+        subject = f"HUNTER — Hunt completed: {str(theme)[:80]} ({status})"
+        lines = [
+            "A threat hunt has finished. Summary below.",
+            "",
+            f"Hunt:    {theme}",
+            f"Status:  {status}",
+            f"Hunt ID: {job.id}",
+            "",
+            "Stats",
+            f"  Intelligence items processed : {rs.get('items_processed', 0)}",
+            f"  IoCs extracted               : {rs.get('iocs_extracted', 0)}",
+            f"  Correlation findings         : {rs.get('correlation_findings_created', 0)}",
+            f"  Alerts raised (total)        : {rs.get('alerts_created', 0)}",
+            f"  Critical alerts              : {critical}",
+            f"  Impacted assets              : {rs.get('matched_assets', 0)}",
+        ]
+        if job.error_message:
+            lines += ["", f"Error: {str(job.error_message)[:300]}"]
+        if rs.get("report_id"):
+            lines += ["", f"Report ID: {rs.get('report_id')}"]
+        body = "\n".join(lines)
 
-        alert_snapshot, client_snapshot = await _build_alert_email_snapshot(session, alert, client)
-        subject, body = build_alert_email(alert_snapshot, client_snapshot)
-        for recipient in recipients:
-            await send_email(recipient, subject, body)
+        await send_email(recipient, subject, body)
     except Exception as exc:
-        logger.error(
-            "notify_alert_created failed for alert %s: %s",
-            getattr(alert, "id", "<unknown>"),
-            exc,
-        )
+        logger.error("notify_hunt_summary failed for job %s: %s", getattr(job, "id", "<unknown>"), exc)

@@ -93,7 +93,17 @@ def setup_test_database():
     engine = create_async_engine(TEST_DB_URL, echo=False)
 
     async def _create():
+        from sqlalchemy import text as _sa_text
+
         async with engine.begin() as conn:
+            # Best-effort: enable pgvector so the article_chunks vector(384)
+            # column can be created when the pgvector package is installed.
+            # Ignored where the extension/package is unavailable (the model
+            # then maps a placeholder type and this is a harmless no-op).
+            try:
+                await conn.execute(_sa_text("CREATE EXTENSION IF NOT EXISTS vector"))
+            except Exception:
+                pass
             await conn.run_sync(Base.metadata.drop_all)
             await conn.run_sync(Base.metadata.create_all)
 

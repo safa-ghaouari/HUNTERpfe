@@ -28,6 +28,18 @@ def _part(value: Any) -> str:
     return str(value).strip()
 
 
+def article_content_fingerprint(content: str) -> str:
+    """sha256 of article body for knowledge-base dedup.
+
+    Normalisation is strip + internal-whitespace-collapse ONLY — deliberately
+    NOT lowercased, so case-sensitive indicators (hashes, base64, file paths)
+    embedded in the text are preserved and two genuinely different articles do
+    not collide. This is the dedup key for the ``articles`` table.
+    """
+    normalized = re.sub(r"\s+", " ", (content or "").strip())
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+
 def date_bucket(value: datetime | date | str | None = None) -> str:
     if value is None:
         return datetime.now(timezone.utc).date().isoformat()

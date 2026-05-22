@@ -126,6 +126,10 @@ class Settings(BaseSettings):
     groq_temperature: float = Field(default=0.2, alias="GROQ_TEMPERATURE")
 
     # ── SMTP / email notifications ─────────────────────────────────────────
+    # Master kill-switch: set EMAIL_ENABLED=false to silence ALL outbound email
+    # (and the per-alert "SMTP not configured" log spam) without touching SMTP
+    # credentials. Flip back to true to re-enable.
+    email_enabled: bool = Field(default=True, alias="EMAIL_ENABLED")
     smtp_host: str | None = Field(default=None, alias="SMTP_HOST")
     smtp_port: int = Field(default=587, alias="SMTP_PORT")
     smtp_username: str | None = Field(default=None, alias="SMTP_USERNAME")

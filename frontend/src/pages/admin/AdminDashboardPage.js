@@ -122,7 +122,7 @@ function HuntingPipeline({ hunt }) {
     n(rs.items_processed),   // 02 NLP Analysis    — docs classified (a full hunt classifies all collected items)
     n(rs.iocs_extracted),    // 03 IoC Extraction  — indicators stored
     n(rs.logs_ingested),     // 04 Client Integration — client log records pulled from the integration
-    n(rs.correlation_findings_created) + n(rs.alerts_created),    // 05 Correlation — findings raised (IoC matches + identity-compromise)
+    n(rs.correlation_findings_created),    // 05 Correlation — real correlation findings only (NOT alerts)
     reportDone ? 1 : 0,      // 06 Restitution     — report generated
   ];
 

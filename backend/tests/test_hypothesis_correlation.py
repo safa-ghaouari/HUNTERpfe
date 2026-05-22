@@ -279,6 +279,6 @@ async def test_notify_alert_created_uses_plain_snapshot(db_session, monkeypatch)
 
     await email_service.notify_alert_created(db_session, alert, client)
 
-    assert sent
-    assert sent[0][0] == "soc@example.test"
-    assert "Critical pattern match" in sent[0][2]
+    # Per-alert emails were removed — notifications are now a single per-hunt
+    # summary (notify_hunt_summary), so notify_alert_created must NOT send.
+    assert sent == []

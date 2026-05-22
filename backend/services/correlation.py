@@ -603,6 +603,7 @@ async def run_hypothesis_hunts_for_client(
             bucket["hypotheses"][key] = hypothesis
 
     created_alerts: list[Alert] = []
+    seen_fingerprints: set[str] = set()
     stats["pattern_unique_log_matches"] = len(grouped_hits)
 
     for bucket in grouped_hits.values():
@@ -651,12 +652,23 @@ async def run_hypothesis_hunts_for_client(
             description_lines.append(f"Message: {message_excerpt}")
         description = "\n".join(description_lines)
 
+        # Dedup per (client, pattern/technique, asset, severity, day) — NOT per
+        # log document. Many Secureworks detection-description events match the
+        # same pattern keywords; keying on the document id let each one spawn a
+        # near-identical alert on the same (often unknown) asset. Keying on the
+        # asset collapses those into one while keeping distinct assets separate.
+        asset_key = str(asset.id) if asset is not None else asset_name
         fingerprint = alert_fingerprint(
             client_id=client_id,
-            matched_value=f"{primary_technique or primary_hyp.attack_name}:{hit.get('_id')}",
+            matched_value=f"pattern:{primary_technique or primary_hyp.attack_name}:{asset_key}",
             severity=severity.value,
             bucket=datetime.now(timezone.utc).date().isoformat(),
         )
+        # In-run guard: sibling buckets in this same run now share a fingerprint,
+        # and a DB SELECT may not see rows added-but-not-committed this run.
+        if fingerprint in seen_fingerprints:
+            stats["pattern_duplicate_alerts_skipped"] += 1
+            continue
         existing_alert = (
             await session.execute(
                 select(Alert).where(
@@ -669,6 +681,7 @@ async def run_hypothesis_hunts_for_client(
         if existing_alert is not None:
             stats["pattern_duplicate_alerts_skipped"] += 1
             continue
+        seen_fingerprints.add(fingerprint)
 
         alert = Alert(
             client_id=client_id,

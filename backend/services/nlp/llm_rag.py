@@ -88,6 +88,18 @@ def _format_entry(entry: dict) -> str:
     return f"[{source}] {title}: {content}"
 
 
+_MAX_CHUNK_CHARS = 1200  # retrieved chunks are already focused — allow a bigger budget
+
+
+def _format_chunk(chunk: dict) -> str:
+    title = chunk.get("title") or "Untitled"
+    text = (chunk.get("chunk_text", "")).strip().replace("\n", " ")
+    if len(text) > _MAX_CHUNK_CHARS:
+        text = text[:_MAX_CHUNK_CHARS] + "…"
+    source = chunk.get("source_name", "unknown")
+    return f"[{source}] {title}: {text}"
+
+
 # ---------------------------------------------------------------------------
 # Fallback summary — generated without LLM
 # ---------------------------------------------------------------------------
@@ -211,21 +223,53 @@ def generate_hunt_summary(
     ioc_stats: dict,
     ner_entities: list[dict],
     classification: dict,
+    retrieved_chunks: list[dict] | None = None,
 ) -> dict:
     """Generate an intelligence summary for the hunt.
 
+    Retrieval precedence:
+      1. If ``retrieved_chunks`` is provided (pgvector similarity hits from the
+         vector store), the context is built from those chunks → retrieval
+         "pgvector". This is the real vector-RAG path.
+      2. Otherwise it falls back to keyword selection over the in-memory
+         ``entries`` → retrieval "in_memory" (the legacy behaviour), or "none"
+         when there are no entries.
+
+    The LLM only summarises/explains this context — it never decides matches,
+    impacted assets, or risk scores.
+
     Args:
-        theme:          Hunt theme string (e.g. "ransomware", "CVE-2024-1234")
-        entries:        List of collected entry dicts (title, content, source_name)
-        ioc_stats:      {"total": int, "by_type": {"ip": 5, "domain": 12, ...}}
-        ner_entities:   Output of nlp_ner.extract_cyber_entities()
-        classification: Output of nlp_classifier.classify_threat()
+        theme:            Hunt theme string (e.g. "ransomware", "CVE-2024-1234")
+        entries:          Collected entry dicts (title, content, source_name)
+        ioc_stats:        {"total": int, "by_type": {"ip": 5, "domain": 12, ...}}
+        ner_entities:     Output of nlp_ner.extract_cyber_entities()
+        classification:   Output of nlp_classifier.classify_threat()
+        retrieved_chunks: Optional pgvector hits (chunk_text, article_id,
+                          chunk_index, title, url, source_name, score)
 
     Returns:
-        {"summary": str, "model": str, "source": "ollama" | "fallback"}
+        {"summary": str, "model": str, "source": "ollama"|"fallback",
+         "retrieval": "pgvector"|"in_memory"|"none", "chunks_used": [...]}
     """
-    top_entries = _retrieve_top_entries(entries, theme, _MAX_CONTEXT_ENTRIES)
-    context_text = "\n\n".join(_format_entry(e) for e in top_entries)
+    chunks_used: list[dict] = []
+    if retrieved_chunks:
+        context_text = "\n\n".join(_format_chunk(c) for c in retrieved_chunks)
+        chunks_used = [
+            {
+                "article_id": c.get("article_id"),
+                "chunk_index": c.get("chunk_index"),
+                "title": c.get("title"),
+                "url": c.get("url"),
+                "source_name": c.get("source_name"),
+                "score": c.get("score"),
+            }
+            for c in retrieved_chunks
+        ]
+        retrieval = "pgvector"
+    else:
+        top_entries = _retrieve_top_entries(entries, theme, _MAX_CONTEXT_ENTRIES)
+        context_text = "\n\n".join(_format_entry(e) for e in top_entries)
+        retrieval = "in_memory" if entries else "none"
 
     if _ollama_available():
         try:
@@ -236,7 +280,13 @@ def generate_hunt_summary(
                 ner_entities=ner_entities,
                 classification=classification,
             )
-            return {"summary": summary.strip(), "model": _OLLAMA_MODEL, "source": "ollama"}
+            return {
+                "summary": summary.strip(),
+                "model": _OLLAMA_MODEL,
+                "source": "ollama",
+                "retrieval": retrieval,
+                "chunks_used": chunks_used,
+            }
         except Exception:
             pass   # fall through to rule-based fallback
 
@@ -247,4 +297,10 @@ def generate_hunt_summary(
         ner_entities=ner_entities,
         classification=classification,
     )
-    return {"summary": summary, "model": "rule-based", "source": "fallback"}
+    return {
+        "summary": summary,
+        "model": "rule-based",
+        "source": "fallback",
+        "retrieval": retrieval,
+        "chunks_used": chunks_used,
+    }

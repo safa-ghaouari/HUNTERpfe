@@ -11,6 +11,7 @@ from backend.correlation.engine import correlate_for_client as run_scoped_correl
 from backend.db.database import AsyncSessionLocal, engine
 from backend.models.correlation import CorrelationFinding
 from backend.models.enums import JobStatus, JobType, ReportStatus, ReportType, Severity, ThreatType, TlpLevel
+from backend.models.article import Article, ArticleHuntLink
 from backend.models.hunting_job import HuntingJob
 from backend.models.ioc import IoC
 from backend.models.report import Report
@@ -21,6 +22,7 @@ from backend.services.correlation import (
     collect_connector_warnings,
     run_hypothesis_hunts_for_client,
 )
+from backend.services.deduplication import article_content_fingerprint
 from backend.services.ioc_extraction import extract_iocs
 from backend.services.sources.collection import collect_source_entries
 from backend.tasks.nlp_pipeline import run_nlp_for_job
@@ -434,7 +436,108 @@ def _deduplicate_iocs(extracted_iocs: list[IoC]) -> list[IoC]:
     return deduplicated_iocs
 
 
+async def _persist_articles_and_links(
+    job: HuntingJob, session, entries: list[dict], notes: list[str]
+) -> list:
+    """Persist collected article bodies into the global knowledge base and link
+    each one to the current hunt.
+
+    Articles are deduplicated platform-wide by content_sha256 (strip +
+    whitespace-collapse, NOT lowercased). The article_hunt_links row records
+    that THIS hunt collected the article — because the same article is collected
+    by many hunts, this M2M is what lets later NLP/RAG re-runs (for any hunt)
+    reload the real article text instead of the UI-only preview metadata.
+
+    Best-effort and self-contained: it commits its own unit and, on any failure,
+    rolls back and records a note so a knowledge-base hiccup never sinks a hunt.
+    Call it at the TOP of a job branch, before other uncommitted work exists.
+    Returns the list of touched article IDs (for future chunk-indexing — not
+    used yet).
+    """
+    article_rows: list[dict] = []
+    seen_sha: set[str] = set()
+    for entry in entries:
+        content = (entry.get("content") or "").strip()
+        if not content:
+            continue
+        sha = article_content_fingerprint(content)
+        if sha in seen_sha:
+            continue
+        seen_sha.add(sha)
+        article_rows.append({
+            "id": _uuid_mod.uuid4(),
+            "source_id": None,  # entry dicts don't carry source_id yet; deferred
+            "title": entry.get("title"),
+            "url": entry.get("link"),
+            "content": entry["content"],
+            "published_at": None,  # wired in a later step (collector change)
+            "content_sha256": sha,
+            "lang": "en",
+            "source_name": entry.get("source_name") or "unknown",
+            "source_type": entry.get("source_type") or "manual",
+        })
+
+    if not article_rows:
+        return []
+
+    try:
+        _BATCH = 500
+        for i in range(0, len(article_rows), _BATCH):
+            await session.execute(
+                pg_insert(Article)
+                .values(article_rows[i : i + _BATCH])
+                .on_conflict_do_nothing(index_elements=[Article.content_sha256])
+            )
+        await session.flush()
+
+        # Resolve real article IDs by content_sha256 (covers both rows we just
+        # inserted and pre-existing rows collected by earlier hunts).
+        rows = (await session.execute(
+            select(Article.id, Article.content_sha256).where(
+                Article.content_sha256.in_(list(seen_sha))
+            )
+        )).all()
+        article_ids = [row.id for row in rows]
+
+        now = datetime.now(timezone.utc)
+        link_rows = [
+            {
+                "id": _uuid_mod.uuid4(),
+                "article_id": row.id,
+                "hunting_job_id": job.id,
+                "source_id": None,
+                "seen_at": now,
+                "relationship_type": "collected",
+            }
+            for row in rows
+        ]
+        for i in range(0, len(link_rows), _BATCH):
+            await session.execute(
+                pg_insert(ArticleHuntLink)
+                .values(link_rows[i : i + _BATCH])
+                .on_conflict_do_nothing(
+                    index_elements=[
+                        ArticleHuntLink.article_id,
+                        ArticleHuntLink.hunting_job_id,
+                    ]
+                )
+            )
+        await session.commit()
+        notes.append(
+            f"knowledge base: {len(article_ids)} article(s) stored/linked for this hunt"
+        )
+        return article_ids
+    except Exception as exc:
+        await session.rollback()
+        notes.append(f"article persistence skipped: {exc}")
+        return []
+
+
 async def _run_collection_job(job: HuntingJob, session, entries: list[dict[str, str]], notes: list[str]) -> None:
+    # Persist full article text into the knowledge base before any other
+    # uncommitted work exists in this session (self-committing, best-effort).
+    await _persist_articles_and_links(job, session, entries, notes)
+
     extract_targets = list(job.params.get("extract_targets") or [])
     allowed_types = _build_allowed_ioc_types(extract_targets)
     ignored_extract_targets = _ignored_extract_targets(extract_targets)
@@ -466,6 +569,10 @@ async def _run_collection_job(job: HuntingJob, session, entries: list[dict[str, 
 
     await session.commit()
 
+    # preview_items is UI-ONLY (dashboard preview). It deliberately carries no
+    # article body. NLP/RAG and NLP re-runs must NOT read content from here —
+    # they load full text from the `articles` table via `article_hunt_links`
+    # (see _persist_articles_and_links and tasks/nlp_pipeline.py).
     preview_items = [
         {
             "source_name": entry["source_name"],
@@ -514,6 +621,10 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
     PDF rendering on a fresh asyncpg connection avoids stale-connection
     failures after long-running collection/NLP/correlation phases.
     """
+    # Persist full article text into the knowledge base before other
+    # uncommitted work exists in this session (self-committing, best-effort).
+    await _persist_articles_and_links(job, session, entries, notes)
+
     base_theme = str(job.params.get("theme") or "threat activity").strip() or "threat activity"
     focus_categories = list(job.params.get("focus_categories") or [])
     extract_targets = list(job.params.get("extract_targets") or [])
@@ -914,6 +1025,10 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
 
 
 async def _run_nlp_job(job: HuntingJob, session, entries: list[dict[str, str]], notes: list[str]) -> None:
+    # Persist full article text into the knowledge base before other
+    # uncommitted work exists in this session (self-committing, best-effort).
+    await _persist_articles_and_links(job, session, entries, notes)
+
     base_theme = str(job.params.get("theme") or "threat activity").strip() or "threat activity"
     focus_categories = list(job.params.get("focus_categories") or [])
     extract_targets = list(job.params.get("extract_targets") or [])
@@ -1224,6 +1339,9 @@ async def run_hunting_job(job_id: UUID) -> None:
             failed_job.error_message = str(exc)
             failed_job.finished_at = datetime.now(timezone.utc)
             await session.commit()
+            # One summary email even on failure, so the SOC knows a hunt ran.
+            from backend.services.email_service import notify_hunt_summary
+            await notify_hunt_summary(session, failed_job)
             return  # Hunt phases failed — no PDF to render.
 
     # ── PDF generation (sessions B/C, fresh connections) ────────────────────
@@ -1270,3 +1388,7 @@ async def run_hunting_job(job_id: UUID) -> None:
             flag_modified(final_job, "result_summary")
 
         await session.commit()
+
+        # One summary email per hunt (replaces per-alert emails). Best-effort.
+        from backend.services.email_service import notify_hunt_summary
+        await notify_hunt_summary(session, final_job)

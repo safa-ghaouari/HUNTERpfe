@@ -66,6 +66,12 @@ RUN pip install --no-cache-dir \
 # transformers installed alone: it pulls huggingface-hub + tokenizers (Rust)
 RUN pip install --no-cache-dir "transformers==4.40.1"
 
+# ── Layer 5b: Vector RAG (pgvector SQLAlchemy type + sentence-transformers) ───
+# sentence-transformers reuses the torch/transformers already installed above.
+RUN pip install --no-cache-dir \
+    "pgvector==0.2.5" \
+    "sentence-transformers==2.7.0"
+
 # ── Layer 6: LangChain (most complex dep graph — fully isolated) ──────────────
 RUN pip install --no-cache-dir "langchain==0.2.6"
 RUN pip install --no-cache-dir "langchain-community==0.2.6"

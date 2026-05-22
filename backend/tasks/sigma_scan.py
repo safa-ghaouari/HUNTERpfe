@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from datetime import datetime, timezone
 from uuid import UUID
 
 from sqlalchemy import select
@@ -30,6 +31,7 @@ from backend.models.asset import Asset
 from backend.models.client import Client
 from backend.models.enums import AlertStatus, AssetCriticality, AssetType
 from backend.services.correlation import _get_or_create_asset
+from backend.services.deduplication import alert_fingerprint
 from backend.services.email_service import notify_alert_created
 from backend.services.sigma.runner import run_sigma_rules_for_client
 from backend.tasks.celery_app import celery_app
@@ -77,6 +79,8 @@ async def _scan_client(
         return 0
 
     new_alerts = 0
+    seen_fingerprints: set[str] = set()
+    today = datetime.now(timezone.utc).date().isoformat()
 
     for hit_entry in sigma_hits:
         rule_id   = hit_entry["rule_id"]
@@ -104,6 +108,31 @@ async def _scan_client(
             message_excerpt = f"{message_excerpt[:397]}..."
 
         asset_label = hostname or ip_address or "unknown-asset"
+
+        # Dedup per (client, sigma rule, asset, severity, day) instead of per
+        # log document, so one rule matching many events on the same asset
+        # produces a single alert. _alert_exists above still blocks re-alerting
+        # the exact same document across scan cycles.
+        asset_key = str(asset.id) if asset else asset_label
+        severity_value = getattr(hit_entry["severity"], "value", hit_entry["severity"])
+        fingerprint = alert_fingerprint(
+            client_id=client.id,
+            matched_value=f"sigma:{rule_id}:{asset_key}",
+            severity=severity_value,
+            bucket=today,
+        )
+        if fingerprint in seen_fingerprints:
+            continue
+        existing_fp = await session.execute(
+            select(Alert.id).where(
+                Alert.client_id == client.id,
+                Alert.fingerprint == fingerprint,
+                Alert.status != AlertStatus.FALSE_POSITIVE,
+            ).limit(1)
+        )
+        if existing_fp.scalar_one_or_none() is not None:
+            continue
+        seen_fingerprints.add(fingerprint)
         description_lines = [
             f"Sigma rule: {hit_entry['title']}",
             f"Log source: {hit_src.get('source', 'unknown')}",
@@ -124,6 +153,7 @@ async def _scan_client(
             description="\n".join(description_lines),
             raw_log_ref=ref,
             mitre_technique_id=hit_entry["mitre_id"],
+            fingerprint=fingerprint,
         )
         session.add(alert)
         new_alerts += 1

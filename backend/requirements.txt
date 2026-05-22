@@ -44,6 +44,10 @@ transformers==4.40.1
 langchain==0.2.6
 langchain-community==0.2.6
 
+# Vector RAG — pgvector store + sentence-transformers embeddings (all-MiniLM-L6-v2, 384-dim)
+pgvector==0.2.5
+sentence-transformers==2.7.0
+
 # Phase 4 — Sigma rule engine
 PyYAML==6.0.2
 pySigma==0.11.17

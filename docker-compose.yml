@@ -83,6 +83,7 @@ x-app-env: &app-env
   GROQ_TIMEOUT_SECONDS: ${GROQ_TIMEOUT_SECONDS:-60}
   GROQ_MAX_TOKENS: ${GROQ_MAX_TOKENS:-1024}
   GROQ_TEMPERATURE: ${GROQ_TEMPERATURE:-0.2}
+  EMAIL_ENABLED: ${EMAIL_ENABLED:-true}
   SMTP_HOST: ${SMTP_HOST:-}
   SMTP_PORT: ${SMTP_PORT:-587}
   SMTP_USERNAME: ${SMTP_USERNAME:-}
@@ -94,7 +95,10 @@ x-app-env: &app-env
 
 services:
   postgres:
-    image: postgres:15
+    # pgvector/pgvector:pg15 = stock postgres 15 + the `vector` extension.
+    # Required by migration 0039 (article_chunks embedding vector(384)).
+    # Same data layout as postgres:15, so the postgres_data volume is preserved.
+    image: pgvector/pgvector:pg15
     container_name: hunter-postgres
     mem_limit: 1g
     restart: unless-stopped
