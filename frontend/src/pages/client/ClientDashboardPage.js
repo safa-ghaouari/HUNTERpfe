@@ -41,6 +41,10 @@ const RANGE_OPTS = [
   { value: 90, label: "90d" },
 ];
 
+// Silent live-refresh cadence (ms). Refreshes in place without a loading flash,
+// and pauses while the tab is hidden.
+const LIVE_MS = 5000;
+
 // ── Helpers ───────────────────────────────────────────────────────────────────
 function fdt(v) { return v ? new Date(v).toLocaleString() : "—"; }
 function ymd(d) {
@@ -152,23 +156,42 @@ export default function ClientDashboardPage() {
   const [errors,     setErrors]     = useState({});
   const [days,       setDays]       = useState(30);
 
-  const load = useCallback(() => {
-    setLoading(true);
-    setErrors({});
+  // `silent` refreshes swap data in place without flipping the loading state,
+  // so the live poll never flashes skeletons. safe() clears a slice's stale
+  // error on success so a recovered endpoint stops showing "Unavailable".
+  const load = useCallback((opts = {}) => {
+    const silent = opts === true || opts?.silent === true;
+    if (!silent) setLoading(true);
     const safe = (p, key) =>
-      p.then((r) => r.data).catch((e) => {
+      p.then((r) => {
+        setErrors((prev) => {
+          if (!prev[key]) return prev;
+          const next = { ...prev }; delete next[key]; return next;
+        });
+        return r.data;
+      }).catch((e) => {
         setErrors((prev) => ({ ...prev, [key]: e.response?.data?.detail || e.message || "Unavailable" }));
         return null;
       });
-    Promise.all([
+    return Promise.all([
       safe(alerts.clientList(),    "alerts"),   // full list — filter on FE for trend
       safe(reports.clientList(),   "reports"),
     ]).then(([a, r]) => {
       setAllAlerts(a || []);
       setReportData(r || []);
-    }).finally(() => setLoading(false));
+    }).finally(() => { if (!silent) setLoading(false); });
   }, []);
+
   useEffect(() => { load(); }, [load]);
+
+  // Live silent refresh — paused while the tab is hidden; instant refetch when
+  // the tab regains focus so returning to it shows current data immediately.
+  useEffect(() => {
+    const t = setInterval(() => { if (!document.hidden) load({ silent: true }); }, LIVE_MS);
+    const vis = () => { if (!document.hidden) load({ silent: true }); };
+    document.addEventListener("visibilitychange", vis);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", vis); };
+  }, [load]);
 
   // ── Slice by selected range ────────────────────────────────────────────────
   const rangeStart = useMemo(() => startOfRange(days), [days]);

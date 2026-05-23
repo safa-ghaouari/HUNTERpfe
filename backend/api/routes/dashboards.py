@@ -220,21 +220,33 @@ async def ioc_stats(
     )).all()
     by_severity = {row[0].value.lower(): row[1] for row in sev_rows}
 
-    # Daily collection trend — last 7 days
+    # Daily collection trend — last 7 days.
+    # One grouped query (date_trunc on the UTC day) instead of 7 sequential
+    # COUNTs; missing days are back-filled with 0 so the chart always has 7
+    # points. UTC-bucketed to match the day boundaries used below.
     now = datetime.now(timezone.utc)
+    window_start = (now - timedelta(days=6)).replace(
+        hour=0, minute=0, second=0, microsecond=0
+    )
+    day_expr = func.date_trunc("day", func.timezone("UTC", IoC.first_seen_at))
+    trend_rows = (await session.execute(
+        select(day_expr.label("day"), func.count())
+        .where(IoC.first_seen_at >= window_start)
+        .group_by(day_expr)
+    )).all()
+    counts_by_day = {
+        (row.day.date() if hasattr(row.day, "date") else row.day): row[1]
+        for row in trend_rows
+    }
     daily_trend = []
     for i in range(6, -1, -1):
         day_start = (now - timedelta(days=i)).replace(
             hour=0, minute=0, second=0, microsecond=0
         )
-        day_end = day_start + timedelta(days=1)
-        count = (await session.execute(
-            select(func.count()).select_from(IoC).where(
-                IoC.first_seen_at >= day_start,
-                IoC.first_seen_at < day_end,
-            )
-        )).scalar_one()
-        daily_trend.append({"date": day_start.strftime("%-d/%m"), "count": count})
+        daily_trend.append({
+            "date": day_start.strftime("%-d/%m"),
+            "count": counts_by_day.get(day_start.date(), 0),
+        })
 
     return {
         "by_type": by_type,

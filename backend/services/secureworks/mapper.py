@@ -35,6 +35,15 @@ _SHA1_RE = re.compile(r"\b[0-9a-fA-F]{40}\b")
 _SHA256_RE = re.compile(r"\b[0-9a-fA-F]{64}\b")
 _CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,7}\b", re.IGNORECASE)
 _MITRE_RE = re.compile(r"\bT\d{4}(?:\.\d{3})?\b")
+_USER_LOGIN_RE = re.compile(r"\buser\s+login\s*\(([^)\r\n]{2,128})\)", re.IGNORECASE)
+_FOR_USER_RE = re.compile(r"\b(?:for|from)\s+user\s+([^\s,;:()]{2,128})", re.IGNORECASE)
+_COMMAND_EXAMPLE_RE = re.compile(r"(?m)^\s*>\s*(?!https?://)(.{3,240})\s*$", re.IGNORECASE)
+_SERVICE_NAME_RE = re.compile(r"(?im)^\s*>?\s*(?:service name|display name):\s*(.{2,160})\s*$")
+_EXECUTABLE_RE = re.compile(
+    r"\b(?:[A-Za-z]:\\[^\s\"'<>|]{2,240}|[A-Za-z0-9_.-]+\.(?:exe|dll|ps1|bat|cmd|vbs|js|jar|msi|scr))\b",
+    re.IGNORECASE,
+)
+_USER_STOPWORDS = frozenset({"login", "logon", "tenant", "unknown", "user"})
 _NON_TLD_EXTENSIONS = frozenset({
     "exe", "dll", "bat", "cmd", "ps1", "vbs", "js", "jar", "msi", "scr", "pif",
     "zip", "rar", "7z", "tar", "gz", "bz2",
@@ -231,6 +240,39 @@ def _append_text_observables(
         _append_observable(observables, "cve", cve, source_field)
     for technique in extracted["mitre_techniques"]:
         _append_observable(observables, "mitre", technique, source_field)
+    _append_secureworks_text_hints(observables, text, source_field)
+
+
+def _clean_hint(value: str) -> str:
+    return str(value or "").strip().strip(".,;:()[]{}\"'")
+
+
+def _append_secureworks_text_hints(
+    observables: list[dict[str, str]],
+    text: str,
+    source_field: str,
+) -> None:
+    """Capture high-signal Secureworks phrases that are not standard IoCs."""
+    if not text:
+        return
+
+    for pattern in (_USER_LOGIN_RE, _FOR_USER_RE):
+        for match in pattern.findall(text):
+            user = _clean_hint(match)
+            if not user or user.lower() in _USER_STOPWORDS:
+                continue
+            _append_observable(observables, "user", user, f"{source_field}.user_hint")
+
+    for pattern in (_COMMAND_EXAMPLE_RE, _SERVICE_NAME_RE, _EXECUTABLE_RE):
+        for match in pattern.findall(text):
+            process_hint = _clean_hint(match)
+            if process_hint:
+                _append_observable(
+                    observables,
+                    "process",
+                    process_hint,
+                    f"{source_field}.process_hint",
+                )
 
 
 def _append_field_observable(

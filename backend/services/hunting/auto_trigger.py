@@ -13,13 +13,14 @@ import logging
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.models.alert import Alert
 from backend.models.alert_triage_rule import AlertTriageRule
 from backend.models.enums import JobStatus, JobType
 from backend.models.hunting_job import HuntingJob
+from backend.models.user import User, UserRole
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +83,25 @@ async def _within_cooldown(
     return result is not None
 
 
+async def _resolve_initiator(session: AsyncSession, alert: Alert):
+    """Pick a real user id for the auto-hunt's required initiated_by FK.
+
+    Prefers the initiator of the hunt that produced the alert; otherwise any
+    active admin user. Returns None when no suitable user exists (caller skips).
+    """
+    if alert.hunting_job_id is not None:
+        uid = await session.scalar(
+            select(HuntingJob.initiated_by).where(HuntingJob.id == alert.hunting_job_id)
+        )
+        if uid is not None:
+            return uid
+    return await session.scalar(
+        select(User.id)
+        .where(User.role == UserRole.ADMIN_SOC, User.is_active.is_(True))
+        .limit(1)
+    )
+
+
 async def evaluate_alert(
     session: AsyncSession,
     alert: Alert,
@@ -123,11 +143,24 @@ async def evaluate_alert(
         if rule.hypothesis_id:
             params["hypothesis_id"] = rule.hypothesis_id
 
+        # hunting_jobs.initiated_by is a NOT NULL FK to users.id. An auto-hunt
+        # has no human initiator, so attribute it to the initiator of the hunt
+        # that produced the alert, falling back to an active admin. Without this
+        # the INSERT violates the NOT NULL constraint and crashes the trigger.
+        initiator_id = await _resolve_initiator(session, alert)
+        if initiator_id is None:
+            logger.warning(
+                "Auto-hunt for rule %s / alert %s skipped: no user available for initiated_by",
+                rule.id, alert.id,
+            )
+            continue
+
         job = HuntingJob(
             type=JobType(rule.hunt_type),
             status=JobStatus.PENDING,
             client_id=alert.client_id,
             hypothesis_id=rule.hypothesis_id,
+            initiated_by=initiator_id,
             params=params,
         )
         session.add(job)
@@ -179,10 +212,24 @@ async def evaluate_pending_alerts(session: AsyncSession) -> dict:
     evaluated = 0
 
     for alert in alerts:
-        job = await evaluate_alert(session, alert)
-        evaluated += 1
-        if job:
-            triggered += 1
+        alert_id = alert.id
+        try:
+            job = await evaluate_alert(session, alert)
+            evaluated += 1
+            if job:
+                triggered += 1
+        except Exception as exc:
+            # One bad alert must not wedge the whole batch (or fail the beat task).
+            logger.error("Auto-hunt evaluation failed for alert %s: %s", alert_id, exc)
+            await session.rollback()
+            # Mark it evaluated so the batch doesn't reprocess (and re-crash) it.
+            try:
+                await session.execute(
+                    update(Alert).where(Alert.id == alert_id).values(auto_hunt_evaluated=True)
+                )
+                await session.commit()
+            except Exception:
+                await session.rollback()
 
     await session.commit()
     return {"evaluated": evaluated, "triggered": triggered}

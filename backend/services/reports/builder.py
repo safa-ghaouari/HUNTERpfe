@@ -47,6 +47,35 @@ def _severity(value: Any) -> str:
     return str(_value(value) or "unknown").lower()
 
 
+# Correlation finding categories — so the report distinguishes IoC overlap from
+# MITRE / behavioral / pattern correlation (0 IoC matches != 0 investigation value).
+_IOC_MATCH_TYPES = {"ip", "domain", "url", "hash", "md5", "sha1", "sha256", "email", "cve"}
+_CATEGORY_ORDER = ("ioc", "mitre", "behavioral", "pattern", "sigma", "other")
+_CATEGORY_LABELS = {
+    "ioc": "IoC correlation",
+    "mitre": "MITRE technique correlation",
+    "behavioral": "Behavioral / identity correlation",
+    "pattern": "Pattern correlation",
+    "sigma": "Sigma detection correlation",
+    "other": "Other correlation",
+}
+
+
+def _correlation_category(match_type: Any) -> str:
+    mt = str(match_type or "").strip().lower()
+    if mt == "mitre_technique":
+        return "mitre"
+    if mt == "identity_compromise":
+        return "behavioral"
+    if mt == "pattern_match":
+        return "pattern"
+    if mt == "sigma":
+        return "sigma"
+    if mt in _IOC_MATCH_TYPES:
+        return "ioc"
+    return "other"
+
+
 def _top_severity(values: list[str]) -> str:
     if not values:
         return "low"
@@ -92,20 +121,38 @@ async def build_report_content(session: AsyncSession, report: Report) -> dict[st
     global_risk = _top_severity(alert_severities + finding_severities)
     max_risk_score = max([int(f.risk_score or 0) for f in findings] + [0])
 
+    # Correlation breakdown by type — IoC overlap is only ONE kind of evidence.
+    correlation_breakdown = Counter(_correlation_category(f.match_type) for f in findings)
+    ioc_findings = correlation_breakdown.get("ioc", 0)
+    non_ioc_findings = len(findings) - ioc_findings
+    correlation_line = ", ".join(
+        f"{correlation_breakdown[k]} {_CATEGORY_LABELS[k].lower()}"
+        for k in _CATEGORY_ORDER
+        if correlation_breakdown.get(k)
+    ) or "no correlation findings"
+
     recommendations = _build_recommendations(findings, alerts, vulnerabilities, assets)
     executive_summary = (
         f"{client.name} has {len(findings)} correlation finding(s), {len(alerts)} alert(s), "
         f"and {len(assets)} impacted asset(s) in this report scope. "
         f"The current global risk level is {global_risk}."
     )
+    if len(findings) and ioc_findings == 0 and non_ioc_findings:
+        executive_summary += (
+            f" Note: there were 0 IoC matches, but {non_ioc_findings} behavioral, "
+            "MITRE-technique and/or pattern correlation finding(s) were identified — "
+            "investigation value remains high despite no OSINT IoC overlap."
+        )
     technical_summary = (
         f"Report scope contains {len(iocs)} IoC(s), {len(sigma_matches)} Sigma match(es), "
-        f"{len(vulnerabilities)} vulnerability finding(s), and {len(direct_enrichments)} direct enrichment result(s)."
+        f"{len(vulnerabilities)} vulnerability finding(s), and {len(direct_enrichments)} direct enrichment result(s). "
+        f"Correlation breakdown: {correlation_line}."
     )
     risk_summary = {
         "global_risk_level": global_risk,
         "max_risk_score": max_risk_score,
         "correlation_findings": len(findings),
+        "correlation_breakdown": {k: int(correlation_breakdown.get(k, 0)) for k in _CATEGORY_ORDER if correlation_breakdown.get(k)},
         "alerts": len(alerts),
         "impacted_assets": len(assets),
         "severity_counts": dict(Counter(alert_severities + finding_severities)),
@@ -157,6 +204,20 @@ async def build_report_content(session: AsyncSession, report: Report) -> dict[st
             ],
         ),
         _section("iocs_detected", "IoCs Detected", items=[_ioc_item(ioc) for ioc in iocs]),
+        _section(
+            "correlation_breakdown",
+            "Correlation Breakdown",
+            summary=(
+                "Findings grouped by correlation type. A low or zero IoC count does "
+                "NOT mean low investigation value — MITRE-technique, behavioral and "
+                "pattern correlation can be strong even with no OSINT IoC overlap."
+            ),
+            items=[
+                {"category": _CATEGORY_LABELS[k], "findings": int(correlation_breakdown.get(k, 0))}
+                for k in _CATEGORY_ORDER
+                if correlation_breakdown.get(k)
+            ],
+        ),
         _section("correlation_results", "Correlation Results", items=[_finding_item(finding) for finding in findings]),
         _section(
             "impacted_assets",
@@ -343,6 +404,7 @@ def _finding_item(finding: CorrelationFinding) -> dict[str, Any]:
         "finding_id": str(finding.id),
         "matched_ioc": finding.matched_value,
         "match_type": finding.match_type,
+        "correlation_category": _CATEGORY_LABELS[_correlation_category(finding.match_type)],
         "internal_source": finding.source_internal,
         "external_source": finding.source_external,
         "affected_asset": str(finding.asset_id) if finding.asset_id else None,

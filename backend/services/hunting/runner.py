@@ -87,6 +87,26 @@ _EXTRACT_TARGET_TYPES: dict[str, frozenset] = {
 }
 
 
+def _coerce_published_at(value) -> datetime | None:
+    """Coerce a collector-supplied publication date into a datetime, or None.
+
+    Collectors emit ISO-8601 strings (RSS via feedparser, NVD via its API). The
+    articles.published_at column is timestamptz, so we parse defensively and
+    drop anything unparseable rather than fail the whole knowledge-base write.
+    """
+    if value is None or isinstance(value, datetime):
+        return value
+    text_value = str(value).strip()
+    if not text_value:
+        return None
+    if text_value.endswith("Z"):
+        text_value = text_value[:-1] + "+00:00"
+    try:
+        return datetime.fromisoformat(text_value)
+    except ValueError:
+        return None
+
+
 def _build_allowed_ioc_types(extract_targets: list[str]) -> frozenset | None:
     """Return the union of IoC types for the given extract target keys.
 
@@ -466,11 +486,14 @@ async def _persist_articles_and_links(
         seen_sha.add(sha)
         article_rows.append({
             "id": _uuid_mod.uuid4(),
-            "source_id": None,  # entry dicts don't carry source_id yet; deferred
+            # source_id / published_at are stamped by the collector dispatcher
+            # (collect_source_entries) and per-feed parsers when available; they
+            # stay None for manual seed_text and feeds that expose no date.
+            "source_id": entry.get("source_id"),
             "title": entry.get("title"),
             "url": entry.get("link"),
             "content": entry["content"],
-            "published_at": None,  # wired in a later step (collector change)
+            "published_at": _coerce_published_at(entry.get("published_at")),
             "content_sha256": sha,
             "lang": "en",
             "source_name": entry.get("source_name") or "unknown",
@@ -602,8 +625,15 @@ async def _run_collection_job(job: HuntingJob, session, entries: list[dict[str, 
     job.result_summary = {
         "sources_processed": len(source_names),
         "items_processed": len(entries),
+        # iocs_extracted is kept (backward compat) and equals iocs_new. The
+        # explicit trio below distinguishes brand-new IoCs from ones that
+        # already existed and were merely re-linked to this hunt, plus the
+        # total this hunt is linked to via hunt_ioc_links.
         "iocs_extracted": len(inserted),
         "iocs_seen_before": updated,
+        "iocs_new": len(inserted),
+        "iocs_reused": updated,
+        "iocs_linked_total": len(touched_ids),
         "preview_items": preview_items,
         "notes": notes,
         "nlp": nlp_result,
@@ -690,6 +720,7 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
     )
     session.add(threat)
     await session.flush()
+    threat_id = threat.id
 
     # Link IoCs to the threat via the association table directly. Loading IoC
     # ORM objects to populate threat.iocs would trigger a selectin load of the
@@ -726,6 +757,7 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
         await session.commit()
     except Exception as nlp_exc:
         await session.rollback()
+        await session.refresh(job)
         nlp_result = {"error": str(nlp_exc)}
 
     report_id = None
@@ -739,6 +771,7 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
     # Hypotheses loaded for query translation are reused to execute the patterns
     # against the client's logs further down — load them once here.
     hypothesis_rows: list = []
+    hypothesis_row_ids: list = []
     translated_queries: list[dict] = []
 
     # Gap 3 — translate each hypothesis into a platform-native reference query
@@ -760,6 +793,7 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
                 hypothesis_rows = list((await session.execute(
                     select(HuntHypothesis).where(HuntHypothesis.id.in_(hyp_uuids))
                 )).scalars().all())
+                hypothesis_row_ids = [hyp.id for hyp in hypothesis_rows]
                 for hyp in hypothesis_rows:
                     q = _translate_query(hyp, platform, period_days)
                     native_secureworks = platform in {"secureworks", "secureworks_taegis_xdr"}
@@ -853,6 +887,7 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
                 notes.extend(collection_result.get("notes") or [])
             except Exception as _collect_exc:
                 await session.rollback()
+                await session.refresh(job)
                 notes.append(f"platform log collection for '{platform}' failed: {_collect_exc}")
 
             if translated_queries and platform in {"secureworks", "secureworks_taegis_xdr"}:
@@ -896,10 +931,14 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
                     flag_modified(job, "params")
                 except Exception as _native_exc:
                     await session.rollback()
+                    await session.refresh(job)
                     native_query_stats["native_query_failures"] = len(translated_queries)
                     notes.append(f"native Taegis query execution failed: {_native_exc}")
 
         await session.commit()
+        await session.refresh(job)
+        correlation_iocs = await _load_iocs_by_ids(session, touched_ids)
+        threat = await session.get(Threat, threat_id)
         correlation_result = await run_scoped_correlation(
             session,
             client_id=job.client_id,
@@ -921,8 +960,11 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
         # Execute the selected attack patterns against the client's ingested logs
         # so pattern selection actually drives detections (not just a rendered
         # query in the report). Non-fatal: a failure here must not sink the hunt.
-        if hypothesis_rows:
+        if hypothesis_row_ids:
             try:
+                hypothesis_rows = list((await session.execute(
+                    select(HuntHypothesis).where(HuntHypothesis.id.in_(hypothesis_row_ids))
+                )).scalars().all())
                 pattern_alerts, pattern_notes, pattern_stats = await run_hypothesis_hunts_for_client(
                     session,
                     client_id=job.client_id,
@@ -939,6 +981,7 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
                 notes.extend(pattern_notes)
             except Exception as _pattern_exc:
                 await session.rollback()
+                await session.refresh(job)
                 notes.append(f"pattern execution against client logs failed: {_pattern_exc}")
 
         impacted_assets = len(matched_asset_ids)
@@ -994,12 +1037,26 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
             "theme": base_theme,
             "sources_processed": len(source_names),
             "items_processed": len(entries),
+            # iocs_extracted == iocs_new (kept for backward compat); the trio
+            # below separates new vs re-used IoCs and the hunt's total link count.
             "iocs_extracted": len(inserted),
             "iocs_seen_before": updated,
+            "iocs_new": len(inserted),
+            "iocs_reused": updated,
+            "iocs_linked_total": len(touched_ids),
             "alerts_created": alerts_created,
             "correlation_iocs": int(correlation_result.get("iocs_correlated") or 0),
             "correlation_findings_created": int(correlation_result.get("findings_created") or 0),
             "correlation_findings_updated": int(correlation_result.get("findings_updated") or 0),
+            # Total across ALL correlation types (IoC + MITRE + identity + pattern),
+            # so the dashboard/report don't undercount when IoC overlap is 0.
+            "correlation_findings_total": (
+                int(correlation_result.get("findings_created") or 0)
+                + int(pattern_stats.get("pattern_findings_created") or 0)
+            ),
+            "correlation_mitre_findings": int(correlation_result.get("mitre_findings") or 0),
+            "correlation_identity_findings": int(correlation_result.get("identity_findings") or 0),
+            "correlation_pattern_findings": int(pattern_stats.get("pattern_findings_created") or 0),
             "correlation_matches_by_type": correlation_result.get("matches_by_type") or {},
             "correlation_ioc_types": correlation_result.get("ioc_types") or {},
             "correlation_normalized_observable_types": correlation_result.get("normalized_observable_types") or {},
@@ -1065,8 +1122,12 @@ async def _run_nlp_job(job: HuntingJob, session, entries: list[dict[str, str]], 
     job.result_summary = {
         "theme": base_theme,
         "items_processed": len(entries),
+        # iocs_extracted == iocs_new (kept for backward compat); see trio below.
         "iocs_extracted": len(inserted),
         "iocs_seen_before": updated,
+        "iocs_new": len(inserted),
+        "iocs_reused": updated,
+        "iocs_linked_total": len(touched_ids),
         "notes": notes,
         "nlp": nlp_result,
     }

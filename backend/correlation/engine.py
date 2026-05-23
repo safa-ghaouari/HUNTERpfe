@@ -66,6 +66,7 @@ from .matchers.cve_vs_vulnerabilities import match_cve_vs_vulnerabilities
 from .matchers.ioc_vs_events import match_ioc_vs_events
 from .matchers.sigma_vs_logs import match_sigma_vs_logs
 from .scoring import build_explanation, build_recommendation, calculate_risk_score
+from backend.services.risk_scoring import score_correlation_evidence
 
 logger = logging.getLogger(__name__)
 
@@ -415,6 +416,17 @@ async def correlate_for_client(
     )
     findings_created += identity_findings
 
+    # --- 7. MITRE technique correlation ---
+    # Correlate the hunt's intended MITRE techniques against techniques the
+    # client's own data exhibits (normalized 'mitre' observables, mostly from
+    # Secureworks detections). This is real behavioral correlation even when no
+    # OSINT IoC overlaps the client environment (IoC overlap can be 0 yet the
+    # client clearly shows the hunted technique). Findings-only, like identity.
+    mitre_findings = await _correlate_mitre_techniques(
+        session, client_id=client_id, hunting_job_id=hunting_job_id
+    )
+    findings_created += mitre_findings
+
     await session.flush()
     zero_match_reason = None
     if findings_created == 0 and findings_updated == 0:
@@ -455,6 +467,8 @@ async def correlate_for_client(
         "normalized_event_signals": dict(sorted(event_signal_counts.items())),
         "skipped_normalized_ioc_types": sorted(skip_normalized_types),
         "zero_match_reason": zero_match_reason,
+        "mitre_findings": mitre_findings,
+        "identity_findings": identity_findings,
     }
 
 
@@ -747,10 +761,22 @@ async def _correlate_identity_alerts(
         high_value = signals & _HIGH_VALUE_IDENTITY_SIGNALS
         if not high_value:
             continue  # unseen-IP login alone is noise — needs a real compromise signal
-        corroborated = len(high_value) >= 2  # ≥2 distinct strong signals = likely compromise
-        severity = "critical" if corroborated else "high"
-        risk_score = 90 if corroborated else 70
         alerts = info["alerts"]
+        # Evidence-based scoring (see docs/identity_compromise_scoring.md).
+        #   S = distinct STRONG signal types, A = grouped alert count,
+        #   U = unseen-IP supporting signal present.
+        S = len(high_value)
+        A = len(alerts)
+        U = 1 if "unseen_ip" in signals else 0
+        corroborated = S >= 2  # ≥2 distinct strong signals = likely compromise
+        severity = "critical" if corroborated else "high"
+        # Risk: corroboration sets the band, volume + supporting signal tune within it.
+        if corroborated:
+            risk_score = min(100, 85 + 5 * (S - 2) + min(10, 2 * (A - S)) + 3 * U)
+        else:
+            risk_score = min(80, 65 + min(13, 2 * (A - 1)) + 3 * U)
+        # Confidence rises with independent corroboration and observation volume.
+        confidence = max(60, min(99, 60 + 12 * (S - 1) + min(12, 3 * A) + 3 * U))
         signal_label = ", ".join(s.replace("_", " ") for s in sorted(signals))
         explanation = (
             f"Account '{user}' triggered {len(alerts)} identity alert(s) "
@@ -791,6 +817,7 @@ async def _correlate_identity_alerts(
         if existing is not None:
             existing.severity = severity
             existing.risk_score = risk_score
+            existing.confidence = confidence
             existing.frequency = len(alerts)
             existing.first_seen = info["first"]
             existing.last_seen = info["last"]
@@ -805,7 +832,7 @@ async def _correlate_identity_alerts(
             matched_value=user,
             source_external="secureworks",
             source_internal=f"identity:{user}",
-            confidence=85,
+            confidence=confidence,
             risk_score=risk_score,
             severity=severity,
             explanation=explanation,
@@ -815,6 +842,162 @@ async def _correlate_identity_alerts(
             first_seen=info["first"],
             last_seen=info["last"],
             frequency=len(alerts),
+        ))
+        created += 1
+    return created
+
+
+_MITRE_TECHNIQUE_RE = re.compile(r"^T\d{4}(?:\.\d{3})?$", re.IGNORECASE)
+
+
+async def _hunt_mitre_techniques(session: AsyncSession, hunting_job_id: UUID) -> set[str]:
+    """Collect the MITRE techniques this hunt targets, from its Threat row and
+    its job params (hypothesis techniques). Uppercased + format-validated."""
+    from backend.models.hunting_job import HuntingJob
+    from backend.models.threat import Threat
+
+    techniques: set[str] = set()
+
+    threat_lists = (
+        await session.execute(
+            select(Threat.mitre_techniques).where(Threat.hunting_job_id == hunting_job_id)
+        )
+    ).scalars().all()
+    for techs in threat_lists:
+        for t in (techs or []):
+            techniques.add(str(t).strip().upper())
+
+    params = await session.scalar(
+        select(HuntingJob.params).where(HuntingJob.id == hunting_job_id)
+    )
+    if isinstance(params, dict):
+        for key in ("hypothesis_mitre_techniques", "hypothesis_mitre"):
+            val = params.get(key)
+            if isinstance(val, str):
+                techniques.add(val.strip().upper())
+            elif isinstance(val, (list, tuple)):
+                for t in val:
+                    techniques.add(str(t).strip().upper())
+
+    return {t for t in techniques if _MITRE_TECHNIQUE_RE.match(t)}
+
+
+async def _correlate_mitre_techniques(
+    session: AsyncSession,
+    *,
+    client_id: UUID,
+    hunting_job_id: UUID | None,
+) -> int:
+    """Correlate the hunt's MITRE techniques against techniques the client's own
+    data exhibits (normalized 'mitre' observables, primarily from Secureworks
+    detections). Creates one CorrelationFinding per technique present on BOTH
+    sides — behavioral correlation that does NOT require any OSINT IoC overlap.
+
+    Findings-only (no alert spawned) and deduped per hunt via fingerprint, so
+    re-running a hunt updates rather than duplicates.
+    """
+    if hunting_job_id is None:
+        return 0
+
+    from backend.models.hunting_job import HuntingJob
+
+    hunt_techniques = await _hunt_mitre_techniques(session, hunting_job_id)
+    if not hunt_techniques:
+        return 0
+
+    observed_rows = (
+        await session.execute(
+            select(NormalizedObservable.observable_value, func.count())
+            .where(
+                NormalizedObservable.client_id == client_id,
+                NormalizedObservable.observable_type == "mitre",
+            )
+            .group_by(NormalizedObservable.observable_value)
+        )
+    ).all()
+    observed: dict[str, int] = {}
+    for value, count in observed_rows:
+        key = str(value or "").strip().upper()
+        if key:
+            observed[key] = observed.get(key, 0) + int(count or 0)
+    if not observed:
+        return 0
+
+    # Does this hunt target critical-severity hypotheses? (adds the
+    # critical_hypothesis weight in the unified scorer.)
+    hunt_critical = False
+    job_params = await session.scalar(
+        select(HuntingJob.params).where(HuntingJob.id == hunting_job_id)
+    )
+    if isinstance(job_params, dict):
+        hunt_critical = str(job_params.get("hypothesis_severity_hint") or "").strip().lower() == "critical"
+
+    created = 0
+    now = datetime.now(timezone.utc)
+    for technique in sorted(hunt_techniques & set(observed)):
+        detections = observed[technique]
+        # Unified correlation scoring: same MITRE technique + native Secureworks
+        # detection (+ critical hypothesis), with a detection-volume bonus.
+        evidence_flags = {"same_mitre", "native_secureworks"}
+        if hunt_critical:
+            evidence_flags.add("critical_hypothesis")
+        score, breakdown, severity = score_correlation_evidence(
+            evidence_flags, volume=detections * 4
+        )
+        explanation = (
+            f"Hunt technique {technique} matches {detections} client detection(s) "
+            f"tagged {technique} (MITRE ATT&CK behavioral correlation). No OSINT "
+            "IoC overlap was required — the client's own telemetry exhibits the "
+            "hunted technique."
+        )
+        recommendation = (
+            f"Review MITRE ATT&CK {technique} activity in the client environment, "
+            "scope the affected assets/users, and confirm whether the detections "
+            "are part of the same activity."
+        )
+        evidence = {
+            "mitre_technique": technique,
+            "match_type": "mitre_technique",
+            "client_detections": detections,
+            "source": "secureworks_normalized_observables",
+        }
+        fingerprint = compute_fingerprint(
+            client_id=client_id,
+            matched_value=technique,
+            asset_id=None,
+            match_type="mitre_technique",
+            dedup_bucket=f"hunt:{hunting_job_id}",
+        )
+        existing = await find_existing_by_fingerprint(session, fingerprint=fingerprint)
+        if existing is not None:
+            existing.severity = severity
+            existing.risk_score = score
+            existing.confidence = 80
+            existing.frequency = detections
+            existing.last_seen = now
+            existing.explanation = explanation
+            existing.recommendation = recommendation
+            existing.evidence = evidence
+            existing.score_breakdown = breakdown
+            continue
+        session.add(CorrelationFinding(
+            client_id=client_id,
+            hunt_id=hunting_job_id,
+            match_type="mitre_technique",
+            matched_value=technique,
+            source_external="secureworks",
+            source_internal=f"mitre:{technique}",
+            confidence=80,
+            risk_score=score,
+            severity=severity,
+            score_breakdown=breakdown,
+            explanation=explanation,
+            recommendation=recommendation,
+            evidence=evidence,
+            fingerprint=fingerprint,
+            first_seen=now,
+            last_seen=now,
+            frequency=detections,
         ))
         created += 1
     return created

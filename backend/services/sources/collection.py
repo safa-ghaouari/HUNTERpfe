@@ -211,6 +211,26 @@ def _clean_html_text(value: str | None) -> str:
     return BeautifulSoup(value, "html.parser").get_text(" ", strip=True)
 
 
+def _parse_feed_datetime(feed_entry) -> str | None:
+    """Return a feed item's publication time as an ISO-8601 UTC string, or None.
+
+    feedparser exposes the parsed date as a ``time.struct_time`` (UTC) under
+    ``published_parsed``/``updated_parsed``. We serialise to ISO so the value
+    survives the in-memory entry dict and the JSON-friendly persistence layer;
+    ``_persist_articles_and_links`` writes it to ``articles.published_at``.
+    """
+    import calendar
+    from datetime import datetime, timezone
+
+    struct = feed_entry.get("published_parsed") or feed_entry.get("updated_parsed")
+    if not struct:
+        return None
+    try:
+        return datetime.fromtimestamp(calendar.timegm(struct), tz=timezone.utc).isoformat()
+    except Exception:
+        return None
+
+
 def _collect_rss_entries(source: Source) -> tuple[list[dict], list[str]]:
     headers = _source_headers(source)
     payload = _read_text_from_url(source.url or "", headers)
@@ -239,6 +259,7 @@ def _collect_rss_entries(source: Source) -> tuple[list[dict], list[str]]:
             "title": article_title or title,
             "link": link,
             "content": content,
+            "published_at": _parse_feed_datetime(feed_entry),
         })
 
     return entries, notes
@@ -714,6 +735,7 @@ def _collect_nvd_entries(source: Source) -> tuple[list[dict], list[str]]:
             "link": f"https://nvd.nist.gov/vuln/detail/{cve_id}",
             "content": f"{cve_id}: {description}",
             "raw_iocs": [ioc_dict],
+            "published_at": (cve.get("published") or "").strip() or None,
         })
 
     logger.info("NVD: collected %d CVEs (window: %s → %s)", len(entries), lookback.isoformat(), now.isoformat())
@@ -726,13 +748,22 @@ def _collect_nvd_entries(source: Source) -> tuple[list[dict], list[str]]:
 
 def collect_source_entries(source: Source) -> tuple[list[dict], list[str]]:
     if source.type == SourceType.RSS:
-        return _collect_rss_entries(source)
-    if source.type == SourceType.ABUSE_CH:
-        return _collect_abuse_ch_csv_entries(source)
-    if source.type == SourceType.OTX:
-        return _collect_otx_entries(source)
-    if source.type == SourceType.CIRCL:
-        return _collect_circl_entries(source)
-    if source.type == SourceType.NVD:
-        return _collect_nvd_entries(source)
-    raise ValueError(f"Unsupported source type '{source.type.value}' for threat-intelligence collection.")
+        entries, notes = _collect_rss_entries(source)
+    elif source.type == SourceType.ABUSE_CH:
+        entries, notes = _collect_abuse_ch_csv_entries(source)
+    elif source.type == SourceType.OTX:
+        entries, notes = _collect_otx_entries(source)
+    elif source.type == SourceType.CIRCL:
+        entries, notes = _collect_circl_entries(source)
+    elif source.type == SourceType.NVD:
+        entries, notes = _collect_nvd_entries(source)
+    else:
+        raise ValueError(f"Unsupported source type '{source.type.value}' for threat-intelligence collection.")
+
+    # Stamp the canonical source id on every entry centrally so the knowledge
+    # base can persist articles.source_id without each collector repeating it.
+    # Individual collectors may set per-entry metadata (e.g. published_at); we
+    # only fill source_id when they have not.
+    for entry in entries:
+        entry.setdefault("source_id", source.id)
+    return entries, notes

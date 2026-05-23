@@ -133,7 +133,17 @@ async def search_similar_chunks(
     """Return the top_k chunks most similar to *query* by cosine similarity.
 
     Searches the whole corpus by default (so a hunt benefits from articles
-    collected by earlier hunts); pass ``hunting_job_id`` to scope to one hunt.
+    collected by earlier hunts); pass ``hunting_job_id`` to scope retrieval to a
+    single hunt.
+
+    Scoping note: a hunt is scoped through the ``article_hunt_links`` M2M, NOT
+    through ``article_chunks.hunting_job_id``. The chunk column only records the
+    hunt that *first indexed* the chunk (provenance) — when a later hunt re-uses
+    an article already chunked by an earlier hunt, the chunk keeps the earlier
+    hunt's id, so filtering on it would silently drop re-used articles. The M2M
+    has a ``relationship_type='collected'`` row for every hunt that collected (or
+    re-collected) the article, which is the authoritative per-hunt scope.
+
     Returns dicts with chunk_text, article_id, chunk_index, title, url,
     source_name, score. Returns [] when vector RAG is unavailable.
     """
@@ -145,20 +155,26 @@ async def search_similar_chunks(
         return []
 
     params: dict = {"qvec": _vector_literal(qvec), "k": int(top_k)}
-    job_filter = ""
+    job_join = ""
     if hunting_job_id is not None:
-        job_filter = "AND ac.hunting_job_id = :hjid"
+        # Authoritative per-hunt scope via the M2M (see docstring) — DISTINCT
+        # because an article may be linked to the hunt by more than one source.
+        job_join = (
+            "JOIN article_hunt_links ahl "
+            "ON ahl.article_id = ac.article_id AND ahl.hunting_job_id = :hjid"
+        )
         params["hjid"] = str(hunting_job_id)
 
     sql = text(
         f"""
-        SELECT ac.article_id, ac.chunk_index, ac.chunk_text,
+        SELECT DISTINCT ac.article_id, ac.chunk_index, ac.chunk_text,
                a.title, a.url, a.source_name,
                1 - (ac.embedding <=> CAST(:qvec AS vector)) AS score
         FROM article_chunks ac
         JOIN articles a ON a.id = ac.article_id
-        WHERE ac.embedding IS NOT NULL {job_filter}
-        ORDER BY ac.embedding <=> CAST(:qvec AS vector)
+        {job_join}
+        WHERE ac.embedding IS NOT NULL
+        ORDER BY score DESC
         LIMIT :k
         """
     )

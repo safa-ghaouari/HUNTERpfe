@@ -7,6 +7,7 @@ into the HUNTER PostgreSQL database.
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 from datetime import datetime, timezone
 from typing import Any
@@ -102,6 +103,73 @@ def _normalized_event_fingerprint(
         event_category,
         external_event_id or fallback,
     )
+
+
+def _observable_extraction_record(record: dict[str, Any], raw: dict[str, Any]) -> dict[str, Any]:
+    """Build a broad extraction surface without changing the stored raw event."""
+    extraction_record = {**record, "raw_event": raw}
+    try:
+        extraction_record["_raw_event_text"] = json.dumps(
+            raw,
+            default=str,
+            ensure_ascii=True,
+            sort_keys=True,
+        )
+    except (TypeError, ValueError):
+        extraction_record["_raw_event_text"] = str(raw)
+    return extraction_record
+
+
+def _first_observable_value(
+    observables: list[dict[str, str]],
+    *observable_types: str,
+) -> str | None:
+    wanted = {observable_type.strip().lower() for observable_type in observable_types}
+    for observable in observables:
+        observable_type = str(observable.get("observable_type") or "").strip().lower()
+        value = str(observable.get("observable_value") or "").strip()
+        if observable_type in wanted and value:
+            return value
+    return None
+
+
+def _enrich_record_from_observables(
+    record: dict[str, Any],
+    observables: list[dict[str, str]],
+) -> dict[str, Any]:
+    """Use extracted observables to fill universal event columns."""
+    enriched = dict(record)
+    if not enriched.get("hostname"):
+        hostname = _first_observable_value(observables, "hostname")
+        if hostname:
+            enriched["hostname"] = hostname
+    if not enriched.get("user_name") and not enriched.get("username"):
+        user_name = _first_observable_value(observables, "user", "email")
+        if user_name:
+            enriched["user_name"] = user_name
+    if not enriched.get("source_ip") and not enriched.get("ip_address"):
+        source_ip = _first_observable_value(observables, "ip", "ipv4", "ipv6")
+        if source_ip:
+            enriched["source_ip"] = source_ip
+    if not enriched.get("domain"):
+        domain = _first_observable_value(observables, "domain")
+        if domain:
+            enriched["domain"] = domain
+    if not enriched.get("url"):
+        url = _first_observable_value(observables, "url")
+        if url:
+            enriched["url"] = url
+    if not enriched.get("file_hash"):
+        file_hash = _first_observable_value(observables, "hash", "md5", "sha1", "sha256")
+        if file_hash:
+            enriched["file_hash"] = file_hash
+    process = _first_observable_value(observables, "process")
+    if process:
+        if not enriched.get("command_line"):
+            enriched["command_line"] = process
+        if not enriched.get("process_name") and " " not in process:
+            enriched["process_name"] = process
+    return enriched
 
 
 async def _find_normalized_event(
@@ -328,9 +396,13 @@ async def upsert_secureworks_normalized_record(
 ) -> dict[str, int | str]:
     """Normalize a mapped Secureworks connector record into universal tables."""
     raw = record.get("raw_event") if isinstance(record.get("raw_event"), dict) else record
-    observables = extract_secureworks_observables(raw, mapped=record)
+    extraction_record = _observable_extraction_record(record, raw)
+    observables = extract_secureworks_observables(
+        extraction_record,
+        mapped=extraction_record,
+    )
     event_record = {
-        **record,
+        **_enrich_record_from_observables(record, observables),
         "external_event_id": (
             record.get("external_event_id")
             or record.get("external_id")

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   PieChart, Pie, Cell, Tooltip, ResponsiveContainer,
@@ -22,7 +22,12 @@ import { platform }     from "../../api/platformApi";
 import { reports }      from "../../api/reportsApi";
 
 // ── Constants ────────────────────────────────────────────────────────────────
-const REFRESH_MS = 30000;
+// Two refresh tiers: volatile data (counts, hunts, IoCs, correlations, stats)
+// refreshes silently every LIVE_MS for a near-live feel; expensive / slow-moving
+// data (deep health probe, client list, reports) refreshes on SLOW_MS so the
+// deep health check is not hammered every few seconds.
+const LIVE_MS = 5000;
+const SLOW_MS = 30000;
 
 const JOB_TYPE_LABELS = {
   full_hunt: "Full Hunt", collection: "Collection",
@@ -122,7 +127,7 @@ function HuntingPipeline({ hunt }) {
     n(rs.items_processed),   // 02 NLP Analysis    — docs classified (a full hunt classifies all collected items)
     n(rs.iocs_extracted),    // 03 IoC Extraction  — indicators stored
     n(rs.logs_ingested),     // 04 Client Integration — client log records pulled from the integration
-    n(rs.correlation_findings_created),    // 05 Correlation — real correlation findings only (NOT alerts)
+    n(rs.correlation_findings_created) + n(rs.pattern_findings_created),    // 05 Correlation — all real correlation findings (IoC + MITRE + identity + pattern), NOT alerts
     reportDone ? 1 : 0,      // 06 Restitution     — report generated
   ];
 
@@ -489,59 +494,75 @@ export default function AdminDashboardPage() {
   const toast    = useToast();
 
   const [data, setData]           = useState({});
-  const [loading, setLoading]     = useState(true);
   const [errors, setErrors]       = useState({});
   const [lastAt, setLastAt]       = useState(null);
   const [tick, setTick]           = useState(0);
   const [autoRefresh, setAutoRefresh] = useState(true);
-  const [slowLoad, setSlowLoad]   = useState(false);
-  const slowTimer = useRef(null);
+  const [refreshing, setRefreshing] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setErrors({});
-    setSlowLoad(false);
-    slowTimer.current = setTimeout(() => setSlowLoad(true), 8000);
-
-    const safe = (promise, key) =>
-      promise.then((r) => r.data).catch((e) => {
+  // Fetch one slice independently: each panel paints as soon as ITS data lands,
+  // so a slow endpoint (e.g. deep health) never blocks the rest of the page.
+  // On success the slice value is swapped in place (no flicker) and any stale
+  // error for that slice is cleared; on failure the error is recorded but the
+  // previous value is kept on screen.
+  const fetchSlice = useCallback((promise, key) =>
+    promise
+      .then((r) => {
+        setData((prev) => ({ ...prev, [key]: r.data }));
+        setErrors((prev) => {
+          if (!prev[key]) return prev;
+          const next = { ...prev }; delete next[key]; return next;
+        });
+      })
+      .catch((e) => {
         const msg = e.response?.data?.detail || e.message || "Unavailable";
         setErrors((prev) => ({ ...prev, [key]: msg }));
-        return null;
-      });
+      }), []);
 
-    const [soc, oa, rh, cl, rp, hl, ic, co, is_] = await Promise.all([
-      safe(dashboards.soc(),                   "soc"),
-      safe(alerts.list({ status: "open" }),    "alerts"),
-      safe(hunting.list({ status: "running" }),"runningHunts"),
-      safe(clients.list(),                     "clients"),
-      safe(reports.list(),                     "reports"),
-      safe(health.deep(),                      "health"),
-      safe(iocs.list({ limit: 6 }),            "iocs"),
-      safe(correlations.list({ limit: 6 }),    "corr"),
-      safe(dashboards.iocStats(),              "iocStats"),
-    ]);
+  // Volatile tier — cheap, changes often, polled every LIVE_MS.
+  const loadLive = useCallback(() => Promise.allSettled([
+    fetchSlice(dashboards.soc(),                "soc"),
+    fetchSlice(alerts.list({ status: "open" }), "openAlerts"),
+    fetchSlice(hunting.list({ status: "running" }), "runningHunts"),
+    fetchSlice(iocs.list({ limit: 6 }),         "iocs"),
+    fetchSlice(correlations.list({ limit: 6 }), "corr"),
+    fetchSlice(dashboards.iocStats(),           "iocStats"),
+  ]).then(() => setLastAt(Date.now())), [fetchSlice]);
 
-    clearTimeout(slowTimer.current);
-    setData({ soc, openAlerts: oa, runningHunts: rh, clients: cl, reports: rp,
-              health: hl, iocs: ic, corr: co, iocStats: is_ });
-    setLastAt(Date.now());
-    setLoading(false);
-    setSlowLoad(false);
-  }, []);
+  // Slow tier — expensive or slow-moving, polled every SLOW_MS.
+  const loadSlow = useCallback(() => Promise.allSettled([
+    fetchSlice(clients.list(),  "clients"),
+    fetchSlice(reports.list(),  "reports"),
+    fetchSlice(health.deep(),   "health"),
+  ]), [fetchSlice]);
 
-  useEffect(() => { load(); return () => clearTimeout(slowTimer.current); }, [load]);
+  // Manual refresh (button) — both tiers, with a transient "Refreshing…" label.
+  const refreshAll = useCallback(async () => {
+    setRefreshing(true);
+    try { await Promise.allSettled([loadLive(), loadSlow()]); }
+    finally { setRefreshing(false); }
+  }, [loadLive, loadSlow]);
 
-  // Auto-refresh — pauses when tab hidden
+  // Initial load — both tiers; each panel paints as soon as its slice arrives.
+  useEffect(() => {
+    loadLive();
+    loadSlow();
+  }, [loadLive, loadSlow]);
+
+  // Auto-refresh — two cadences, both paused while the tab is hidden; an instant
+  // refresh fires the moment the tab regains focus so it feels live on return.
   useEffect(() => {
     if (!autoRefresh) return undefined;
-    const t = setInterval(() => {
-      if (!document.hidden) load();
-    }, REFRESH_MS);
-    const vis = () => { if (!document.hidden && autoRefresh) load(); };
+    const liveTimer = setInterval(() => { if (!document.hidden) loadLive(); }, LIVE_MS);
+    const slowTimer = setInterval(() => { if (!document.hidden) loadSlow(); }, SLOW_MS);
+    const vis = () => { if (!document.hidden) { loadLive(); loadSlow(); } };
     document.addEventListener("visibilitychange", vis);
-    return () => { clearInterval(t); document.removeEventListener("visibilitychange", vis); };
-  }, [autoRefresh, load]);
+    return () => {
+      clearInterval(liveTimer);
+      clearInterval(slowTimer);
+      document.removeEventListener("visibilitychange", vis);
+    };
+  }, [autoRefresh, loadLive, loadSlow]);
 
   // Relative-time ticker
   useEffect(() => {
@@ -619,16 +640,16 @@ export default function AdminDashboardPage() {
                 aria-label={autoRefresh ? "Disable auto-refresh" : "Enable auto-refresh"}
               >
                 <span className="refresh-pill__dot" />
-                {autoRefresh ? "Auto · 30s" : "Auto off"}
+                {autoRefresh ? "Live · 5s" : "Auto off"}
               </button>
               <button
                 type="button"
                 className="portal-button portal-button--secondary portal-button--sm"
-                onClick={load}
-                disabled={loading}
+                onClick={refreshAll}
+                disabled={refreshing}
                 aria-label="Refresh dashboard"
               >
-                {loading ? "Refreshing…" : "Refresh"}
+                {refreshing ? "Refreshing…" : "Refresh"}
               </button>
             </div>
           }
@@ -639,49 +660,49 @@ export default function AdminDashboardPage() {
           <button type="button" className="stat-card-btn" onClick={() => navigate("/admin/clients")} aria-label="Go to clients">
             <StatCard
               label="Active Tenants"
-              value={loading ? "…" : (totalClients ?? "—")}
+              value={cl === undefined ? "…" : (totalClients ?? "—")}
               tone="teal"
-              detail={loading ? "" : errors.clients ? "Unavailable" : `${activeClients} active / ${inactiveClients} inactive`}
+              detail={cl === undefined ? "" : errors.clients ? "Unavailable" : `${activeClients} active / ${inactiveClients} inactive`}
             />
           </button>
 
           <button type="button" className="stat-card-btn" onClick={() => navigate("/admin/alerts")} aria-label="Go to alerts">
             <StatCard
               label="Open Alerts"
-              value={loading ? "…" : (openAlertsCount ?? "—")}
+              value={soc === undefined ? "…" : (openAlertsCount ?? "—")}
               tone={alertTone}
-              detail={loading ? "" : errors.soc ? "Unavailable" : critCount > 0 ? `${critCount} critical` : "No critical alerts"}
+              detail={soc === undefined ? "" : errors.soc ? "Unavailable" : critCount > 0 ? `${critCount} critical` : "No critical alerts"}
             />
           </button>
 
           <button type="button" className="stat-card-btn" onClick={() => navigate("/admin/hunts")} aria-label="Go to hunts">
             <StatCard
               label="Hunts Running"
-              value={loading ? "…" : (runningCount ?? "—")}
+              value={runningHunts === undefined ? "…" : (runningCount ?? "—")}
               tone={huntTone}
-              detail={loading ? "" : errors.runningHunts ? "Unavailable" : `${last24hJobs} jobs in last 24h`}
+              detail={runningHunts === undefined ? "" : errors.runningHunts ? "Unavailable" : `${last24hJobs} jobs in last 24h`}
             />
           </button>
 
           <button type="button" className="stat-card-btn" onClick={() => navigate("/admin/iocs")} aria-label="Go to IoCs">
             <StatCard
               label="IoCs Tracked"
-              value={loading ? "…" : compact(totalIocs)}
+              value={soc === undefined ? "…" : compact(totalIocs)}
               tone="purple"
-              detail={loading ? "" : errors.soc ? "Unavailable" : totalIocs != null ? `${compact(totalIocs)} total` : "—"}
+              detail={soc === undefined ? "" : errors.soc ? "Unavailable" : totalIocs != null ? `${compact(totalIocs)} total` : "—"}
             />
           </button>
 
           <button type="button" className="stat-card-btn" onClick={() => navigate("/admin/platform")} aria-label="Go to platform health">
             <StatCard
               label="Platform Health"
-              value={loading ? "…" : (
+              value={hl === undefined ? "…" : (
                 <StatusPill tone={healthTone === "teal" ? "success" : healthTone === "amber" ? "warning" : healthTone === "red" ? "critical" : "neutral"}>
                   {hlStatus === "ok" ? "Operational" : hlStatus === "degraded" ? "Degraded" : hlStatus === "critical" ? "Critical" : "Unknown"}
                 </StatusPill>
               )}
               tone={healthTone}
-              detail={loading ? "" : errors.health ? "Unavailable" : hlChecks ? `${okServices} / ${totalServices} services up` : "—"}
+              detail={hl === undefined ? "" : errors.health ? "Unavailable" : hlChecks ? `${okServices} / ${totalServices} services up` : "—"}
             />
           </button>
         </div>
@@ -693,12 +714,15 @@ export default function AdminDashboardPage() {
             ? "Threat intelligence flow for the currently running hunt."
             : "Threat intelligence flow for the most recent hunt."}
         >
-          {loading && !soc ? (
-            <LoadingState label={slowLoad ? "Still loading pipeline data…" : "Loading…"} />
+          {soc === undefined ? (
+            <LoadingState label="Loading…" />
           ) : activeHunt ? (
             <HuntingPipeline hunt={activeHunt} />
           ) : (
-            <LoadingState label="No hunts yet — launch one from the Launch Center." />
+            <EmptyState
+              label="No hunts yet"
+              detail="Launch one from the Launch Center and the pipeline will appear here."
+            />
           )}
         </Panel>
 
@@ -710,26 +734,26 @@ export default function AdminDashboardPage() {
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "1rem" }}>
 
             <Panel title="IoC by Type" subtitle="Distribution across all sources">
-              {loading && !iocStats
+              {iocStats === undefined
                 ? <LoadingState />
                 : errors.iocStats
-                  ? <ErrorState label="Could not load IoC stats." detail={errors.iocStats} onRetry={load} />
+                  ? <ErrorState label="Could not load IoC stats." detail={errors.iocStats} onRetry={refreshAll} />
                   : <IocTypeDonut byType={iocStats?.by_type} />}
             </Panel>
 
             <Panel title="Severity Breakdown" subtitle="IoC risk levels in DB">
-              {loading && !iocStats
+              {iocStats === undefined
                 ? <LoadingState />
                 : errors.iocStats
-                  ? <ErrorState label="Could not load severity data." detail={errors.iocStats} onRetry={load} />
+                  ? <ErrorState label="Could not load severity data." detail={errors.iocStats} onRetry={refreshAll} />
                   : <IocSeverityBars bySeverity={iocStats?.by_severity} />}
             </Panel>
 
             <Panel title="CTI Source Feeds" subtitle="IoCs ingested per feed">
-              {loading && !iocStats
+              {iocStats === undefined
                 ? <LoadingState />
                 : errors.iocStats
-                  ? <ErrorState label="Could not load source data." detail={errors.iocStats} onRetry={load} />
+                  ? <ErrorState label="Could not load source data." detail={errors.iocStats} onRetry={refreshAll} />
                   : <SourceFeedBars bySource={iocStats?.by_source} />}
             </Panel>
 
@@ -737,10 +761,10 @@ export default function AdminDashboardPage() {
 
           <div style={{ marginTop: "1rem" }}>
             <Panel title="IoC Collection Trend" subtitle="New indicators ingested per day — last 7 days">
-              {loading && !iocStats
+              {iocStats === undefined
                 ? <LoadingState />
                 : errors.iocStats
-                  ? <ErrorState label="Could not load trend." detail={errors.iocStats} onRetry={load} />
+                  ? <ErrorState label="Could not load trend." detail={errors.iocStats} onRetry={refreshAll} />
                   : <IocTrendChart dailyTrend={iocStats?.daily_trend} />}
             </Panel>
           </div>
@@ -749,8 +773,8 @@ export default function AdminDashboardPage() {
         {/* 6. Severity chart + Active hunts */}
         <div className="dashboard-grid">
           <Panel title="Alerts by Severity" subtitle="Open alerts across all tenants">
-            {loading && !soc ? <LoadingState /> :
-             errors.soc ? <ErrorState label="Could not load severity data." detail={errors.soc} onRetry={load} /> :
+            {soc === undefined ? <LoadingState /> :
+             errors.soc ? <ErrorState label="Could not load severity data." detail={errors.soc} onRetry={refreshAll} /> :
              <SeverityChart counts={sevCounts} />}
           </Panel>
 
@@ -763,7 +787,7 @@ export default function AdminDashboardPage() {
               </button>
             }
           >
-            {loading && !soc ? <LoadingState /> :
+            {soc === undefined ? <LoadingState /> :
              recentJobs.length === 0 ? (
                <EmptyState label="No recent hunts." detail="Launch one from the Hunts page." />
              ) : (
@@ -792,8 +816,8 @@ export default function AdminDashboardPage() {
               </button>
             }
           >
-            {loading && !ic ? <LoadingState /> :
-             errors.iocs ? <ErrorState label="Could not load IoCs." detail={errors.iocs} onRetry={load} /> :
+            {ic === undefined ? <LoadingState /> :
+             errors.iocs ? <ErrorState label="Could not load IoCs." detail={errors.iocs} onRetry={refreshAll} /> :
              !ic?.length ? <EmptyState label="No indicators yet." detail="IoCs appear here once a hunt extracts them." /> : (
                <DataTable
                  rowKey="id"
@@ -827,8 +851,8 @@ export default function AdminDashboardPage() {
               </button>
             }
           >
-            {loading && !corr ? <LoadingState /> :
-             errors.corr ? <ErrorState label="Could not load correlations." detail={errors.corr} onRetry={load} /> :
+            {corr === undefined ? <LoadingState /> :
+             errors.corr ? <ErrorState label="Could not load correlations." detail={errors.corr} onRetry={refreshAll} /> :
              !corr?.length ? <EmptyState label="No correlation findings yet." detail="Findings appear after hunts run correlation." /> : (
                <DataTable
                  rowKey="id"
@@ -862,8 +886,8 @@ export default function AdminDashboardPage() {
             </button>
           }
         >
-          {loading && !rp ? <LoadingState /> :
-           errors.reports ? <ErrorState label="Could not load reports." detail={errors.reports} onRetry={load} /> :
+          {rp === undefined ? <LoadingState /> :
+           errors.reports ? <ErrorState label="Could not load reports." detail={errors.reports} onRetry={refreshAll} /> :
            awaitingReview.length === 0 ? <EmptyState label="No reports pending review." /> : (
              <DataTable
                rowKey="id"

@@ -98,6 +98,35 @@ def test_secureworks_mapper_does_not_type_users_or_filenames_as_domains():
     assert ("domain", "malware.exe") not in pairs
 
 
+def test_secureworks_mapper_extracts_secureworks_text_hints():
+    raw = {
+        "id": "sw-alert-text-hints",
+        "headline": "Detected suspected impossible travel for user Djemila.Moctar",
+        "description": (
+            "Unseen IP Address 41.188.101.72 From User Login (Kaedi)\n\n"
+            "Example:\n"
+            "> Get-Service -Name redcloak\n"
+            "> Service Name: AnyDesk"
+        ),
+        "severity": {"value": "low"},
+        "status": {"value": "OPEN"},
+        "createdAt": "2026-05-20T10:00:00Z",
+        "attack_technique_ids": ["T1078"],
+        "events": [],
+    }
+
+    mapped = map_alert(raw)
+    observables = extract_secureworks_observables(raw, mapped=mapped)
+    pairs = {(item["observable_type"], item["observable_value"]) for item in observables}
+
+    assert ("user", "djemila.moctar") in pairs
+    assert ("user", "kaedi") in pairs
+    assert ("process", "Get-Service -Name redcloak") in pairs
+    assert ("process", "AnyDesk") in pairs
+    assert ("ip", "41.188.101.72") in pairs
+    assert ("mitre", "T1078") in pairs
+
+
 @pytest.mark.asyncio
 async def test_secureworks_upsert_creates_normalized_event_and_observables(db_session):
     client = Client(name="Secureworks Normalized Client", api_key_vault_path="secret/test")
@@ -159,6 +188,73 @@ async def test_secureworks_upsert_creates_normalized_event_and_observables(db_se
     assert ("url", "https://www.evil.com/login") in pairs
     assert ("hash", "a" * 64) in pairs
     assert ("cve", "CVE-2025-12345") in pairs
+
+
+@pytest.mark.asyncio
+async def test_secureworks_upsert_enriches_event_fields_from_text_observables(db_session):
+    client = Client(name="Secureworks Text Enrichment Client", api_key_vault_path="secret/test")
+    db_session.add(client)
+    await db_session.flush()
+
+    raw = {
+        "id": "sw-alert-text-enrichment",
+        "headline": "Detected suspected impossible travel for user Djemila.Moctar",
+        "description": (
+            "Unseen IP Address 41.188.101.72 From User Login (Kaedi)\n\n"
+            "Example:\n"
+            "> Get-Service -Name redcloak"
+        ),
+        "severity": {"value": "low"},
+        "status": {"value": "OPEN"},
+        "createdAt": "2026-05-20T10:00:00Z",
+        "attack_technique_ids": ["T1078"],
+        "events": [],
+    }
+    mapped = map_alert(raw)
+
+    await upsert_secureworks_normalized_record(
+        db_session,
+        client_id=client.id,
+        record={
+            "external_event_id": mapped["secureworks_alert_id"],
+            "event_id": mapped["secureworks_alert_id"],
+            "event_time": mapped["event_time"],
+            "event_category": "secureworks_alert",
+            "event_action": mapped["status"],
+            "severity": mapped["severity_normalized"],
+            "title": mapped["title"],
+            "description": mapped["description"],
+            "raw_event": raw,
+        },
+        data_type="alert",
+    )
+    await db_session.flush()
+
+    event = (
+        await db_session.execute(
+            select(NormalizedEvent).where(
+                NormalizedEvent.client_id == client.id,
+                NormalizedEvent.source_type == "secureworks",
+            )
+        )
+    ).scalar_one()
+
+    assert event.user_name == "djemila.moctar"
+    assert str(event.source_ip) == "41.188.101.72"
+    assert event.command_line == "Get-Service -Name redcloak"
+
+    rows = list(
+        (
+            await db_session.execute(
+                select(NormalizedObservable).where(NormalizedObservable.client_id == client.id)
+            )
+        ).scalars().all()
+    )
+    pairs = {(row.observable_type, row.observable_value) for row in rows}
+    assert ("user", "djemila.moctar") in pairs
+    assert ("user", "kaedi") in pairs
+    assert ("process", "Get-Service -Name redcloak") in pairs
+    assert ("mitre", "T1078") in pairs
 
 
 @pytest.mark.asyncio

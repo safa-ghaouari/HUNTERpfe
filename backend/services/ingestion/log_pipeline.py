@@ -1,3 +1,23 @@
+"""Client-log ingestion pipeline — Elasticsearch vs PostgreSQL boundary.
+
+Storage split (authoritative reference):
+
+  * **Elasticsearch** holds the client telemetry. ``ingest_client_logs`` builds
+    one enriched document per log line (message + extracted observable buckets:
+    observed_ips/domains/urls/hashes/emails/cves) and bulk-indexes them into the
+    per-client ``hunter-client-logs-*`` index. The raw vendor payload is kept on
+    the document under ``raw_event``. This is the search surface the correlation
+    engine queries IoC values against. Logs are NOT stored row-per-line in
+    PostgreSQL.
+
+  * **PostgreSQL** holds the *structured business records* derived from telemetry
+    — Secureworks normalized events/observables (via
+    ``upsert_secureworks_normalized_record``), correlation findings, alerts and
+    impacted assets — not the raw log lines themselves.
+
+So: raw/enriched logs → Elasticsearch; normalized/correlated entities → Postgres.
+"""
+
 import json
 from datetime import datetime, timezone
 from uuid import UUID

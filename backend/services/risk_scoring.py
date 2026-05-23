@@ -48,6 +48,52 @@ _SCORE_TO_SEVERITY = [
 ]
 
 
+# ---------------------------------------------------------------------------
+# Unified correlation scoring (behavioral / MITRE / pattern findings)
+# ---------------------------------------------------------------------------
+# A single additive model so every non-IoC correlation finding is scored on the
+# same evidence basis. Each kind of evidence a finding carries adds its weight;
+# `volume` adds a small count-based bonus. Banding: 80+ critical, 60-79 high,
+# 40-59 medium, else low. IoC findings keep the richer calculate_risk_score()
+# (IoC confidence + enrichment + KEV + asset criticality).
+CORRELATION_EVIDENCE_WEIGHTS: dict[str, int] = {
+    "exact_ioc": 40,
+    "same_mitre": 25,
+    "native_secureworks": 25,
+    "pattern_match": 20,
+    "same_asset": 15,
+    "same_user": 15,
+    "recent_activity": 10,
+    "critical_hypothesis": 10,
+}
+
+
+def score_correlation_evidence(
+    evidence: "set[str] | list[str] | tuple[str, ...]",
+    *,
+    volume: int = 0,
+) -> tuple[int, dict[str, int], str]:
+    """Return (score 0-100, breakdown, severity) from a set of evidence flags.
+
+    ``evidence`` is the set of CORRELATION_EVIDENCE_WEIGHTS keys the finding has;
+    ``volume`` is an optional count-based bonus (capped at 20). Pure / no I/O.
+    """
+    flags = set(evidence)
+    breakdown = {key: weight for key, weight in CORRELATION_EVIDENCE_WEIGHTS.items() if key in flags}
+    if volume > 0:
+        breakdown["evidence_volume"] = min(20, int(volume))
+    score = min(100, sum(breakdown.values()))
+    if score >= 80:
+        severity = "critical"
+    elif score >= 60:
+        severity = "high"
+    elif score >= 40:
+        severity = "medium"
+    else:
+        severity = "low"
+    return score, breakdown, severity
+
+
 def calculate_risk_score(
     *,
     ioc_confidence: int = 50,

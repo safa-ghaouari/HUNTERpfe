@@ -56,7 +56,7 @@ def normalize_observable_value(observable_type: str | None, value: Any) -> str:
     text = str(value or "").strip()
     text = _refang(text)
     kind = str(observable_type or "").strip().lower()
-    if kind in {"domain", "hostname", "hash", "md5", "sha1", "sha256", "email"}:
+    if kind in {"domain", "hostname", "hash", "md5", "sha1", "sha256", "email", "user", "username"}:
         return text.lower()
     if kind == "url":
         return text.strip()

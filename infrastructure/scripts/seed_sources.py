@@ -24,7 +24,7 @@ from sqlalchemy import select
 from backend.db.database import AsyncSessionLocal, engine
 from backend.models import Base
 from backend.models.source import Source
-from backend.services.default_sources import DEFAULT_INTELLIGENCE_SOURCES, build_source_from_default
+from backend.services.sources.defaults import DEFAULT_INTELLIGENCE_SOURCES, build_source_from_default
 
 
 async def _seed() -> None:

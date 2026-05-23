@@ -23,6 +23,7 @@ execution without a second Celery round-trip.
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections import Counter
 from uuid import UUID
 
@@ -41,6 +42,57 @@ from backend.services.nlp.clustering import cluster_iocs
 from backend.services.nlp.ner import extract_cyber_entities
 from backend.tasks.celery_app import celery_app
 from backend.tasks.loop_runner import run_async
+
+logger = logging.getLogger("hunter.nlp.pipeline")
+
+# ---------------------------------------------------------------------------
+# RAG retrieval diagnostics
+# ---------------------------------------------------------------------------
+
+
+def build_rag_diagnostic(
+    *,
+    pgvector_available: bool,
+    embeddings_available: bool,
+    chunks_indexed: int,
+    chunks_retrieved: int,
+    mode: str | None,
+    scoped_to_hunt: bool,
+    error: str | None = None,
+) -> dict:
+    """Return an admin-facing diagnostic explaining how RAG retrieval resolved.
+
+    Pure (no I/O) so it is cheap to unit-test. ``mode`` is the retrieval label
+    the summary actually used ("pgvector" | "in_memory" | "none"); the ``reason``
+    explains *why* that path was taken so an admin can tell a genuine vector hit
+    from a silent keyword/no-retrieval fallback.
+    """
+    if mode == "pgvector":
+        reason = "vector similarity over article chunks (pgvector)"
+    elif error:
+        reason = f"vector search failed, fell back to keyword retrieval: {error}"
+    elif not pgvector_available:
+        reason = "pgvector unavailable (package not installed); keyword/in-memory retrieval used"
+    elif not embeddings_available:
+        reason = "embedding model unavailable (sentence-transformers not installed); keyword/in-memory retrieval used"
+    elif chunks_retrieved == 0:
+        reason = "no matching article chunks for this hunt; keyword/in-memory retrieval used"
+    elif mode == "none":
+        reason = "no collected content available for retrieval"
+    else:
+        reason = "keyword/in-memory retrieval used"
+
+    return {
+        "mode": mode,
+        "reason": reason,
+        "scope": "hunt" if scoped_to_hunt else "global",
+        "pgvector_available": pgvector_available,
+        "embeddings_available": embeddings_available,
+        "chunks_indexed": chunks_indexed,
+        "chunks_retrieved": chunks_retrieved,
+        "error": error,
+    }
+
 
 # ---------------------------------------------------------------------------
 # SecBERT label → ThreatType mapping
@@ -164,20 +216,50 @@ async def run_nlp_for_job(
       - The first linked Threat's type + description (if present)
     """
     # Vector RAG: index this hunt's stored articles (idempotent — skips
-    # already-chunked articles) then retrieve the most similar chunks from the
-    # whole corpus. Best-effort: a failure (or pgvector/embeddings unavailable)
-    # leaves retrieved_chunks empty so the RAG summary falls back to the
-    # in-memory keyword path. This never touches correlation or risk scoring.
-    retrieved_chunks: list[dict] = []
-    try:
-        from backend.services.rag import vector_store
+    # already-chunked articles) then retrieve the most similar chunks SCOPED TO
+    # THIS HUNT (via article_hunt_links, see vector_store.search_similar_chunks)
+    # so the summary reflects the intelligence this hunt actually collected
+    # rather than the whole knowledge base. Best-effort: a failure (or
+    # pgvector/embeddings unavailable) leaves retrieved_chunks empty so the RAG
+    # summary falls back to the in-memory keyword path. This never touches
+    # correlation or risk scoring. The outcome is recorded in
+    # result_summary["nlp"]["rag_retrieval"] so an admin can tell a real vector
+    # hit from a silent keyword/no-retrieval fallback.
+    from backend.services.rag import embedding_service, vector_store
+    from backend.models.article_chunk import PGVECTOR_AVAILABLE
 
-        await vector_store.index_article_chunks(session, hunting_job_id=job.id)
-        retrieved_chunks = await vector_store.search_similar_chunks(
-            session, theme, top_k=8
+    pgvector_available = PGVECTOR_AVAILABLE
+    embeddings_available = embedding_service.is_available()
+    chunks_indexed = 0
+    retrieved_chunks: list[dict] = []
+    retrieval_error: str | None = None
+
+    if pgvector_available and embeddings_available:
+        try:
+            chunks_indexed = await vector_store.index_article_chunks(
+                session, hunting_job_id=job.id
+            )
+            retrieved_chunks = await vector_store.search_similar_chunks(
+                session, theme, top_k=8, hunting_job_id=job.id
+            )
+            logger.info(
+                "Vector RAG for job %s: indexed %d article(s), retrieved %d "
+                "hunt-scoped chunk(s)",
+                job.id, chunks_indexed, len(retrieved_chunks),
+            )
+        except Exception as exc:
+            retrieval_error = str(exc)
+            retrieved_chunks = []
+            logger.warning(
+                "Vector RAG failed for job %s; falling back to keyword "
+                "retrieval: %s", job.id, exc,
+            )
+    else:
+        logger.info(
+            "Vector RAG unavailable for job %s (pgvector=%s, embeddings=%s); "
+            "using keyword/in-memory retrieval",
+            job.id, pgvector_available, embeddings_available,
         )
-    except Exception:
-        retrieved_chunks = []
 
     nlp_result = await asyncio.to_thread(
         run_nlp_pipeline,
@@ -187,7 +269,20 @@ async def run_nlp_for_job(
         retrieved_chunks=retrieved_chunks,
     )
 
+    # Record the retrieval outcome alongside the RAG block (the rag block carries
+    # the mode + chunks_used; this adds the *why* + availability flags).
+    nlp_result["rag_retrieval"] = build_rag_diagnostic(
+        pgvector_available=pgvector_available,
+        embeddings_available=embeddings_available,
+        chunks_indexed=chunks_indexed,
+        chunks_retrieved=len(retrieved_chunks),
+        mode=(nlp_result.get("rag") or {}).get("retrieval"),
+        scoped_to_hunt=True,
+        error=retrieval_error,
+    )
+
     # Persist NLP block onto the job's result_summary
+    await session.refresh(job)
     summary = dict(job.result_summary or {})
     summary["nlp"] = nlp_result
     job.result_summary = summary

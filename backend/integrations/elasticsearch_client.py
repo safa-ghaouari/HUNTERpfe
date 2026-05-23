@@ -72,6 +72,20 @@ def ensure_client_logs_index(client_id: UUID) -> str:
     return index_name
 
 
+def delete_client_logs_index(client_id: UUID) -> tuple[str, bool]:
+    """Delete the per-client log index used by hunts and Sigma.
+
+    Returns ``(index_name, deleted)``. Missing indices are treated as a clean
+    no-op so reset scripts can be safely re-run.
+    """
+    client = get_elasticsearch_client()
+    index_name = client_logs_index_name(client_id)
+    if not client.indices.exists(index=index_name):
+        return index_name, False
+    client.indices.delete(index=index_name)
+    return index_name, True
+
+
 def bulk_index_client_logs(client_id: UUID, documents: list[dict]) -> tuple[str, int]:
     client = get_elasticsearch_client()
     index_name = ensure_client_logs_index(client_id)

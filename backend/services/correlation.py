@@ -26,10 +26,28 @@ from backend.models.enums import (
     AssetType,
     Severity,
 )
+from backend.models.correlation import CorrelationFinding
 from backend.models.ioc import IoC
 from backend.models.threat import Threat
+from backend.correlation.dedup import compute_fingerprint, find_existing_by_fingerprint
 from backend.services.deduplication import alert_fingerprint
 from backend.services.email_service import notify_alert_created
+from backend.services.risk_scoring import score_correlation_evidence
+
+
+def _parse_hit_time(value) -> datetime | None:
+    """Parse an ES @timestamp (ISO string) into a datetime, or None."""
+    if value is None or isinstance(value, datetime):
+        return value
+    text_value = str(value).strip()
+    if not text_value:
+        return None
+    if text_value.endswith("Z"):
+        text_value = text_value[:-1] + "+00:00"
+    try:
+        return datetime.fromisoformat(text_value)
+    except ValueError:
+        return None
 
 _logger = logging.getLogger(__name__)
 
@@ -604,6 +622,9 @@ async def run_hypothesis_hunts_for_client(
 
     created_alerts: list[Alert] = []
     seen_fingerprints: set[str] = set()
+    # Step 4/5: accumulate per-(asset, MITRE technique) evidence so pattern
+    # matches roll up into correlation findings (not just alerts).
+    finding_groups: dict[tuple, dict] = {}
     stats["pattern_unique_log_matches"] = len(grouped_hits)
 
     for bucket in grouped_hits.values():
@@ -658,6 +679,37 @@ async def run_hypothesis_hunts_for_client(
         # near-identical alert on the same (often unknown) asset. Keying on the
         # asset collapses those into one while keeping distinct assets separate.
         asset_key = str(asset.id) if asset is not None else asset_name
+
+        # Accumulate finding evidence for EVERY matched event (even if its alert
+        # dedupes below), grouped by (asset, MITRE technique).
+        group_key = (asset_key, primary_technique or "unknown")
+        group = finding_groups.setdefault(group_key, {
+            "asset_id": asset.id if asset is not None else None,
+            "asset_name": asset_name,
+            "technique": primary_technique,
+            "patterns": set(),
+            "events": 0,
+            "log_refs": [],
+            "severity_rank": 0,
+            "has_user": False,
+            "critical_hyp": False,
+            "first": None,
+            "last": None,
+        })
+        group["events"] += 1
+        group["patterns"].update(h.attack_name for h in matched_hyps)
+        if len(group["log_refs"]) < 25:
+            group["log_refs"].append(f"{hit.get('_index')}:{hit.get('_id')}")
+        group["severity_rank"] = max(group["severity_rank"], _SEVERITY_RANK[severity])
+        if username:
+            group["has_user"] = True
+        if any((h.severity_hint or "").strip().lower() == "critical" for h in matched_hyps):
+            group["critical_hyp"] = True
+        ts = _parse_hit_time(hit_source.get("@timestamp"))
+        if ts is not None:
+            group["first"] = ts if group["first"] is None else min(group["first"], ts)
+            group["last"] = ts if group["last"] is None else max(group["last"], ts)
+
         fingerprint = alert_fingerprint(
             client_id=client_id,
             matched_value=f"pattern:{primary_technique or primary_hyp.attack_name}:{asset_key}",
@@ -712,6 +764,106 @@ async def run_hypothesis_hunts_for_client(
             "pattern duplicate suppression skipped "
             f"{stats['pattern_duplicate_alerts_skipped']} existing alert(s)"
         )
+
+    # --- Step 4/5: roll pattern matches up into correlation findings ---
+    # One finding per (asset, MITRE technique) for this hunt, with the matched
+    # events as evidence and a recorded time window. Deduped per hunt via
+    # fingerprint so re-runs update rather than duplicate. Scoring here is basic;
+    # the unified scoring scheme is a later step.
+    pattern_findings_created = 0
+    now = datetime.now(timezone.utc)
+    for (asset_key, technique), g in finding_groups.items():
+        events = g["events"]
+        # Unified correlation scoring (same scheme as MITRE/IoC findings).
+        evidence_flags = {"pattern_match"}
+        if g["asset_id"] is not None:
+            evidence_flags.add("same_asset")
+        if technique != "unknown":
+            evidence_flags.add("same_mitre")
+        if g["has_user"]:
+            evidence_flags.add("same_user")
+        if g["critical_hyp"]:
+            evidence_flags.add("critical_hypothesis")
+        if g["last"] is not None and g["last"] >= now - timedelta(hours=24):
+            evidence_flags.add("recent_activity")
+        score, breakdown, finding_severity = score_correlation_evidence(
+            evidence_flags, volume=events * 4
+        )
+        pattern_label = ", ".join(sorted(g["patterns"])) or "pattern"
+        matched_value = technique if technique != "unknown" else pattern_label[:120]
+        window_note = ""
+        if g["first"] and g["last"]:
+            window_note = f" between {g['first'].isoformat()} and {g['last'].isoformat()}"
+        explanation = (
+            f"{events} client log event(s) matched hunt pattern(s) [{pattern_label}] "
+            f"on {g['asset_name']}"
+            + (f" — MITRE {technique}" if technique != "unknown" else "")
+            + f"{window_note}. Behavioral/pattern correlation against the client's "
+            "ingested logs (no OSINT IoC overlap required)."
+        )
+        recommendation = (
+            f"Investigate {g['asset_name']} for {pattern_label} activity; validate "
+            "the matched events and scope related hosts/users."
+        )
+        evidence = {
+            "match_type": "pattern_match",
+            "patterns": sorted(g["patterns"]),
+            "mitre_technique": technique if technique != "unknown" else None,
+            "event_count": events,
+            "log_refs": g["log_refs"],
+            "window": {
+                "first": g["first"].isoformat() if g["first"] else None,
+                "last": g["last"].isoformat() if g["last"] else None,
+            },
+        }
+        fingerprint = compute_fingerprint(
+            client_id=client_id,
+            matched_value=f"{technique}|{asset_key}",
+            asset_id=g["asset_id"],
+            match_type="pattern_match",
+            dedup_bucket=f"hunt:{hunting_job_id}",
+        )
+        existing = await find_existing_by_fingerprint(session, fingerprint=fingerprint)
+        if existing is not None:
+            existing.severity = finding_severity
+            existing.risk_score = score
+            existing.confidence = 75
+            existing.frequency = events
+            existing.last_seen = g["last"] or now
+            existing.explanation = explanation
+            existing.recommendation = recommendation
+            existing.evidence = evidence
+            existing.score_breakdown = breakdown
+            continue
+        session.add(CorrelationFinding(
+            client_id=client_id,
+            hunt_id=hunting_job_id,
+            asset_id=g["asset_id"],
+            match_type="pattern_match",
+            matched_value=matched_value,
+            source_external="hunt_pattern",
+            source_internal=f"pattern:{technique}:{asset_key}",
+            confidence=75,
+            risk_score=score,
+            severity=finding_severity,
+            score_breakdown=breakdown,
+            explanation=explanation,
+            recommendation=recommendation,
+            evidence=evidence,
+            fingerprint=fingerprint,
+            first_seen=g["first"] or now,
+            last_seen=g["last"] or now,
+            frequency=events,
+        ))
+        pattern_findings_created += 1
+
+    if pattern_findings_created:
+        await session.flush()
+        notes.append(
+            f"pattern correlation: {pattern_findings_created} finding(s) created "
+            "from pattern matches (grouped by asset + MITRE technique)"
+        )
+    stats["pattern_findings_created"] = pattern_findings_created
 
     return created_alerts, notes, stats
 

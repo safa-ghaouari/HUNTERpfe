@@ -202,3 +202,81 @@ class TestRagFallback:
         if vector_store._enabled():
             pytest.skip("vector RAG IS enabled in this environment")
         assert await vector_store.search_similar_chunks(None, "query") == []
+
+
+# ---------------------------------------------------------------------------
+# 6. Retrieval diagnostic — admin-facing "why this retrieval mode" (pure)
+# ---------------------------------------------------------------------------
+class TestRagDiagnostic:
+    def test_pgvector_hit_reports_vector_mode(self):
+        from backend.tasks.nlp_pipeline import build_rag_diagnostic
+
+        diag = build_rag_diagnostic(
+            pgvector_available=True,
+            embeddings_available=True,
+            chunks_indexed=3,
+            chunks_retrieved=8,
+            mode="pgvector",
+            scoped_to_hunt=True,
+        )
+        assert diag["mode"] == "pgvector"
+        assert diag["scope"] == "hunt"
+        assert "pgvector" in diag["reason"]
+        assert diag["error"] is None
+
+    def test_pgvector_missing_explains_fallback(self):
+        from backend.tasks.nlp_pipeline import build_rag_diagnostic
+
+        diag = build_rag_diagnostic(
+            pgvector_available=False,
+            embeddings_available=True,
+            chunks_indexed=0,
+            chunks_retrieved=0,
+            mode="in_memory",
+            scoped_to_hunt=True,
+        )
+        assert diag["mode"] == "in_memory"
+        assert "pgvector unavailable" in diag["reason"]
+
+    def test_embeddings_missing_explains_fallback(self):
+        from backend.tasks.nlp_pipeline import build_rag_diagnostic
+
+        diag = build_rag_diagnostic(
+            pgvector_available=True,
+            embeddings_available=False,
+            chunks_indexed=0,
+            chunks_retrieved=0,
+            mode="in_memory",
+            scoped_to_hunt=True,
+        )
+        assert "embedding model unavailable" in diag["reason"]
+
+    def test_error_is_surfaced(self):
+        from backend.tasks.nlp_pipeline import build_rag_diagnostic
+
+        diag = build_rag_diagnostic(
+            pgvector_available=True,
+            embeddings_available=True,
+            chunks_indexed=2,
+            chunks_retrieved=0,
+            mode="in_memory",
+            scoped_to_hunt=True,
+            error="connection reset",
+        )
+        assert diag["error"] == "connection reset"
+        assert "connection reset" in diag["reason"]
+
+    def test_no_content_reports_none_mode(self):
+        from backend.tasks.nlp_pipeline import build_rag_diagnostic
+
+        diag = build_rag_diagnostic(
+            pgvector_available=True,
+            embeddings_available=True,
+            chunks_indexed=0,
+            chunks_retrieved=0,
+            mode="none",
+            scoped_to_hunt=True,
+        )
+        # chunks_retrieved == 0 takes precedence and explains the empty corpus.
+        assert diag["mode"] == "none"
+        assert diag["reason"]
