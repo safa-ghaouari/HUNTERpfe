@@ -16,7 +16,7 @@ For each IoC → match pair, the engine:
   c. Creates a new finding or updates an existing one.
   d. Scores the finding with an explainable risk score.
   e. Builds a structured evidence block.
-  f. Creates an Alert for high/critical findings (minimal, no triage yet).
+  f. Creates an Alert for high/critical findings after behavioral correlation.
 
 backward compatibility:
   services/correlation_engine.py delegates here.
@@ -170,12 +170,44 @@ async def correlate_for_client(
         iocs = [ioc for ioc in iocs if getattr(ioc, "is_active", True)]
 
     if not iocs:
+        if hunting_job_id is None:
+            logger.info(
+                "No active IoCs — skipping unscoped correlation for client %s",
+                client_id,
+            )
+            return {"findings_created": 0, "findings_updated": 0, "alerts_created": 0, "iocs_correlated": 0}
+
         logger.info(
-            "No active IoCs — skipping correlation for client %s hunt %s",
+            "No active IoCs — running behavioral correlation only for client %s hunt %s",
             client_id,
             hunting_job_id,
         )
-        return {"findings_created": 0, "findings_updated": 0, "alerts_created": 0, "iocs_correlated": 0}
+        mitre_findings = await _correlate_mitre_techniques(
+            session, client_id=client_id, hunting_job_id=hunting_job_id
+        )
+        alerts_created = await _create_alerts_for_high_findings(
+            session, client_id=client_id, hunting_job_id=hunting_job_id
+        )
+        identity_findings = await _correlate_identity_alerts(
+            session, client_id=client_id, hunting_job_id=hunting_job_id
+        )
+        await session.flush()
+        return {
+            "findings_created": mitre_findings + identity_findings,
+            "findings_updated": 0,
+            "alerts_created": alerts_created,
+            "iocs_correlated": 0,
+            "matches_by_type": {},
+            "ioc_types": {},
+            "normalized_observable_types": await _observable_type_counts(session, client_id),
+            "normalized_event_signals": await _normalized_event_signal_counts(session, client_id),
+            "skipped_normalized_ioc_types": [],
+            "zero_match_reason": None if mitre_findings or identity_findings else (
+                "0 matches because no active IoCs were available and no behavioral MITRE or identity correlation matched."
+            ),
+            "mitre_findings": mitre_findings,
+            "identity_findings": identity_findings,
+        }
 
     ioc_type_counts = Counter(ioc.type.value for ioc in iocs)
     observable_counts = await _observable_type_counts(session, client_id)
@@ -400,12 +432,24 @@ async def correlate_for_client(
             )
             findings_created += c; findings_updated += u
 
-    # --- 5. Create Alerts for high/critical findings ---
+    # --- 5. MITRE technique correlation ---
+    # Correlate the hunt's intended MITRE techniques against techniques the
+    # client's own data exhibits (normalized 'mitre' observables, mostly from
+    # Secureworks detections). This is real behavioral correlation even when no
+    # OSINT IoC overlaps the client environment (IoC overlap can be 0 yet the
+    # client clearly shows the hunted technique). High/critical MITRE findings
+    # are promoted to client-visible alerts below.
+    mitre_findings = await _correlate_mitre_techniques(
+        session, client_id=client_id, hunting_job_id=hunting_job_id
+    )
+    findings_created += mitre_findings
+
+    # --- 6. Create Alerts for high/critical findings ---
     alerts_created = await _create_alerts_for_high_findings(
         session, client_id=client_id, hunting_job_id=hunting_job_id
     )
 
-    # --- 6. Identity-compromise correlation ---
+    # --- 7. Identity-compromise correlation ---
     # Group corroborating client identity alerts (stolen credential + impossible
     # travel for the same user) into a single CorrelationFinding so likely
     # account-compromise surfaces in the Correlations view even when no OSINT IoC
@@ -415,17 +459,6 @@ async def correlate_for_client(
         session, client_id=client_id, hunting_job_id=hunting_job_id
     )
     findings_created += identity_findings
-
-    # --- 7. MITRE technique correlation ---
-    # Correlate the hunt's intended MITRE techniques against techniques the
-    # client's own data exhibits (normalized 'mitre' observables, mostly from
-    # Secureworks detections). This is real behavioral correlation even when no
-    # OSINT IoC overlaps the client environment (IoC overlap can be 0 yet the
-    # client clearly shows the hunted technique). Findings-only, like identity.
-    mitre_findings = await _correlate_mitre_techniques(
-        session, client_id=client_id, hunting_job_id=hunting_job_id
-    )
-    findings_created += mitre_findings
 
     await session.flush()
     zero_match_reason = None
@@ -893,11 +926,13 @@ async def _correlate_mitre_techniques(
     detections). Creates one CorrelationFinding per technique present on BOTH
     sides — behavioral correlation that does NOT require any OSINT IoC overlap.
 
-    Findings-only (no alert spawned) and deduped per hunt via fingerprint, so
-    re-running a hunt updates rather than duplicates.
+    Deduped per hunt via fingerprint, so re-running a hunt updates rather than
+    duplicates. High/critical results are later promoted to Alert rows.
     """
     if hunting_job_id is None:
         return 0
+
+    await session.flush()
 
     from backend.models.hunting_job import HuntingJob
 
@@ -1010,6 +1045,8 @@ async def _create_alerts_for_high_findings(
     hunting_job_id: UUID | None,
 ) -> int:
     """Create minimal Alert rows for any unflagged high/critical findings."""
+    await session.flush()
+
     stmt = select(CorrelationFinding).where(
         CorrelationFinding.client_id == client_id,
         CorrelationFinding.severity.in_(["high", "critical"]),
@@ -1030,6 +1067,19 @@ async def _create_alerts_for_high_findings(
 
 async def _alert_exists_for_finding(session: AsyncSession, finding: CorrelationFinding) -> bool:
     """Return True if a non-false-positive alert already exists for this finding."""
+    technique = _mitre_technique_for_finding(finding)
+    if technique and finding.hunt_id is not None:
+        technique_stmt = select(Alert).where(
+            Alert.client_id == finding.client_id,
+            Alert.status != AlertStatus.FALSE_POSITIVE,
+            Alert.mitre_technique_id == technique,
+            Alert.hunting_job_id == finding.hunt_id,
+        )
+        if finding.asset_id is not None:
+            technique_stmt = technique_stmt.where(Alert.asset_id == finding.asset_id)
+        if (await session.execute(technique_stmt.limit(1))).scalar_one_or_none() is not None:
+            return True
+
     fingerprint = alert_fingerprint(
         client_id=finding.client_id,
         correlation_finding_id=finding.id,
@@ -1041,8 +1091,25 @@ async def _alert_exists_for_finding(session: AsyncSession, finding: CorrelationF
         Alert.fingerprint == fingerprint,
         Alert.status != AlertStatus.FALSE_POSITIVE,
     )
-    if (await session.execute(fingerprint_stmt)).scalar_one_or_none() is not None:
+    existing_alert = (await session.execute(fingerprint_stmt)).scalar_one_or_none()
+    if existing_alert is not None:
+        if finding.hunt_id is not None and existing_alert.hunting_job_id is None:
+            existing_alert.hunting_job_id = finding.hunt_id
+            existing_alert.mitre_technique_id = technique
+            existing_alert.title = _alert_title_for_finding(finding, technique)
         return True
+
+    if technique and finding.hunt_id is None:
+        technique_stmt = select(Alert).where(
+            Alert.client_id == finding.client_id,
+            Alert.status != AlertStatus.FALSE_POSITIVE,
+            Alert.mitre_technique_id == technique,
+        )
+        if finding.asset_id is not None:
+            technique_stmt = technique_stmt.where(Alert.asset_id == finding.asset_id)
+        if (await session.execute(technique_stmt.limit(1))).scalar_one_or_none() is not None:
+            return True
+
     if not finding.ioc_id:
         return False
 
@@ -1059,6 +1126,33 @@ async def _alert_exists_for_finding(session: AsyncSession, finding: CorrelationF
     return any(title_fragment in (a.title or "") for a in alerts)
 
 
+def _mitre_technique_for_finding(finding: CorrelationFinding) -> str | None:
+    """Return the primary ATT&CK technique represented by a finding, if any."""
+    evidence = finding.evidence if isinstance(finding.evidence, dict) else {}
+    candidates = [
+        evidence.get("mitre_technique"),
+        evidence.get("mitre"),
+    ]
+    if finding.match_type in {"mitre", "mitre_technique", "pattern_match"}:
+        candidates.append(finding.matched_value)
+    if isinstance(finding.source_internal, str) and finding.source_internal.startswith("mitre:"):
+        candidates.append(finding.source_internal.split(":", 1)[1])
+
+    for candidate in candidates:
+        value = str(candidate or "").strip().upper()
+        if _MITRE_TECHNIQUE_RE.match(value):
+            return value
+    return None
+
+
+def _alert_title_for_finding(finding: CorrelationFinding, technique: str | None) -> str:
+    if finding.match_type == "mitre_technique" and technique:
+        return f"MITRE {technique} activity correlated in client environment"
+
+    match_type_label = finding.match_type.replace("_", " ").upper()
+    return f"{match_type_label} {finding.matched_value} correlated in client environment"
+
+
 async def _create_minimal_alert(
     session: AsyncSession,
     finding: CorrelationFinding,
@@ -1066,10 +1160,8 @@ async def _create_minimal_alert(
 ) -> bool:
     """Create a minimal Alert from a high/critical finding."""
     ioc = finding.ioc
-    match_type_label = finding.match_type.upper()
-    title = (
-        f"{match_type_label} {finding.matched_value} correlated in client environment"
-    )
+    mitre_technique_id = _mitre_technique_for_finding(finding)
+    title = _alert_title_for_finding(finding, mitre_technique_id)
     try:
         severity = Severity(finding.severity)
     except ValueError:
@@ -1083,7 +1175,7 @@ async def _create_minimal_alert(
         status=AlertStatus.OPEN,
         title=title,
         description=finding.explanation,
-        mitre_technique_id=None,
+        mitre_technique_id=mitre_technique_id,
         recommended_action=finding.recommendation,
         evidence_summary=finding.evidence,
         fingerprint=alert_fingerprint(

@@ -56,6 +56,7 @@ def ensure_client_logs_index(client_id: UUID) -> str:
                 "external_id": {"type": "keyword"},
                 "hostname": {"type": "keyword"},
                 "ip_address": {"type": "ip"},
+                "username": {"type": "keyword"},
                 "asset_type": {"type": "keyword"},
                 "os": {"type": "keyword"},
                 "indicator_values": {"type": "keyword", "ignore_above": 2048},

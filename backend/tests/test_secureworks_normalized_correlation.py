@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy import select
 
 from backend.models.associations import hunt_ioc_links
+from backend.models.alert import Alert
 from backend.models.client import Client
 from backend.models.enums import IocType, JobStatus, JobType, Severity, TlpLevel
 from backend.models.hunting_job import HuntingJob
@@ -428,6 +429,7 @@ async def test_correlation_engine_uses_passed_iocs_without_loading_all_active():
         patch("backend.correlation.engine._load_telemetry", new_callable=AsyncMock, return_value=[]),
         patch("backend.correlation.engine.match_ioc_vs_events", new_callable=AsyncMock, return_value=[]),
         patch("backend.correlation.engine.match_cve_vs_vulnerabilities", new_callable=AsyncMock, return_value=[]),
+        patch("backend.correlation.engine._correlate_mitre_techniques", new_callable=AsyncMock, return_value=0),
         patch("backend.correlation.engine._create_alerts_for_high_findings", new_callable=AsyncMock, return_value=0),
         patch("backend.correlation.engine._correlate_identity_alerts", new_callable=AsyncMock, return_value=0),
     ):
@@ -441,3 +443,79 @@ async def test_correlation_engine_uses_passed_iocs_without_loading_all_active():
 
     load_iocs.assert_not_called()
     assert result["iocs_correlated"] == 1
+
+
+@pytest.mark.asyncio
+async def test_mitre_correlation_promotes_high_finding_to_alert(db_session, admin_user):
+    from backend.correlation.engine import correlate_for_client
+
+    client = Client(name="MITRE Alert Client", api_key_vault_path="secret/test")
+    db_session.add(client)
+    await db_session.flush()
+
+    hunt = HuntingJob(
+        type=JobType.FULL_HUNT,
+        status=JobStatus.RUNNING,
+        client_id=client.id,
+        initiated_by=admin_user.id,
+        params={
+            "hypothesis_mitre_techniques": ["T1059.001"],
+            "hypothesis_severity_hint": "critical",
+        },
+    )
+    db_session.add(hunt)
+    await db_session.flush()
+
+    db_session.add(
+        NormalizedObservable(
+            client_id=client.id,
+            observable_type="mitre",
+            observable_value="T1059.001",
+            source_field="secureworks.attack_technique_ids",
+            fingerprint="observable-" + uuid.uuid4().hex,
+        )
+    )
+
+    ioc = IoC(
+        id=uuid.uuid4(),
+        type=IocType.DOMAIN,
+        value="unused.example",
+        value_normalized="unused.example",
+        severity=Severity.LOW,
+        confidence=50,
+        tlp=TlpLevel.AMBER,
+        source_type="test",
+        is_active=True,
+    )
+
+    with (
+        patch("backend.correlation.engine.get_cisa_kev_set", new_callable=AsyncMock, return_value=set()),
+        patch("backend.correlation.engine.match_ioc_vs_events", new_callable=AsyncMock, return_value=[]),
+        patch("backend.correlation.engine.match_cve_vs_vulnerabilities", new_callable=AsyncMock, return_value=[]),
+        patch("backend.correlation.engine.notify_alert_created", new_callable=AsyncMock),
+        patch("backend.correlation.engine._try_auto_map_alert", new_callable=AsyncMock),
+    ):
+        result = await correlate_for_client(
+            db_session,
+            client_id=client.id,
+            hunting_job_id=hunt.id,
+            iocs=[ioc],
+            include_sigma=False,
+        )
+
+    alerts = list(
+        (
+            await db_session.execute(
+                select(Alert).where(
+                    Alert.client_id == client.id,
+                    Alert.hunting_job_id == hunt.id,
+                )
+            )
+        ).scalars().all()
+    )
+
+    assert result["mitre_findings"] == 1
+    assert result["alerts_created"] == 1
+    assert len(alerts) == 1
+    assert alerts[0].mitre_technique_id == "T1059.001"
+    assert alerts[0].title == "MITRE T1059.001 activity correlated in client environment"
