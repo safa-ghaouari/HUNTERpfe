@@ -1,7 +1,6 @@
 """OpenVAS / Greenbone vulnerability import service.
 
 Supports:
-  - Explicit development demo mode when the caller allows local fixtures
   - Live mode: connects to GVM API via python-gvm
   - Extracts CVEs, CVSS scores, host/service info
   - Upserts OpenVASFinding records
@@ -10,9 +9,7 @@ Supports:
 
 from __future__ import annotations
 
-import json
 import logging
-from pathlib import Path
 from typing import Any
 from uuid import UUID
 
@@ -41,20 +38,6 @@ def _cvss_to_severity(cvss: float | None) -> str:
         if low <= cvss <= high:
             return sev
     return "medium"
-
-
-def _load_demo_report(demo_data_path: str) -> list[dict[str, Any]]:
-    path = Path(demo_data_path) / "report.json"
-    if not path.exists():
-        logger.warning("OpenVAS demo file not found: %s", path)
-        return []
-    try:
-        with open(path) as f:
-            data = json.load(f)
-        return data.get("report", {}).get("results", [])
-    except Exception as exc:
-        logger.error("Failed to load OpenVAS demo file: %s", exc)
-        return []
 
 
 async def _get_or_create_asset(
@@ -92,22 +75,11 @@ async def import_openvas_findings(
     session: AsyncSession,
     *,
     client_id: UUID,
-    mode: str = "production",
-    demo_data_path: str = "./demo_data/openvas",
     raw_results: list[dict] | None = None,
-    allow_demo: bool = False,
 ) -> int:
     """Import OpenVAS findings. Returns number of findings created."""
     if raw_results is None:
-        if mode == "demo":
-            if not allow_demo:
-                raise ValueError(
-                    "OpenVAS demo mode is disabled for production connector execution. "
-                    "Set CONNECTOR_MODE=demo only for explicit development fixture runs."
-                )
-            raw_results = _load_demo_report(demo_data_path)
-        else:
-            raise ValueError("Connector credentials are missing or invalid")
+        raise ValueError("Connector credentials are missing or invalid")
 
     created = 0
     for result in raw_results:

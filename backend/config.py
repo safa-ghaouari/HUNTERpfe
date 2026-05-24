@@ -79,7 +79,6 @@ class Settings(BaseSettings):
     circl_feed_url: str | None = Field(default=None, alias="CIRCL_FEED_URL")
 
     # ── Connector engine defaults ────────────────────────────────────────
-    connector_mode: str = Field(default="production", alias="CONNECTOR_MODE")
     connector_timeout_seconds: int = Field(default=30, alias="CONNECTOR_TIMEOUT_SECONDS")
     connector_max_retries: int = Field(default=3, alias="CONNECTOR_MAX_RETRIES")
     connector_default_page_size: int = Field(default=100, alias="CONNECTOR_DEFAULT_PAGE_SIZE")
@@ -95,16 +94,10 @@ class Settings(BaseSettings):
     secureworks_verify_ssl: bool = Field(default=True, alias="SECUREWORKS_VERIFY_SSL")
     secureworks_timeout: int = Field(default=30, alias="SECUREWORKS_TIMEOUT")
     secureworks_page_size: int = Field(default=100, alias="SECUREWORKS_PAGE_SIZE")
-    secureworks_demo_data_path: str = Field(
-        default="./demo_data/secureworks", alias="SECUREWORKS_DEMO_DATA_PATH"
-    )
 
     # ── OpenVAS feature flags ────────────────────────────────────────────
     openvas_enabled: bool = Field(default=True, alias="OPENVAS_ENABLED")
     openvas_mode: str = Field(default="production", alias="OPENVAS_MODE")
-    openvas_demo_data_path: str = Field(
-        default="./demo_data/openvas", alias="OPENVAS_DEMO_DATA_PATH"
-    )
 
     # ── Log pipeline feature flags ───────────────────────────────────────
     logstash_enabled: bool = Field(default=True, alias="LOGSTASH_ENABLED")
@@ -183,10 +176,6 @@ class Settings(BaseSettings):
     @property
     def allowed_origins_list(self) -> list[str]:
         return [origin.strip() for origin in self.allowed_origins.split(",") if origin.strip()]
-
-    @property
-    def connector_demo_enabled(self) -> bool:
-        return self.connector_mode.strip().lower() in {"demo", "development", "dev", "test", "testing"}
 
     def resolved_secureworks_base_url(self, region: str | None = None) -> str:
         r = (region or self.secureworks_region).upper()

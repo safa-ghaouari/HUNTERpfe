@@ -97,8 +97,6 @@ def test_secureworks_client_stores_tenant_id():
         client_id="cid",
         client_secret="csec",
         tenant_id="tenant:abc123",
-        allow_demo=True,
-        mode="demo",
     )
     assert client.tenant_id == "tenant:abc123"
 
@@ -110,8 +108,6 @@ def test_tenant_id_none_by_default():
     client = SecureworksClient(
         client_id="cid",
         client_secret="csec",
-        allow_demo=True,
-        mode="demo",
     )
     assert client.tenant_id is None
 
@@ -130,7 +126,7 @@ def test_build_client_from_config_passes_tenant_id():
         tenant_id="tenant:eu-client-99",
     )
 
-    sw_client = build_client_from_config(config, allow_demo=True)
+    sw_client = build_client_from_config(config)
     assert sw_client.tenant_id == "tenant:eu-client-99"
     assert sw_client.region == "EU1"
 
@@ -144,7 +140,7 @@ def test_graphql_query_includes_tenant_context_header_when_set(monkeypatch):
         client_id="cid",
         client_secret="csec",
         tenant_id="tenant-abc-123",
-        mode="live",
+
     )
     # Inject a fake token so authenticate() is not called
     client._access_token = "fake-token"
@@ -173,7 +169,7 @@ def test_graphql_query_omits_tenant_context_header_when_not_set(monkeypatch):
     client = SecureworksClient(
         client_id="cid",
         client_secret="csec",
-        mode="live",
+
     )
     client._access_token = "fake-token"
     client._token_expires_at = float("inf")
@@ -199,7 +195,7 @@ def test_search_detections_submits_native_cql_query(monkeypatch):
     client = SecureworksClient(
         client_id="cid",
         client_secret="csec",
-        mode="live",
+
     )
     captured: dict = {}
 

@@ -15,7 +15,3 @@ class SecureworksQueryError(SecureworksError):
 
 class SecureworksConnectionError(SecureworksError):
     pass
-
-
-class SecureworksDemoModeError(SecureworksError):
-    pass

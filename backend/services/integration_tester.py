@@ -103,8 +103,6 @@ def _probe_secureworks(config: dict, secrets: dict) -> tuple[bool, str]:
             base_url=custom_url,
             verify_ssl=True,
             timeout=10,
-            mode="live",
-            allow_demo=False,
         )
         # Step 1: authenticate. 401 here means wrong region for these
         # credentials — keep trying other regions.

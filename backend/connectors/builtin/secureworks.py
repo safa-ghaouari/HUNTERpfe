@@ -79,11 +79,7 @@ class SecureworksConnector(BaseConnector):
         client_secret = credentials.get("secureworks_client_secret") or credentials.get("client_secret")
 
         legacy = self.legacy_config
-        secureworks_mode = str(getattr(legacy, "mode", None) or settings.secureworks_mode).strip().lower()
-        demo_enabled = settings.connector_demo_enabled and secureworks_mode in {"demo", "development", "dev", "test", "testing"}
-        credentials_missing = not client_id or not client_secret
-
-        if credentials_missing and not demo_enabled:
+        if not client_id or not client_secret:
             raise ConnectorAuthError(_MISSING_CREDENTIALS_MESSAGE)
 
         connector_config = getattr(self.connector, "config", None) or {}
@@ -110,25 +106,14 @@ class SecureworksConnector(BaseConnector):
         verify_ssl = bool(verify_ssl_value)
         timeout = getattr(legacy, "timeout", None) or self.timeout
 
-        mode = "demo" if (demo_enabled or credentials_missing) else "production"
-        if mode == "demo":
-            logger.info(
-                "SecureworksConnector: using demo mode for connector %s (%s)",
-                getattr(self.connector, "id", "?"),
-                "CONNECTOR_MODE=demo" if demo_enabled else "credentials missing",
-            )
-
         return SecureworksClient(
-            client_id=str(client_id or "demo"),
-            client_secret=str(client_secret or "demo"),
+            client_id=str(client_id),
+            client_secret=str(client_secret),
             region=region,
             tenant_id=tenant_id,
             base_url=base_url,
             verify_ssl=verify_ssl,
             timeout=timeout,
-            mode=mode,
-            demo_data_path=settings.secureworks_demo_data_path,
-            allow_demo=mode == "demo",
         )
 
     def _load_credentials(self) -> dict[str, Any]:

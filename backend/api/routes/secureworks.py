@@ -32,15 +32,9 @@ from backend.models.secureworks import (
 )
 from backend.models.user import User
 from backend.services.audit.service import log_action
-from backend.services.secureworks.exceptions import SecureworksDemoModeError
 from backend.services.secrets import sanitize_error_message
 
 router = APIRouter(prefix="/admin/secureworks", tags=["secureworks"])
-
-_DEMO_MODE_DISABLED_DETAIL = (
-    "Secureworks demo mode is disabled in production. "
-    "Configure real credentials or enable demo only in dev/test mode."
-)
 
 
 class SecureworksConfigIn(BaseModel):
@@ -171,9 +165,6 @@ async def test_secureworks_connection(
             client_id=settings.secureworks_client_id,
             client_secret=settings.secureworks_client_secret,
             region=settings.secureworks_region,
-            mode=settings.secureworks_mode,
-            demo_data_path=settings.secureworks_demo_data_path,
-            allow_demo=settings.connector_demo_enabled,
         )
     else:
         from backend.services.secureworks.client import build_client_from_config
@@ -184,24 +175,9 @@ async def test_secureworks_connection(
                 credentials = read_secret(client.api_key_vault_path) or {}
             except Exception:
                 credentials = {}
-        sw_client = build_client_from_config(
-            config,
-            settings.secureworks_demo_data_path,
-            credentials=credentials,
-            allow_demo=settings.connector_demo_enabled,
-        )
+        sw_client = build_client_from_config(config, credentials=credentials)
 
-    try:
-        result = sw_client.test_connection()
-    except SecureworksDemoModeError as exc:
-        if config:
-            config.status = "error"
-            config.last_error = _DEMO_MODE_DISABLED_DETAIL
-            await session.commit()
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=_DEMO_MODE_DISABLED_DETAIL,
-        ) from exc
+    result = sw_client.test_connection()
 
     # Update config status
     if config:

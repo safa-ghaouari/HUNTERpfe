@@ -103,9 +103,6 @@ async def _get_sw_client_and_config(client_id: str):
             base_url=(config.get("api_base_url") or None),
             verify_ssl=True,
             timeout=settings.secureworks_timeout,
-            mode="demo" if settings.connector_demo_enabled else "live",
-            demo_data_path=settings.secureworks_demo_data_path,
-            allow_demo=settings.connector_demo_enabled,
         )
         return sw_client, integration
 
@@ -117,12 +114,7 @@ async def _get_sw_client_and_config(client_id: str):
             except Exception:
                 credentials = {}
 
-        sw_client = build_client_from_config(
-            legacy_config,
-            settings.secureworks_demo_data_path,
-            credentials=credentials,
-            allow_demo=settings.connector_demo_enabled,
-        )
+        sw_client = build_client_from_config(legacy_config, credentials=credentials)
         return sw_client, legacy_config
 
     if integration is None:

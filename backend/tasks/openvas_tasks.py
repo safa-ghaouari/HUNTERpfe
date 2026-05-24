@@ -25,33 +25,22 @@ async def _import_openvas(client_id: str) -> dict:
     from backend.services.openvas_import import import_openvas_findings
 
     async with AsyncSessionLocal() as session:
-        raw_results = None
-        if settings.openvas_mode == "demo":
-            if not settings.connector_demo_enabled:
-                return {
-                    "status": "error",
-                    "message": "OpenVAS demo mode is disabled for production connector execution.",
-                }
-        else:
-            client = await session.get(Client, UUID(client_id))
-            if client is None or not client.openvas_url:
-                return {"status": "error", "message": "Connector credentials are missing or invalid"}
-            try:
-                raw_results = await asyncio.to_thread(
-                    pull_scan_results_for_client,
-                    client.api_key_vault_path,
-                    client.openvas_url,
-                )
-            except Exception:
-                return {"status": "error", "message": "Connector credentials are missing or invalid"}
+        client = await session.get(Client, UUID(client_id))
+        if client is None or not client.openvas_url:
+            return {"status": "error", "message": "Connector credentials are missing or invalid"}
+        try:
+            raw_results = await asyncio.to_thread(
+                pull_scan_results_for_client,
+                client.api_key_vault_path,
+                client.openvas_url,
+            )
+        except Exception:
+            return {"status": "error", "message": "Connector credentials are missing or invalid"}
 
         count = await import_openvas_findings(
             session,
             client_id=UUID(client_id),
-            mode=settings.openvas_mode,
-            demo_data_path=settings.openvas_demo_data_path,
             raw_results=raw_results,
-            allow_demo=settings.connector_demo_enabled,
         )
         await session.commit()
 
