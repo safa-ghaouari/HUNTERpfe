@@ -58,8 +58,10 @@ import AuditLogsPage             from "./pages/admin/audit/AuditLogsPage";
 import ClientDashboardPage       from "./pages/client/ClientDashboardPage";
 import ClientCorrelationsPage    from "./pages/client/ClientCorrelationsPage";
 import ClientCorrelationDetailPage from "./pages/client/ClientCorrelationDetailPage";
+import ClientIoCsPage            from "./pages/client/ClientIoCsPage";
 import ClientAssetsPage          from "./pages/client/ClientAssetsPage";
 import ClientRecommendationsPage from "./pages/client/ClientRecommendationsPage";
+import ClientNotificationsPage   from "./pages/client/ClientNotificationsPage";
 import ClientIntegrationsPage   from "./pages/client/ClientIntegrationsPage";
 
 function RoleRedirect() {
@@ -265,11 +267,17 @@ export default function App() {
           <Route path="/client/correlations"
             element={<ClientRoute><ClientCorrelationsPage /></ClientRoute>}
           />
+          <Route path="/client/iocs"
+            element={<ClientRoute><ClientIoCsPage /></ClientRoute>}
+          />
           <Route path="/client/assets"
             element={<ClientRoute><ClientAssetsPage /></ClientRoute>}
           />
           <Route path="/client/recommendations"
             element={<ClientRoute><ClientRecommendationsPage /></ClientRoute>}
+          />
+          <Route path="/client/notifications"
+            element={<ClientRoute><ClientNotificationsPage /></ClientRoute>}
           />
           <Route path="/client/integrations"
             element={<ClientRoute><ClientIntegrationsPage /></ClientRoute>}

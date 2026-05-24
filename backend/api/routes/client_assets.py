@@ -21,8 +21,10 @@ class AssetResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
+    asset_id: str | None = None
     hostname: str | None = None
     ip_address: str | None = None
+    mac_address: str | None = None
     asset_type: AssetType
 
     @field_validator("ip_address", mode="before")
@@ -30,9 +32,12 @@ class AssetResponse(BaseModel):
     def coerce_ip(cls, v: object) -> str | None:
         return str(v) if v is not None else None
     os: str | None = None
+    owner: str | None = None
     criticality: AssetCriticality
     is_active: bool
     discovered_at: datetime | None = None
+    first_seen: datetime | None = None
+    last_seen: datetime | None = None
     created_at: datetime
 
 

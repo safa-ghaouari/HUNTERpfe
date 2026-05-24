@@ -188,6 +188,12 @@ test.describe("Client portal — Threat Intel", () => {
   test("IoC section has a page header", async ({ page }) => {
     await expect(page.locator(".portal-page-header")).toBeVisible({ timeout: 10_000 });
   });
+
+  test("Threat Intel keeps the full client sidebar", async ({ page }) => {
+    await expect(page.locator('.portal-nav__item:has-text("Correlations")')).toBeVisible();
+    await expect(page.locator('.portal-nav__item:has-text("Recommendations")')).toBeVisible();
+    await expect(page.locator(".portal-nav__item.is-active")).toContainText("Threat Intel");
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -228,6 +234,12 @@ test.describe("Client portal — Notifications", () => {
   test("Notifications panel or empty state is visible", async ({ page }) => {
     const el = page.locator(".panel, .empty-state, .portal-empty-state, .notification-list");
     await expect(el.first()).toBeVisible({ timeout: 10_000 });
+  });
+
+  test("Notifications keeps the full client sidebar", async ({ page }) => {
+    await expect(page.locator('.portal-nav__item:has-text("Correlations")')).toBeVisible();
+    await expect(page.locator('.portal-nav__item:has-text("Recommendations")')).toBeVisible();
+    await expect(page.locator(".portal-nav__item.is-active")).toContainText("Notifications");
   });
 });
 

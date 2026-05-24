@@ -7,6 +7,22 @@ import {
 import { assets } from "../../api/assetsApi";
 
 function fdt(v) { return v ? new Date(v).toLocaleString() : "—"; }
+function tc(v) { return String(v || "").replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase()); }
+function criticalityTone(v) {
+  return { critical: "critical", high: "warning", medium: "info", low: "success" }[v] || "neutral";
+}
+function assetLabel(asset) {
+  return (
+    asset.hostname ||
+    asset.ip_address ||
+    asset.asset_id ||
+    asset.mac_address ||
+    (asset.id ? `Asset ${String(asset.id).slice(0, 8)}` : "—")
+  );
+}
+function lastSeen(asset) {
+  return asset.last_seen || asset.discovered_at || asset.created_at;
+}
 
 export default function ClientAssetsPage() {
   const [data, setData]       = useState([]);
@@ -52,7 +68,9 @@ export default function ClientAssetsPage() {
     const q = search.toLowerCase();
     return (
       (a.hostname  || "").toLowerCase().includes(q) ||
-      (a.ip        || "").toLowerCase().includes(q) ||
+      (a.ip_address || "").toLowerCase().includes(q) ||
+      (a.asset_id || "").toLowerCase().includes(q) ||
+      (a.mac_address || "").toLowerCase().includes(q) ||
       (a.asset_type || "").toLowerCase().includes(q)
     );
   });
@@ -83,18 +101,12 @@ export default function ClientAssetsPage() {
                rowKey="id"
                rows={filtered}
                columns={[
-                 { key: "hostname",   label: "Hostname",  render: (v) => v || "—" },
-                 { key: "ip",         label: "IP",        render: (v) => v || "—" },
-                 { key: "asset_type", label: "Type",      render: (v) => v || "—" },
-                 { key: "os",         label: "OS",        render: (v) => v || "—" },
-                 {
-                   key: "risk_score",
-                   label: "Risk score",
-                   render: (v) => v != null
-                     ? <StatusPill tone={v >= 70 ? "critical" : v >= 40 ? "warning" : "success"}>{v}</StatusPill>
-                     : "—",
-                 },
-                 { key: "updated_at", label: "Last seen",  render: fdt },
+                 { key: "hostname",    label: "Asset",       render: (_, row) => assetLabel(row) },
+                 { key: "ip_address",  label: "IP",          render: (v) => v || "—" },
+                 { key: "asset_type",  label: "Type",        render: (v) => tc(v) },
+                 { key: "os",          label: "OS",          render: (v) => v || "—" },
+                 { key: "criticality", label: "Criticality", render: (v) => <StatusPill tone={criticalityTone(v)}>{tc(v)}</StatusPill> },
+                 { key: "last_seen",   label: "Last seen",   render: (_, row) => fdt(lastSeen(row)) },
                ]}
              />
            </Panel>
