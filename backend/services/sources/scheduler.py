@@ -30,7 +30,7 @@ def _source_due_at(source: Source) -> datetime | None:
     )
 
 
-async def dispatch_due_collection_jobs() -> dict[str, object]:
+async def dispatch_due_collection_jobs(*, force_run: bool = False, trigger: str = "scheduler") -> dict[str, object]:
     from backend.tasks.collection import run_hunting_job_task
 
     async with AsyncSessionLocal() as session:
@@ -63,7 +63,7 @@ async def dispatch_due_collection_jobs() -> dict[str, object]:
 
         for source in sources:
             due_at = _source_due_at(source)
-            if due_at is not None:
+            if not force_run and due_at is not None:
                 if due_at > now:
                     continue
 
@@ -90,7 +90,7 @@ async def dispatch_due_collection_jobs() -> dict[str, object]:
                 initiated_by=admin_user.id,
                 params={
                     "source_id": str(source.id),
-                    "trigger": "scheduler",
+                    "trigger": trigger,
                 },
             )
             session.add(job)
@@ -108,6 +108,8 @@ async def dispatch_due_collection_jobs() -> dict[str, object]:
             queued_job_ids.append(str(job.id))
             if due_at is None:
                 notes.append(f"queued initial collection job for source '{source.name}'")
+            elif force_run:
+                notes.append(f"queued forced collection job for source '{source.name}' ({trigger})")
             else:
                 notes.append(f"queued scheduled collection job for source '{source.name}'")
 

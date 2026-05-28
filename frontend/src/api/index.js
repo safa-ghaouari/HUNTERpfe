@@ -25,4 +25,5 @@ export { enrichment } from "./enrichmentApi";
 export { audit } from "./auditApi";
 export { sigma } from "./sigmaApi";
 export { sourceHealth } from "./sourceHealthApi";
+export { sourceData } from "./sourceDataApi";
 export { hunterChat } from "./hunterChatApi";

@@ -23,9 +23,6 @@ function fdur(start, end) {
 
 const STAGES = [
   { id: "hunt_created",      label: "Hunt Created",      short: "Created",    desc: "Hunt configured and queued by SOC analyst" },
-  { id: "cti_collection",    label: "CTI Collection",    short: "CTI",        desc: "External threat intelligence gathered from configured sources" },
-  { id: "nlp_analysis",      label: "NLP / AI Analysis", short: "NLP/AI",     desc: "Content classified, threat families identified, summaries generated" },
-  { id: "ioc_extraction",    label: "IoC Extraction",    short: "IoC Extract",desc: "Indicators of compromise extracted from collected intelligence" },
   { id: "client_collection", label: "Client Collection", short: "Client Env", desc: "Internal environment data collected via connector" },
   { id: "correlation",       label: "Correlation",       short: "Correlate",  desc: "External IoCs matched against client internal data" },
   { id: "risk_scoring",      label: "Risk Scoring",      short: "Risk",       desc: "Findings scored, enriched, and mapped to MITRE ATT&CK" },
@@ -39,7 +36,6 @@ function deriveStages(hunt) {
 
   const st   = hunt.status;
   const rs   = hunt.result_summary || {};
-  const hasIocs   = (rs.iocs_extracted  || 0) > 0;
   const hasAlerts = (rs.alerts_created  || 0) > 0;
   const hasReport = !!rs.report_id;
 
@@ -57,8 +53,7 @@ function deriveStages(hunt) {
   if (st === "success") {
     return STAGES.map((s) => ({
       ...s, status: "completed",
-      metric: s.id === "ioc_extraction" && rs.iocs_extracted != null ? `${rs.iocs_extracted} IoCs`
-            : s.id === "correlation"   && rs.alerts_created  != null ? `${rs.alerts_created} alerts`
+      metric: s.id === "correlation"   && rs.alerts_created  != null ? `${rs.alerts_created} alerts`
             : s.id === "report_gen"    && hasReport                  ? "Generated"
             : null,
     }));
@@ -66,10 +61,9 @@ function deriveStages(hunt) {
   if (st === "failed") {
     return STAGES.map((s) => {
       if (s.id === "hunt_created") return { ...s, status: "completed" };
-      if (hasAlerts && ["cti_collection","nlp_analysis","ioc_extraction","client_collection","correlation"].includes(s.id)) return { ...s, status: "completed" };
-      if (hasIocs && !hasAlerts && ["cti_collection","nlp_analysis","ioc_extraction"].includes(s.id)) return { ...s, status: "completed" };
-      if (!hasIocs && !hasAlerts && s.id === "cti_collection") return { ...s, status: "failed", errorMsg: hunt.error_message };
-      if (hasIocs && !hasAlerts && s.id === "correlation")     return { ...s, status: "failed", errorMsg: hunt.error_message };
+      if (hasAlerts && ["client_collection", "correlation"].includes(s.id)) return { ...s, status: "completed" };
+      if (!hasAlerts && s.id === "client_collection") return { ...s, status: "failed", errorMsg: hunt.error_message };
+      if (hasAlerts && s.id === "risk_scoring") return { ...s, status: "failed", errorMsg: hunt.error_message };
       if (hasAlerts && s.id === "report_gen")                  return { ...s, status: "failed", errorMsg: hunt.error_message };
       return { ...s, status: "skipped" };
     });
@@ -77,21 +71,16 @@ function deriveStages(hunt) {
   // running
   if (hasReport) return STAGES.map((s) => ({
     ...s,
-    status: s.id === "report_gen" ? "running" : ["hunt_created","cti_collection","nlp_analysis","ioc_extraction","client_collection","correlation","risk_scoring"].includes(s.id) ? "completed" : "pending",
+    status: s.id === "report_gen" ? "running" : ["hunt_created", "client_collection", "correlation", "risk_scoring"].includes(s.id) ? "completed" : "pending",
   }));
   if (hasAlerts) return STAGES.map((s) => ({
     ...s,
-    status: ["hunt_created","cti_collection","nlp_analysis","ioc_extraction","client_collection","correlation"].includes(s.id) ? "completed" : s.id === "risk_scoring" ? "running" : "pending",
+    status: ["hunt_created", "client_collection", "correlation"].includes(s.id) ? "completed" : s.id === "risk_scoring" ? "running" : "pending",
     metric: s.id === "correlation" ? `${rs.alerts_created} alerts` : null,
-  }));
-  if (hasIocs) return STAGES.map((s) => ({
-    ...s,
-    status: ["hunt_created","cti_collection","nlp_analysis","ioc_extraction"].includes(s.id) ? "completed" : s.id === "client_collection" ? "running" : "pending",
-    metric: s.id === "ioc_extraction" ? `${rs.iocs_extracted} IoCs` : null,
   }));
   return STAGES.map((s) => ({
     ...s,
-    status: s.id === "hunt_created" ? "completed" : s.id === "cti_collection" ? "running" : "pending",
+    status: s.id === "hunt_created" ? "completed" : s.id === "client_collection" ? "running" : "pending",
   }));
 }
 
@@ -679,45 +668,6 @@ function StageDetail({ stageId, hunt, stages }) {
               ["Started at",        fdt(hunt.started_at)],
               hunt.finished_at ? ["Finished at", fdt(hunt.finished_at)] : null,
             ]} />
-          </>
-        );
-
-      case "cti_collection":
-        return (
-          <>
-            <SectionHeader
-              label="CTI Collection Records"
-              sub="External intelligence sources queried during this hunt"
-            />
-            <div style={{ fontSize: ".82rem", color: "var(--text-2)", marginBottom: "0.75rem" }}>
-              Per-hunt collection detail requires a dedicated backend endpoint. Once implemented, this panel will list each source, the items retrieved, publication dates, and linked IoC counts.
-            </div>
-            <EndpointNote path={`GET /admin/hunts/${hunt.id}/collections`} />
-          </>
-        );
-
-      case "nlp_analysis":
-        return (
-          <>
-            <SectionHeader
-              label="NLP / AI Analysis Results"
-              sub="Document classification, threat family detection, and extracted entities"
-            />
-            <div style={{ fontSize: ".82rem", color: "var(--text-2)", marginBottom: "0.75rem" }}>
-              Per-hunt NLP results require a dedicated backend endpoint. Once implemented, this panel will list each article, its predicted category, confidence, identified threat families, and generated summaries.
-            </div>
-            <EndpointNote path={`GET /admin/hunts/${hunt.id}/nlp-results`} />
-          </>
-        );
-
-      case "ioc_extraction":
-        return (
-          <>
-            <SectionHeader
-              label="Extracted Indicators of Compromise"
-              sub="IPs, domains, URLs, hashes, CVEs, and email addresses extracted from collected intelligence"
-            />
-            <IocTable hunt={hunt} />
           </>
         );
 

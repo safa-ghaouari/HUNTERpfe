@@ -38,6 +38,7 @@ from backend.models.user import User, UserRole
 
 # ── Group 2: Pipeline (no FK to IoC / Alert yet) ──────────────────────────
 from backend.models.source import Source
+from backend.models.source_data import SourceData
 from backend.models.hunt_hypothesis import HuntHypothesis
 from backend.models.hunting_job import HuntingJob
 
@@ -178,6 +179,7 @@ __all__ = [
     "SecureworksEntity",
     "SecureworksInvestigation",
     "Source",
+    "SourceData",
     "Tag",
     "Threat",
     "User",

@@ -50,16 +50,6 @@ const STEPS = [
 
 const PIPELINE_PHASES = [
   {
-    iconKey: "collection", name: "CTI Collection", color: "#0ea5e9",
-    desc: "Automatically fetches threat intelligence from public sources",
-    detail: "RSS feeds · Security blogs · OSINT platforms · Threat intel feeds",
-  },
-  {
-    iconKey: "nlp", name: "AI / NLP Processing", color: "#8b5cf6",
-    desc: "AI analyzes and categorizes collected content",
-    detail: "IoC extraction · Pattern detection · Content classification · Summaries",
-  },
-  {
     iconKey: "correlate", name: "Correlation", color: "#f59e0b",
     desc: "Matches extracted IoCs against client environment logs",
     detail: "Log matching · Behavioral analysis · Alert generation · MITRE mapping",
@@ -77,7 +67,7 @@ const PIPELINE_PHASES = [
 ];
 
 const JOB_TYPE_OPTS = [
-  { value: "full_hunt", label: "Full hunt — all 5 phases (recommended)" },
+  { value: "full_hunt", label: "Full hunt — all 3 phases (recommended)" },
 ];
 
 const CATEGORY_LABELS = {
@@ -352,10 +342,8 @@ function PipelinePreview({ hyp, jobType }) {
   const activePhases = jobType === "full_hunt"
     ? PIPELINE_PHASES
     : PIPELINE_PHASES.filter((_, i) => {
-        if (jobType === "collection")  return i === 0;
-        if (jobType === "nlp")         return i === 1;
-        if (jobType === "correlation") return i === 2;
-        if (jobType === "report_gen")  return i === 4;
+        if (jobType === "correlation") return i === 0;
+        if (jobType === "report_gen")  return i === 2;
         return true;
       });
 
@@ -398,16 +386,6 @@ function PipelinePreview({ hyp, jobType }) {
                     {phase.desc}
                   </div>
                   {hyp && isActive && i === 0 && (
-                    <div style={{ fontSize: ".65rem", color: phase.color, marginTop: ".2rem", fontWeight: 600 }}>
-                      Theme: {hyp.attack_name}
-                    </div>
-                  )}
-                  {hyp && isActive && i === 1 && hyp.observable_types.length > 0 && (
-                    <div style={{ fontSize: ".65rem", color: phase.color, marginTop: ".2rem", fontWeight: 600 }}>
-                      Focus: {hyp.observable_types.slice(0, 2).join(", ").replace(/_/g, " ")}
-                    </div>
-                  )}
-                  {hyp && isActive && i === 2 && (
                     <div style={{ fontSize: ".65rem", color: phase.color, marginTop: ".2rem", fontWeight: 600 }}>
                       MITRE: {hyp.mitre_technique_id}
                     </div>

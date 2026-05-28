@@ -85,6 +85,12 @@ RUN pip install --no-cache-dir \
     "pySigma==0.11.17" \
     "pySigma-backend-elasticsearch==1.1.2"
 
+# ── Layer 9: QA / tests ───────────────────────────────────────────────────────
+RUN pip install --no-cache-dir \
+    "pytest==8.2.2" \
+    "pytest-asyncio==0.23.7" \
+    "pytest-mock==3.14.0"
+
 # ── spaCy model — direct wheel install (avoids malformed URL from `spacy download`) ──
 RUN pip install --no-cache-dir \
     "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.7.1/en_core_web_sm-3.7.1-py3-none-any.whl"

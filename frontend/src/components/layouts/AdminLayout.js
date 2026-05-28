@@ -12,6 +12,7 @@ const ADMIN_NAV_ITEMS = [
   { key: "clients",      label: "Clients",         icon: "clients",    section: "operations" },
   { key: "hunts",        label: "Hunts",           icon: "jobs",       section: "operations" },
   { key: "collections",  label: "Collections",     icon: "iocs",       section: "operations" },
+  { key: "sources-data", label: "Sources Data",    icon: "sources",    section: "operations", path: "/admin/sources-data" },
   // Intelligence
   { key: "correlations", label: "Correlations",    icon: "jobs",       section: "intelligence" },
   { key: "alerts",       label: "Alerts",          icon: "alerts",     section: "intelligence" },

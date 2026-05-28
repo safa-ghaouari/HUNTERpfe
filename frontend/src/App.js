@@ -45,6 +45,7 @@ import SigmaRulesPage            from "./pages/admin/sigma/SigmaRulesPage";
 
 // Collections
 import CollectionsPage           from "./pages/admin/collections/CollectionsPage";
+import SourcesDataPage           from "./pages/admin/sources/SourcesDataPage";
 
 // Launch Center
 import HuntLaunchPage            from "./pages/admin/HuntLaunchPage";
@@ -224,6 +225,11 @@ export default function App() {
           {/* Collections */}
           <Route path="/admin/collections"
             element={<AdminRoute><CollectionsPage /></AdminRoute>}
+          />
+
+          {/* Sources Data */}
+          <Route path="/admin/sources-data"
+            element={<AdminRoute><SourcesDataPage /></AdminRoute>}
           />
 
           {/* Legacy catch-all — AdminPortal handles all remaining /admin/* sections */}

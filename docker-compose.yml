@@ -205,10 +205,8 @@ services:
       xpack.security.transport.ssl.certificate: certs/elasticsearch/elasticsearch.crt
       xpack.security.transport.ssl.key: certs/elasticsearch/elasticsearch.key
       xpack.security.transport.ssl.certificate_authorities: certs/ca/ca.crt
-      ELASTIC_PASSWORD_FILE: /run/secrets/elastic_password
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD}
       ES_JAVA_OPTS: -Xms512m -Xmx512m
-    secrets:
-      - elastic_password
     volumes:
       - elasticsearch_data:/usr/share/elasticsearch/data
       - elasticsearch_certs:/usr/share/elasticsearch/config/certs:ro
@@ -216,7 +214,7 @@ services:
       test:
         [
           "CMD-SHELL",
-          "curl --cacert /usr/share/elasticsearch/config/certs/ca/ca.crt -fsS -u \"elastic:$$(cat /run/secrets/elastic_password)\" https://localhost:9200/_cluster/health | grep -qE '\"status\":\"(green|yellow)\"'",
+          "curl --cacert /usr/share/elasticsearch/config/certs/ca/ca.crt -fsS -u \"elastic:$${ELASTIC_PASSWORD}\" https://localhost:9200/_cluster/health | grep -qE '\"status\":\"(green|yellow)\"'",
         ]
       interval: 20s
       timeout: 10s
@@ -345,7 +343,7 @@ services:
       logstash:
         condition: service_healthy
     ports:
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:8001:8000"
     volumes:
       - elasticsearch_certs:/app/certs:ro
     networks:
@@ -472,7 +470,7 @@ services:
     mem_limit: 256m
     restart: unless-stopped
     ports:
-      - "127.0.0.1:3002:3000"
+      - "127.0.0.1:3003:3000"
     networks:
       - hunter_net
 

@@ -1,8 +1,8 @@
 from uuid import UUID
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.auth.rbac import get_current_user_with_rbac
@@ -11,8 +11,10 @@ from backend.integrations.vault_client import write_secret
 from backend.models.client import Client
 from backend.models.enums import SourceType
 from backend.models.source import Source
+from backend.models.source_data import SourceData
 from backend.models.user import User
 from backend.schemas.source import SourceCreateRequest, SourceResponse, SourceUpdateRequest
+from backend.schemas.source_data import SourceDataListResponse, SourceDataResponse
 from backend.services.audit.service import audit_admin_action
 from backend.services.sources.collection import DEFAULT_ABUSE_CH_DATASET_URL
 
@@ -44,6 +46,17 @@ async def _ensure_client_exists(client_id: UUID, session: AsyncSession) -> None:
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Client not found or inactive.",
         )
+
+
+async def _get_source_data_or_404(item_id: UUID, session: AsyncSession) -> SourceData:
+    statement = select(SourceData).where(SourceData.id == item_id)
+    item = (await session.execute(statement)).scalar_one_or_none()
+    if item is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Source data item not found.",
+        )
+    return item
 
 
 @router.get("", response_model=list[SourceResponse], status_code=status.HTTP_200_OK)
@@ -125,6 +138,46 @@ async def create_source(
     return SourceResponse.model_validate(source)
 
 
+@router.get("/data", response_model=SourceDataListResponse, status_code=status.HTTP_200_OK)
+async def list_source_data(
+    _: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+    source_id: UUID | None = Query(default=None),
+    search: str | None = Query(default=None, max_length=200),
+    limit: int = Query(default=50, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+) -> SourceDataListResponse:
+    filters = []
+    if source_id is not None:
+        filters.append(SourceData.source_id == source_id)
+    if search is not None and search.strip():
+        needle = f"%{search.strip()}%"
+        filters.append(
+            (SourceData.title.ilike(needle))
+            | (SourceData.link.ilike(needle))
+            | (SourceData.description.ilike(needle))
+        )
+
+    statement = select(SourceData)
+    count_statement = select(func.count()).select_from(SourceData)
+    if filters:
+        for cond in filters:
+            statement = statement.where(cond)
+            count_statement = count_statement.where(cond)
+
+    statement = statement.order_by(SourceData.fetched_at.desc(), SourceData.created_at.desc())
+    statement = statement.offset(offset).limit(limit)
+
+    items = (await session.execute(statement)).scalars().all()
+    total = (await session.execute(count_statement)).scalar_one()
+    return SourceDataListResponse(
+        items=[SourceDataResponse.model_validate(item) for item in items],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
 @router.get("/{source_id}", response_model=SourceResponse, status_code=status.HTTP_200_OK)
 async def get_source(
     source_id: UUID,
@@ -133,6 +186,59 @@ async def get_source(
 ) -> SourceResponse:
     source = await _get_source_or_404(source_id, session)
     return SourceResponse.model_validate(source)
+
+
+@router.delete("/data/{item_id}", status_code=status.HTTP_204_NO_CONTENT, response_model=None)
+async def delete_source_data_item(
+    item_id: UUID,
+    request: Request,
+    current_user: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+) -> None:
+    item = await _get_source_data_or_404(item_id, session)
+    await audit_admin_action(
+        session,
+        action="source_data_item_deleted",
+        actor=current_user,
+        client_id=None,
+        resource_type="source_data",
+        resource_id=item.id,
+        request=request,
+        details={
+            "source_id": str(item.source_id),
+            "title": item.title,
+            "link": item.link,
+        },
+    )
+    await session.delete(item)
+    await session.commit()
+
+
+@router.delete("/{source_id}/data", status_code=status.HTTP_204_NO_CONTENT, response_model=None)
+async def clear_source_data(
+    source_id: UUID,
+    request: Request,
+    current_user: User = Depends(get_current_user_with_rbac("admin_soc")),
+    session: AsyncSession = Depends(get_db_session),
+) -> None:
+    source = await _get_source_or_404(source_id, session)
+    count_statement = select(func.count()).select_from(SourceData).where(SourceData.source_id == source_id)
+    count = (await session.execute(count_statement)).scalar_one()
+    await session.execute(delete(SourceData).where(SourceData.source_id == source_id))
+    await audit_admin_action(
+        session,
+        action="source_data_cleared",
+        actor=current_user,
+        client_id=source.client_id,
+        resource_type="source",
+        resource_id=source.id,
+        request=request,
+        details={
+            "name": source.name,
+            "deleted_rows": int(count),
+        },
+    )
+    await session.commit()
 
 
 @router.delete("/{source_id}", status_code=status.HTTP_204_NO_CONTENT, response_model=None)

@@ -74,6 +74,30 @@ class TestCollectionScheduler:
         jobs = (await db_session.execute(select(HuntingJob))).scalars().all()
         assert jobs == []
 
+    async def test_dispatch_force_run_queues_even_when_not_due(self, db_session, admin_user):
+        source = Source(
+            name="Daily Midnight Feed",
+            type=SourceType.RSS,
+            url="https://example.com/feed.xml",
+            is_active=True,
+            polling_interval_minutes=240,
+            last_attempted_at=datetime.now(timezone.utc),
+            consecutive_failures=0,
+        )
+        db_session.add(source)
+        await db_session.commit()
+
+        with (
+            patch("backend.services.sources.scheduler.AsyncSessionLocal", return_value=_session_context(db_session)),
+            patch("backend.tasks.collection.run_hunting_job_task.delay", return_value=MagicMock(id="scheduled-task-3")),
+        ):
+            summary = await dispatch_due_collection_jobs(force_run=True, trigger="midnight_daily")
+
+        assert summary["queued_jobs"] == 1
+        jobs = (await db_session.execute(select(HuntingJob))).scalars().all()
+        assert len(jobs) == 1
+        assert jobs[0].params.get("trigger") == "midnight_daily"
+
 
 class TestSourceFailureTracking:
     async def test_resolve_entries_auto_disables_source_after_repeated_failures(self, db_session):

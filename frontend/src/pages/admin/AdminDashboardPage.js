@@ -100,9 +100,6 @@ function riskClass(score) {
 }
 // ── Sub-component: Hunting Pipeline ─────────────────────────────────────────
 const PIPELINE_STAGES = [
-  { id: "collection",   label: "Collection",        icon: "collections", sub: "articles ingested" },
-  { id: "nlp",          label: "NLP Analysis",      icon: "search",      sub: "docs classified" },
-  { id: "ioc",          label: "IoC Extraction",    icon: "iocs",        sub: "indicators stored" },
   { id: "integration",  label: "Client Integration",icon: "clients",     sub: "tenants connected" },
   { id: "correlation",  label: "Correlation",       icon: "jobs",        sub: "findings raised" },
   { id: "restitution",  label: "Restitution",       icon: "reports",     sub: "reports generated" },
@@ -123,12 +120,9 @@ function HuntingPipeline({ hunt }) {
   const reportDone = Boolean(rs.report_ready || rs.report_id);
 
   const counts = [
-    n(rs.items_processed),   // 01 Collection      — articles ingested
-    n(rs.items_processed),   // 02 NLP Analysis    — docs classified (a full hunt classifies all collected items)
-    n(rs.iocs_extracted),    // 03 IoC Extraction  — indicators stored
-    n(rs.logs_ingested),     // 04 Client Integration — client log records pulled from the integration
-    n(rs.correlation_findings_created) + n(rs.pattern_findings_created),    // 05 Correlation — all real correlation findings (IoC + MITRE + identity + pattern), NOT alerts
-    reportDone ? 1 : 0,      // 06 Restitution     — report generated
+    n(rs.logs_ingested),     // 01 Client Integration — client log records pulled from the integration
+    n(rs.correlation_findings_created) + n(rs.pattern_findings_created),    // 02 Correlation — all real correlation findings (IoC + MITRE + identity + pattern), NOT alerts
+    reportDone ? 1 : 0,      // 03 Restitution — report generated
   ];
 
   return (

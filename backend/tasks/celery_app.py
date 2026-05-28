@@ -39,11 +39,17 @@ celery_app.conf.update(
         "backend.tasks.enrich_ioc_vt": {"queue": "enrichment"},
     },
     beat_schedule={
-        # Collection is on-demand: a hunt run pulls fresh data from sources
-        # itself via _resolve_entries(), so no recurring auto-collection.
+        # Source collection scheduler (polling-interval based).
         "dispatch-due-connector-runs": {
             "task": "backend.tasks.dispatch_due_connector_runs",
             "schedule": settings.collection_scheduler_interval_seconds,
+        },
+        # Midnight refresh: force one collection pass daily for all active
+        # sources so source_data/search/vectorization are refreshed even when
+        # source polling intervals are large.
+        "dispatch-midnight-collection-runs": {
+            "task": "backend.tasks.dispatch_midnight_collection_jobs",
+            "schedule": crontab(hour=0, minute=0),
         },
         "daily-postgres-backup": {
             "task": "backend.tasks.run_backup",

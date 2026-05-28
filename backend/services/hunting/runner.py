@@ -14,6 +14,7 @@ from backend.models.enums import JobStatus, JobType, ReportStatus, ReportType, S
 from backend.models.article import Article, ArticleHuntLink
 from backend.models.hunting_job import HuntingJob
 from backend.models.ioc import IoC
+from backend.models.source_data import SourceData
 from backend.models.report import Report
 from backend.models.source import Source
 from backend.models.threat import Threat
@@ -556,10 +557,109 @@ async def _persist_articles_and_links(
         return []
 
 
+async def _persist_source_data_entries(session, entries: list[dict], notes: list[str]) -> dict[str, int]:
+    """Persist source items into source_data with duplicate protection.
+
+    Dedup happens at three layers:
+      1) in-batch key dedup before touching the DB,
+      2) pre-check against existing rows (normalizing NULL pub_date -> ""),
+      3) DB-level ON CONFLICT DO NOTHING on the unique source_data key.
+    """
+    now = datetime.now(timezone.utc)
+    seen_keys: set[tuple[str, str, str, str]] = set()
+    rows: list[dict] = []
+
+    for entry in entries:
+        source_id = entry.get("source_id")
+        if source_id is None:
+            continue
+
+        link = str(entry.get("link") or "").strip()
+        title = str(entry.get("title") or "").strip() or "(untitled)"
+        # Normalize missing publication dates to empty string so duplicates are
+        # consistently comparable even when legacy rows stored NULL.
+        pub_date = str(entry.get("published_at") or entry.get("pub_date") or "").strip()
+        description = str(entry.get("content") or entry.get("description") or "").strip() or None
+
+        dedup_key = (str(source_id), link, title, pub_date)
+        if dedup_key in seen_keys:
+            continue
+        seen_keys.add(dedup_key)
+
+        rows.append({
+            "id": _uuid_mod.uuid4(),
+            "source_id": source_id,
+            "link": link,
+            "title": title,
+            "pub_date": pub_date,
+            "description": description,
+            "fetched_at": now,
+        })
+
+    if not rows:
+        return {"source_data_saved": 0, "source_data_duplicates": 0}
+
+    source_ids = list({row["source_id"] for row in rows})
+    links = list({row["link"] for row in rows})
+    titles = list({row["title"] for row in rows})
+
+    existing = (
+        await session.execute(
+            select(SourceData.source_id, SourceData.link, SourceData.title, SourceData.pub_date).where(
+                SourceData.source_id.in_(source_ids),
+                SourceData.link.in_(links),
+                SourceData.title.in_(titles),
+            )
+        )
+    ).all()
+    existing_keys = {
+        (str(row.source_id), str(row.link or ""), str(row.title or ""), str(row.pub_date or "").strip())
+        for row in existing
+    }
+
+    to_insert: list[dict] = []
+    pre_skipped = 0
+    for row in rows:
+        key = (
+            str(row["source_id"]),
+            str(row["link"] or ""),
+            str(row["title"] or ""),
+            str(row["pub_date"] or "").strip(),
+        )
+        if key in existing_keys:
+            pre_skipped += 1
+            continue
+        to_insert.append(row)
+
+    inserted = 0
+    if to_insert:
+        _BATCH = 1000
+        for i in range(0, len(to_insert), _BATCH):
+            result = await session.execute(
+                pg_insert(SourceData)
+                .values(to_insert[i : i + _BATCH])
+                .on_conflict_do_nothing(
+                    index_elements=[
+                        SourceData.source_id,
+                        SourceData.link,
+                        SourceData.title,
+                        SourceData.pub_date,
+                    ]
+                )
+            )
+            inserted += max(int(result.rowcount or 0), 0)
+
+    conflict_skipped = max(len(to_insert) - inserted, 0)
+    duplicates = pre_skipped + conflict_skipped
+    notes.append(f"source_data: saved {inserted} item(s), skipped {duplicates} duplicate(s)")
+    return {"source_data_saved": inserted, "source_data_duplicates": duplicates}
+
+
 async def _run_collection_job(job: HuntingJob, session, entries: list[dict[str, str]], notes: list[str]) -> None:
     # Persist full article text into the knowledge base before any other
     # uncommitted work exists in this session (self-committing, best-effort).
     await _persist_articles_and_links(job, session, entries, notes)
+    source_data_summary = await _persist_source_data_entries(session, entries, notes)
 
     extract_targets = list(job.params.get("extract_targets") or [])
     allowed_types = _build_allowed_ioc_types(extract_targets)
@@ -576,7 +676,7 @@ async def _run_collection_job(job: HuntingJob, session, entries: list[dict[str, 
 
     deduplicated_iocs = _deduplicate_iocs(raw_iocs)
     inserted, updated = await _upsert_iocs(session, deduplicated_iocs)
-    sync_summary: dict = {"iocs_updated_existing": updated}
+    sync_summary: dict = {"iocs_updated_existing": updated, **source_data_summary}
 
     # Record m2m link for every IoC this hunt touched (new + re-extracted),
     # so the "IoCs from this hunt" view stays accurate as IoCs are reused.
@@ -654,6 +754,7 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
     # Persist full article text into the knowledge base before other
     # uncommitted work exists in this session (self-committing, best-effort).
     await _persist_articles_and_links(job, session, entries, notes)
+    source_data_summary = await _persist_source_data_entries(session, entries, notes)
 
     base_theme = str(job.params.get("theme") or "threat activity").strip() or "threat activity"
     focus_categories = list(job.params.get("focus_categories") or [])
@@ -684,7 +785,7 @@ async def _run_full_hunt_job(job: HuntingJob, session, entries: list[dict[str, s
     await _link_iocs_to_hunt(session, job.id, touched_ids)
     correlation_iocs = await _load_iocs_by_ids(session, touched_ids)
 
-    sync_summary: dict = {"iocs_seen_before": updated}
+    sync_summary: dict = {"iocs_seen_before": updated, **source_data_summary}
 
     # MITRE techniques: use the merged list from _apply_hypothesis if multi,
     # otherwise the single technique from the chosen hypothesis, otherwise default.

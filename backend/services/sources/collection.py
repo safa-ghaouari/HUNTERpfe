@@ -96,6 +96,25 @@ try:
 except ImportError:
     _NEWSPAPER_AVAILABLE = False
 
+# Browser-like headers used only for article HTML scraping (not API calls).
+# Cloudflare and similar WAFs block obvious bot User-Agents like "HUNTER-Collector/0.3".
+_BROWSER_SCRAPE_HEADERS: dict[str, str] = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/125.0.0.0 Safari/537.36"
+    ),
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Accept-Encoding": "gzip, deflate, br",
+    "Connection": "keep-alive",
+    "Upgrade-Insecure-Requests": "1",
+    "Sec-Fetch-Dest": "document",
+    "Sec-Fetch-Mode": "navigate",
+    "Sec-Fetch-Site": "none",
+    "Sec-Fetch-User": "?1",
+}
+
 
 # ---------------------------------------------------------------------------
 # Shared HTTP helpers
@@ -179,14 +198,20 @@ def _make_ioc_dict(ioc_type: IocType, value: str, description: str = "") -> dict
 # ---------------------------------------------------------------------------
 
 def _scrape_article_with_newspaper(url: str) -> tuple[str, str]:
-    article = _NewspaperArticle(url, language="en", fetch_images=False)
+    article = _NewspaperArticle(
+        url,
+        language="en",
+        fetch_images=False,
+        browser_user_agent=_BROWSER_SCRAPE_HEADERS["User-Agent"],
+        headers=_BROWSER_SCRAPE_HEADERS,
+    )
     article.download()
     article.parse()
     return (article.title or "").strip(), (article.text or "").strip()[:_ARTICLE_TEXT_LIMIT]
 
 
 def _scrape_article_with_bs4(url: str, headers: dict[str, str]) -> tuple[str, str]:
-    html = _read_text_from_url(url, headers)
+    html = _read_text_from_url(url, _BROWSER_SCRAPE_HEADERS)
     soup = BeautifulSoup(html, "html.parser")
     title = (soup.title.get_text(" ", strip=True) if soup.title else "").strip()
     container = soup.find("article") or soup.find("main") or soup.body or soup

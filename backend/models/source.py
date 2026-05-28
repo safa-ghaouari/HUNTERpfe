@@ -107,6 +107,9 @@ class Source(Base):
     hunting_jobs: Mapped[list["HuntingJob"]] = relationship(  # noqa: F821
         "HuntingJob", back_populates="source", lazy="noload"
     )
+    source_data: Mapped[list["SourceData"]] = relationship(  # noqa: F821
+        "SourceData", back_populates="source", lazy="noload", cascade="all, delete-orphan"
+    )
     client: Mapped["Client | None"] = relationship(  # noqa: F821
         "Client", back_populates="sources", lazy="joined"
     )

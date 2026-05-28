@@ -84,18 +84,9 @@ async def soc_dashboard(
                 "created_at": r.created_at.isoformat(),
                 "started_at": r.started_at.isoformat() if r.started_at else None,
                 "finished_at": r.finished_at.isoformat() if r.finished_at else None,
-                "nlp_ran": bool(
-                    r.result_summary
-                    and isinstance(r.result_summary.get("nlp"), dict)
-                    and not r.result_summary["nlp"].get("error")
-                ),
                 # Surface the volumetric counters the Hunting Pipeline widget
-                # uses to display real "articles ingested" / "docs classified"
-                # numbers. Without these, the dashboard could only count jobs.
+                # uses to display the active operational phases.
                 "result_summary": {
-                    "items_processed":   (r.result_summary or {}).get("items_processed", 0),
-                    "sources_processed": (r.result_summary or {}).get("sources_processed", 0),
-                    "iocs_extracted":    (r.result_summary or {}).get("iocs_extracted", 0),
                     "alerts_created":    (r.result_summary or {}).get("alerts_created", 0),
                     "matched_assets":    (r.result_summary or {}).get("matched_assets", 0),
                     "logs_ingested":     (r.result_summary or {}).get("logs_ingested", 0),
