@@ -1,0 +1,82 @@
+@startuml
+' diagramme-cas-utilisation-hunter.puml
+!theme plain
+left to right direction
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName "Helvetica, sans-serif"
+skinparam defaultFontSize 12
+skinparam ArrowColor #1F2937
+skinparam ArrowFontColor #1F2937
+skinparam ArrowFontSize 11
+skinparam nodesep 35
+skinparam ranksep 35
+skinparam actor {
+  BackgroundColor #FFFFFF
+  BorderColor    #111827
+  FontColor      #111827
+}
+skinparam usecase {
+  BackgroundColor #FFFFFF
+  BorderColor    #111827
+  FontColor      #111827
+  RoundCorner    40
+}
+skinparam rectangle {
+  BackgroundColor #FFFFFF
+  BorderColor    #111827
+  FontColor      #111827
+  FontStyle      bold
+}
+caption Figure 2 : Diagramme de cas d'utilisation
+
+together {
+  actor "Client" as Client
+  actor "Analyste SOC" as Soc
+}
+Client -[hidden]down- Soc
+
+rectangle "Plateforme Threat Hunting" as Hunter {
+  top to bottom direction
+
+  usecase "Configurer le Hunt\nSources • Intervalle • Sévérité" as UC_CONFIG_HUNT
+  usecase "Consulter les rapports" as UC_VIEW_REPORTS
+  usecase "Consulter le Dashboard\nAlertes • IoCs • Historique" as UC_DASHBOARD
+  usecase "Recevoir les notifications" as UC_NOTIFICATIONS
+  usecase "S'authentifier" as UC_AUTH
+  usecase "Gérer les sources CTI / OSINT" as UC_MANAGE_SOURCES
+  usecase "Piloter collectes et Hunts\ncorrélation • alertes" as UC_HUNTS_ALERTS
+  usecase "Gérer clients, utilisateurs\net rôles" as UC_MANAGE_ACCESS
+  usecase "Paramétrer connecteurs\net secrets" as UC_CONNECTORS
+  usecase "Générer et publier\nles rapports" as UC_PUBLISH_REPORTS
+
+  UC_CONFIG_HUNT -[hidden]right- UC_VIEW_REPORTS
+  UC_CONFIG_HUNT -[hidden]down- UC_DASHBOARD
+  UC_DASHBOARD -[hidden]down- UC_NOTIFICATIONS
+  UC_NOTIFICATIONS -[hidden]down- UC_AUTH
+  UC_AUTH -[hidden]down- UC_MANAGE_SOURCES
+  UC_MANAGE_SOURCES -[hidden]down- UC_HUNTS_ALERTS
+  UC_HUNTS_ALERTS -[hidden]down- UC_MANAGE_ACCESS
+  UC_MANAGE_ACCESS -[hidden]down- UC_CONNECTORS
+  UC_CONNECTORS -[hidden]down- UC_PUBLISH_REPORTS
+}
+
+Client -[hidden]right- UC_AUTH
+Soc -[hidden]right- UC_MANAGE_SOURCES
+
+Client -[norank]-> UC_AUTH
+Client -[norank]-> UC_CONFIG_HUNT
+Client -[norank]-> UC_DASHBOARD
+Client -[norank]-> UC_VIEW_REPORTS
+Client -[norank]-> UC_NOTIFICATIONS
+
+Soc -[norank]-> UC_AUTH
+Soc -[norank]-> UC_MANAGE_SOURCES
+Soc -[norank]-> UC_HUNTS_ALERTS
+Soc -[norank]-> UC_MANAGE_ACCESS
+Soc -[norank]-> UC_CONNECTORS
+Soc -[norank]-> UC_PUBLISH_REPORTS
+
+UC_VIEW_REPORTS ..> UC_DASHBOARD : <<extend>>
+UC_PUBLISH_REPORTS ..> UC_HUNTS_ALERTS : <<include>>
+@enduml

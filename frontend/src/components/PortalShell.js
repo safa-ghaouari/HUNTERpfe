@@ -679,7 +679,7 @@ export default function PortalShell({ title, subtitle, role, user, items, active
         <div className="portal-shell">
           <aside className="portal-sidebar">
             <div className="portal-brand">
-              <div className="portal-brand__mark">H</div>
+              <img className="portal-brand__mark" src="/logo.png" alt="HUNTER" />
               <div>
                 <div className="portal-brand__title">HUNTER</div>
                 <div className="portal-brand__subtitle">Threat Intelligence Operations</div>

@@ -108,12 +108,8 @@ p { margin-bottom: 6pt; }
 
 .cover-brand-mark {
   width: 38pt; height: 38pt;
-  background: #0f172a;
-  color: #ffffff;
-  font-size: 20pt; font-weight: 800;
-  display: flex; align-items: center; justify-content: center;
-  border-radius: 4pt;
-  letter-spacing: -1pt;
+  object-fit: contain;
+  border-radius: 8pt;
 }
 
 .cover-brand-name {
@@ -433,7 +429,7 @@ p { margin-bottom: 6pt; }
 .detail-table td:last-child { color: #111827; }
 
 /* ─────────────────────────────────────────────────────────────────────────
-   AI SUMMARY BLOCK
+   SUMMARY BLOCK
    ───────────────────────────────────────────────────────────────────────── */
 .summary-prose {
   background: #f8fafc;
@@ -614,7 +610,7 @@ p { margin-bottom: 6pt; }
 
   <div class="cover-header">
     <div class="cover-brand">
-      <div class="cover-brand-mark">H</div>
+      <img class="cover-brand-mark" src="logo.png" alt="HUNTER"/>
       <div>
         <div class="cover-brand-name">HUNTER</div>
         <div class="cover-brand-sub">Threat Hunting Platform</div>
@@ -627,9 +623,9 @@ p { margin-bottom: 6pt; }
     <div class="cover-eyebrow">Threat Hunt Report</div>
     <div class="cover-title">{{ report.title }}</div>
     <div class="cover-subtitle">
-      Threat-intelligence collection, IoC extraction and correlation analysis
-      conducted for {{ client.name }} across the period
-      {{ period_start }} – {{ period_end }}.
+      Client-facing summary of confirmed findings, affected assets, and
+      recommended actions for {{ client.name }} across the period
+      {{ period_start }} - {{ period_end }}.
     </div>
 
     <hr class="cover-rule"/>
@@ -640,7 +636,7 @@ p { margin-bottom: 6pt; }
         <div class="cover-meta-value">{{ client.name }}</div>
       </div>
       <div class="cover-meta-row">
-        <div class="cover-meta-label">Hunt theme</div>
+        <div class="cover-meta-label">Assessment focus</div>
         <div class="cover-meta-value">{{ theme | title }}</div>
       </div>
       <div class="cover-meta-row">
@@ -670,9 +666,7 @@ p { margin-bottom: 6pt; }
 
   <div class="cover-footer">
     <div>
-      Report ID: <span class="mono">{{ report_id }}</span>
-      &nbsp;&middot;&nbsp;
-      Hunt: <span class="mono">{{ job_id }}</span>
+      Report reference: <span class="mono">{{ report_id }}</span>
     </div>
     <div>HUNTER Platform &middot; Generated {{ generated_at }}</div>
   </div>
@@ -688,49 +682,49 @@ p { margin-bottom: 6pt; }
     <span class="section-title">Executive Summary</span>
   </div>
 
-  {# 2 × 3 KPI grid — breathing room and grouped left-bars by tone #}
+  {# Client-facing KPI grid: impact and required action first. #}
   <div class="kpi-grid">
     <div class="kpi-row">
-      <div class="kpi-card is-info">
-        <div class="kpi-label">IoCs extracted</div>
-        <div class="kpi-value">{{ stats.iocs_total }}</div>
+      <div class="kpi-card {% if stats.global_risk in ('critical', 'high') %}is-critical{% elif stats.global_risk == 'medium' %}is-warning{% else %}is-success{% endif %}">
+        <div class="kpi-label">Overall risk</div>
+        <div class="kpi-value" style="font-size:18pt;">{{ stats.global_risk | upper }}</div>
       </div>
-      <div class="kpi-card is-critical">
-        <div class="kpi-label">Critical / High</div>
-        <div class="kpi-value">{{ stats.iocs_critical_high }}</div>
+      <div class="kpi-card {% if stats.action_priority in ('Immediate', 'High') %}is-warning{% else %}is-info{% endif %}">
+        <div class="kpi-label">Action priority</div>
+        <div class="kpi-value" style="font-size:18pt;">{{ stats.action_priority }}</div>
       </div>
       <div class="kpi-card is-warning">
-        <div class="kpi-label">Alerts raised</div>
+        <div class="kpi-label">Alerts to review</div>
         <div class="kpi-value">{{ stats.alerts_total }}</div>
       </div>
     </div>
     <div class="kpi-row">
       <div class="kpi-card is-neutral">
-        <div class="kpi-label">Assets impacted</div>
+        <div class="kpi-label">Affected assets</div>
         <div class="kpi-value">{{ stats.assets_impacted }}</div>
       </div>
-      <div class="kpi-card is-purple">
-        <div class="kpi-label">Sources processed</div>
-        <div class="kpi-value">{{ stats.sources_processed }}</div>
+      <div class="kpi-card is-critical">
+        <div class="kpi-label">Critical / high alerts</div>
+        <div class="kpi-value">{{ stats.critical_high_alerts }}</div>
       </div>
-      <div class="kpi-card is-success">
-        <div class="kpi-label">Items collected</div>
-        <div class="kpi-value">{{ stats.items_collected }}</div>
+      <div class="kpi-card is-info">
+        <div class="kpi-label">Correlation findings</div>
+        <div class="kpi-value">{{ stats.findings_total }}</div>
       </div>
     </div>
   </div>
 
-  {% if ai_summary %}
+  {% if client_summary %}
     <div class="summary-prose">
-      {{ ai_summary | markdown | safe }}
+      {{ client_summary | markdown | safe }}
     </div>
   {% endif %}
 
-  {% if stats.iocs_critical_high > 0 %}
+  {% if stats.critical_high_alerts > 0 %}
     <div class="callout callout-alert">
-      <strong>High-priority findings.</strong>
-      {{ stats.iocs_critical_high }} critical or high-severity indicator{{ '' if stats.iocs_critical_high == 1 else 's' }}
-      were identified during this hunt. Immediate review and containment actions are recommended.
+      <strong>Action required.</strong>
+      {{ stats.critical_high_alerts }} critical or high-severity alert{{ '' if stats.critical_high_alerts == 1 else 's' }}
+      require triage, containment decisions, and owner follow-up.
     </div>
   {% endif %}
 
@@ -743,266 +737,154 @@ p { margin-bottom: 6pt; }
       {% endif %}
     </div>
   {% endif %}
+
+  <div class="callout callout-warning">
+    <strong>Report snapshot.</strong>
+    This report reflects evidence available when it was generated on {{ generated_at }}.
+    New detections after that time should be reviewed in the live HUNTER portal or by regenerating the report.
+  </div>
 </div>
 
 
 {# ════════════════════════════════════════════════════════════════════════
-   2. HUNT DETAILS
+   2. REPORT SCOPE
    ════════════════════════════════════════════════════════════════════════ #}
 <div class="section">
   <div class="section-heading">
     <span class="section-number">02</span>
-    <span class="section-title">Hunt Details</span>
+    <span class="section-title">Report Scope</span>
   </div>
   <table class="detail-table">
-    <tr><td>Hunt theme</td>     <td>{{ theme | title }}</td></tr>
-    <tr><td>Client</td>         <td>{{ client.name }}</td></tr>
-    <tr><td>Period covered</td> <td>{{ period_start }} &mdash; {{ period_end }}</td></tr>
-    <tr><td>Generated at</td>   <td>{{ generated_at }}</td></tr>
-    <tr><td>Analyst</td>        <td>{{ analyst_email }}</td></tr>
-    <tr><td>Sources used</td>   <td>{{ stats.sources_processed }} active CTI source{{ '' if stats.sources_processed == 1 else 's' }}</td></tr>
-    <tr><td>Job identifier</td> <td class="mono">{{ job_id }}</td></tr>
-    <tr><td>Report identifier</td><td class="mono">{{ report_id }}</td></tr>
+    <tr><td>Client</td>          <td>{{ client.name }}</td></tr>
+    <tr><td>Assessment focus</td><td>{{ theme | title }}</td></tr>
+    <tr><td>Evidence window</td> <td>{{ period_start }} &mdash; {{ period_end }}</td></tr>
+    <tr><td>Snapshot time</td>   <td>{{ generated_at }}</td></tr>
+    <tr><td>Prepared by</td>     <td>{{ analyst_email }}</td></tr>
+    <tr><td>Report reference</td><td class="mono">{{ report_id }}</td></tr>
   </table>
 </div>
 
 
 {# ════════════════════════════════════════════════════════════════════════
-   3. IDENTIFIED THREATS
+   3. CLIENT IMPACT AND KEY DETECTIONS
    ════════════════════════════════════════════════════════════════════════ #}
-{% if threats %}
 <div class="section section-break">
   <div class="section-heading">
     <span class="section-number">03</span>
-    <span class="section-title">Identified Threats</span>
-  </div>
-
-  {% for threat in threats %}
-    <div class="threat-card">
-      <div class="threat-card-head">
-        <div>
-          <div class="threat-name">{{ threat.name }}</div>
-          <span class="badge badge-neutral" style="margin-top:3pt;">{{ threat.type.value | replace('_', ' ') | title }}</span>
-        </div>
-        <span class="badge badge-{{ threat.severity.value }}">{{ threat.severity.value | upper }}</span>
-      </div>
-
-      {% if threat.description %}
-        {# Markdown bold/italic + cap at ~320 chars so the threat card stays
-           compact. Full LLM analysis lives on page 2 (Executive Summary). #}
-        <div class="threat-desc">
-          {% set _desc = threat.description %}
-          {% if _desc | length > 320 %}
-            {{ (_desc[:320] ~ '…') | markdown | safe }}
-            <div style="margin-top: 4pt; font-size: 8pt; color: #64748b; font-style: italic;">
-              See Executive Summary for the full analysis.
-            </div>
-          {% else %}
-            {{ _desc | markdown | safe }}
-          {% endif %}
-        </div>
-      {% endif %}
-
-      {% if threat.mitre_techniques %}
-        <div class="threat-techniques">
-          <span class="label">MITRE ATT&amp;CK</span>
-          {% for technique in threat.mitre_techniques %}
-            <span class="badge badge-technique">{{ technique }}</span>
-          {% endfor %}
-        </div>
-      {% endif %}
-    </div>
-  {% endfor %}
-</div>
-{% endif %}
-
-
-{# ════════════════════════════════════════════════════════════════════════
-   4. AI / NLP ANALYSIS
-   ════════════════════════════════════════════════════════════════════════ #}
-{% if nlp %}
-<div class="section">
-  <div class="section-heading">
-    <span class="section-number">04</span>
-    <span class="section-title">AI / NLP Analysis</span>
-  </div>
-
-  <table class="detail-table">
-    {% if nlp.classification %}
-      {% set _conf_raw = nlp.classification.get('confidence', nlp.classification.get('score', 0)) %}
-      {% set _conf_pct = (_conf_raw * 100) | round | int %}
-      <tr>
-        <td>Classification</td>
-        <td>
-          <strong>{{ nlp.classification.label | title }}</strong>
-          {# Only expose confidence when the model is at least 50% sure;
-             low confidence numbers are noisy and look bad in client reports. #}
-          {% if _conf_pct >= 50 %}
-            <span style="color:#64748b;">({{ _conf_pct }}% confidence)</span>
-          {% endif %}
-        </td>
-      </tr>
-    {% endif %}
-    {% if nlp.ner_summary %}
-      <tr><td>Named entities</td><td>{{ nlp.ner_summary }}</td></tr>
-    {% endif %}
-    {% if nlp.cluster_count is defined %}
-      <tr>
-        <td>Threat clusters</td>
-        <td>{{ nlp.cluster_count }} cluster{{ '' if nlp.cluster_count == 1 else 's' }} identified</td>
-      </tr>
-    {% endif %}
-  </table>
-</div>
-{% endif %}
-
-
-{# ════════════════════════════════════════════════════════════════════════
-   5. INDICATORS OF COMPROMISE
-   ════════════════════════════════════════════════════════════════════════ #}
-<div class="section section-break">
-  <div class="section-heading">
-    <span class="section-number">05</span>
-    <span class="section-title">Indicators of Compromise</span>
-  </div>
-  {% if iocs %}
-    {# Sort by severity (critical/high first via alphabetical 'c' < 'h' < 'l' < 'm'
-       — but rank explicitly via a key) then confidence desc, then cap to 50. #}
-    {% set _sev_rank = {'critical': 0, 'high': 1, 'medium': 2, 'low': 3, 'info': 4} %}
-    {% set _iocs_sorted = iocs
-        | sort(attribute='confidence', reverse=true)
-        | sort(attribute='severity.value') %}
-    {% set _ioc_cap = 50 %}
-    {% set _iocs_shown = _iocs_sorted[:_ioc_cap] %}
-    {% set _ioc_total = iocs | length %}
-    {% set _by_type = {} %}
-    {% for i in iocs %}
-      {% if _by_type.update({i.type.value: _by_type.get(i.type.value, 0) + 1}) %}{% endif %}
-    {% endfor %}
-
-    <div class="section-sub">
-      <strong>{{ _ioc_total }}</strong> indicator{{ '' if _ioc_total == 1 else 's' }} extracted
-      &nbsp;&middot;&nbsp; Critical {{ iocs | selectattr('severity.value', 'equalto', 'critical') | list | length }}
-      &nbsp;&middot;&nbsp; High {{ iocs | selectattr('severity.value', 'equalto', 'high') | list | length }}
-      &nbsp;&middot;&nbsp; Medium {{ iocs | selectattr('severity.value', 'equalto', 'medium') | list | length }}
-      &nbsp;&middot;&nbsp; Low {{ iocs | selectattr('severity.value', 'equalto', 'low') | list | length }}
-    </div>
-
-    {# Per-type breakdown chips — quick at-a-glance for the client. #}
-    <div style="margin: 6pt 0 10pt; display: flex; flex-wrap: wrap; gap: 6pt;">
-      {% for _type, _count in _by_type.items() | sort(attribute=1, reverse=true) %}
-        <span class="badge badge-neutral" style="font-size: 8pt;">
-          {{ _type | upper }}&nbsp;<strong>{{ _count }}</strong>
-        </span>
-      {% endfor %}
-    </div>
-
-    {% if _ioc_total > _ioc_cap %}
-      <div class="callout callout-warning" style="margin-bottom: 8pt;">
-        Showing top <strong>{{ _ioc_cap }}</strong> indicators by severity and confidence.
-        The complete list of <strong>{{ _ioc_total }}</strong> IoCs is available via the
-        HUNTER platform (IoC search, API export, or the correlation drill-down).
-      </div>
-    {% endif %}
-
-    <table class="data-table ioc-table">
-      <thead>
-        <tr>
-          <th style="width:14mm;">Type</th>
-          <th>Value</th>
-          <th style="width:20mm;">Severity</th>
-          <th style="width:16mm;">TLP</th>
-          <th style="width:14mm;">Conf.</th>
-          <th style="width:22mm;">Source</th>
-          <th style="width:20mm;">First seen</th>
-        </tr>
-      </thead>
-      <tbody>
-      {% for ioc in _iocs_shown %}
-        {% set _val = ioc.value_normalized or '' %}
-        <tr class="ioc-row">
-          <td><span class="badge badge-ioc">{{ ioc.type.value | upper }}</span></td>
-          <td class="col-value" title="{{ _val }}">
-            {% if _val | length > 72 %}{{ _val[:72] }}…{% else %}{{ _val }}{% endif %}
-          </td>
-          <td><span class="badge badge-{{ ioc.severity.value }}">{{ ioc.severity.value | upper }}</span></td>
-          <td><span class="badge badge-tlp-{{ ioc.tlp.value }}">TLP:{{ ioc.tlp.value | upper }}</span></td>
-          <td class="col-confidence">
-            <span class="{% if ioc.confidence >= 70 %}conf-high{% elif ioc.confidence >= 40 %}conf-medium{% else %}conf-low{% endif %}">
-              {{ ioc.confidence }}%
-            </span>
-          </td>
-          <td class="text-muted text-sm">{{ ioc.source_type }}</td>
-          <td class="text-muted text-sm">{{ ioc.first_seen_at.strftime('%Y-%m-%d') if ioc.first_seen_at else '—' }}</td>
-        </tr>
-      {% endfor %}
-      </tbody>
-    </table>
-  {% else %}
-    <div class="no-data">No indicators of compromise were extracted during this hunt.</div>
-  {% endif %}
-</div>
-
-
-{# ════════════════════════════════════════════════════════════════════════
-   6. ALERTS &amp; CORRELATIONS
-   ════════════════════════════════════════════════════════════════════════ #}
-<div class="section section-break">
-  <div class="section-heading">
-    <span class="section-number">06</span>
-    <span class="section-title">Alerts &amp; Correlations</span>
+    <span class="section-title">Client Impact</span>
   </div>
 
   {% if alerts %}
-    <table class="data-table">
-      <thead>
-        <tr>
-          <th>Title</th>
-          <th style="width:20mm;">Severity</th>
-          <th style="width:22mm;">Status</th>
-          <th style="width:24mm;">MITRE</th>
-          <th style="width:24mm;">Asset</th>
-          <th style="width:24mm;">Detected</th>
-        </tr>
-      </thead>
-      <tbody>
-      {% for alert in alerts %}
-        <tr>
-          <td style="color:#111827;">{{ alert.title }}</td>
-          <td><span class="badge badge-{{ alert.severity.value }}">{{ alert.severity.value | upper }}</span></td>
-          <td>
-            <span class="badge {% if alert.status.value == 'open' %}badge-high{% elif alert.status.value == 'investigating' %}badge-info{% elif alert.status.value in ('resolved','closed') %}badge-low{% else %}badge-neutral{% endif %}">
-              {{ alert.status.value | replace('_', ' ') | upper }}
-            </span>
-          </td>
-          <td>
-            {% if alert.mitre_technique_id %}
-              <span class="badge badge-technique">{{ alert.mitre_technique_id }}</span>
-            {% else %}
-              <span class="text-muted">&mdash;</span>
-            {% endif %}
-          </td>
-          <td class="mono text-sm">
-            {% if alert.asset %}{{ alert.asset.hostname | default('Unknown') }}{% else %}&mdash;{% endif %}
-          </td>
-          <td class="text-muted text-sm">{{ alert.created_at.strftime('%Y-%m-%d %H:%M') if alert.created_at else '—' }}</td>
-        </tr>
-      {% endfor %}
-      </tbody>
-    </table>
+    <div class="section-sub">
+      Prioritized detections that require client review. Internal collection and enrichment details are intentionally omitted from this view.
+    </div>
+    {% for alert in alerts[:8] %}
+      {% set _title = alert.title
+        | replace('IDENTITY COMPROMISE', 'Identity compromise')
+        | replace('unknown-asset', 'environment')
+        | replace('client environment', 'the client environment')
+      %}
+      <div class="threat-card">
+        <div class="threat-card-head">
+          <div class="threat-name">{{ _title }}</div>
+          <span class="badge badge-{{ alert.severity.value }}">{{ alert.severity.value | upper }}</span>
+        </div>
+        <table class="detail-table" style="margin-bottom:0;">
+          <tr>
+            <td>Scope</td>
+            <td>{% if alert.asset %}{{ alert.asset.hostname | default('Environment') }}{% else %}Environment{% endif %}</td>
+          </tr>
+          <tr>
+            <td>Status</td>
+            <td>{{ alert.status.value | replace('_', ' ') | title }}</td>
+          </tr>
+          <tr>
+            <td>Next step</td>
+            <td>
+              {% if alert.recommended_action %}
+                {{ alert.recommended_action }}
+              {% else %}
+                Triage, validate scope, and assign an owner.
+              {% endif %}
+            </td>
+          </tr>
+        </table>
+      </div>
+    {% endfor %}
+    {% if alerts | length > 8 %}
+      <div class="callout callout-warning">
+        Showing the first 8 detections by severity. The remaining {{ (alerts | length) - 8 }} alert{{ '' if ((alerts | length) - 8) == 1 else 's' }} remain available in the HUNTER portal.
+      </div>
+    {% endif %}
   {% else %}
-    <div class="no-data">No correlation alerts were generated for this hunt.</div>
+    <div class="no-data">No client-environment alerts were generated for this report snapshot.</div>
   {% endif %}
 </div>
 
 
 {# ════════════════════════════════════════════════════════════════════════
-   7. RECOMMENDATIONS
+   4. CORRELATION FINDINGS
+   Confirmed matches between collected intelligence and THIS client's own
+   telemetry — the heart of the threat hunt. No raw collected-IoC dump.
+   ════════════════════════════════════════════════════════════════════════ #}
+<div class="section section-break">
+  <div class="section-heading">
+    <span class="section-number">04</span>
+    <span class="section-title">Correlation Findings</span>
+  </div>
+
+  {% if correlations %}
+    <div class="section-sub">
+      Confirmed correlations between threat intelligence and {{ client.name }}'s telemetry,
+      ordered by risk score. These are the matches that warrant client investigation.
+    </div>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th style="width:18mm;">Severity</th>
+          <th>Matched value</th>
+          <th style="width:24mm;">Match type</th>
+          <th style="width:30mm;">Affected asset</th>
+          <th style="width:14mm;">Risk</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for finding in correlations[:40] %}
+        {% set _sev = (finding.severity or 'medium') | lower %}
+        {% set _val = finding.matched_value or '' %}
+        <tr>
+          <td><span class="badge badge-{{ _sev }}">{{ _sev | upper }}</span></td>
+          <td class="col-value" title="{{ _val }}">
+            {% if _val | length > 60 %}{{ _val[:60] }}…{% else %}{{ _val }}{% endif %}
+          </td>
+          <td class="text-sm">{{ (finding.match_type or '—') | replace('_', ' ') }}</td>
+          <td class="text-sm">
+            {% if finding.asset and finding.asset.hostname %}{{ finding.asset.hostname }}{% else %}Environment{% endif %}
+          </td>
+          <td class="col-confidence">{{ finding.risk_score or 0 }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% if correlations | length > 40 %}
+      <div class="callout callout-warning">
+        Showing the top 40 correlation findings by risk score. The remaining
+        {{ (correlations | length) - 40 }} remain available in the HUNTER portal.
+      </div>
+    {% endif %}
+  {% else %}
+    <div class="no-data">No correlation findings were confirmed against the client environment for this hunt.</div>
+  {% endif %}
+</div>
+
+
+{# ════════════════════════════════════════════════════════════════════════
+   5. RECOMMENDATIONS
    ════════════════════════════════════════════════════════════════════════ #}
 <div class="section">
   <div class="section-heading">
-    <span class="section-number">07</span>
-    <span class="section-title">Recommendations</span>
+    <span class="section-number">05</span>
+    <span class="section-title">Recommended Actions</span>
   </div>
 
   {% if recommendations %}
@@ -1027,11 +909,9 @@ p { margin-bottom: 6pt; }
    DISCLAIMER
    ════════════════════════════════════════════════════════════════════════ #}
 <div class="disclaimer">
-  Automatically generated by the HUNTER Threat Hunting Platform. Indicators
-  were collected from open-source and subscribed CTI feeds, processed through
-  the platform's IoC extraction and NLP pipeline, and correlated against the
-  client environment. Findings should be reviewed by a qualified analyst before
-  remediation. Classification: TLP:{{ tlp_value | upper }} — handle accordingly.
+  Generated by the HUNTER Threat Hunting Platform from evidence available at
+  the report snapshot time. Findings should be reviewed by a qualified analyst
+  before remediation. Classification: TLP:{{ tlp_value | upper }} - handle accordingly.
 </div>
 
 </body>

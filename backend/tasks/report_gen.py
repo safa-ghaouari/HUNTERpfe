@@ -24,6 +24,7 @@ from sqlalchemy.orm import selectinload
 from backend.db.database import AsyncSessionLocal
 from backend.models.associations import hunt_ioc_links
 from backend.models.alert import Alert
+from backend.models.correlation import CorrelationFinding
 from backend.models.enums import JobStatus, JobType, ReportStatus, Severity
 from backend.models.hunting_job import HuntingJob
 from backend.models.ioc import IoC
@@ -206,6 +207,10 @@ async def generate_report_pdf(report_id: UUID, job_id: UUID) -> bytes:
         if report is None:
             raise ValueError(f"Report {report_id} not found")
 
+        # Build the structured client-facing snapshot before rendering. This
+        # keeps the PDF, review metadata, and report_sections aligned.
+        await populate_report_content(session, report)
+
         # Load IoCs for the job, sorted by severity
         iocs_stmt = (
             select(IoC)
@@ -230,12 +235,28 @@ async def generate_report_pdf(report_id: UUID, job_id: UUID) -> bytes:
         alerts_stmt = (
             select(Alert)
             .where(Alert.hunting_job_id == job_id)
-            .options(selectinload(Alert.asset))
+            .options(selectinload(Alert.asset), selectinload(Alert.iocs))
         )
         alerts: list[Alert] = list(
             (await session.execute(alerts_stmt)).scalars().all()
         )
         alerts.sort(key=lambda a: _SEVERITY_ORDER.get(a.severity.value, 99))
+
+        # Load correlation findings for this client + hunt. These are the
+        # confirmed matches between collected intelligence and the client's own
+        # telemetry — the core of a client-facing threat-hunt report.
+        correlations_stmt = (
+            select(CorrelationFinding)
+            .where(
+                CorrelationFinding.client_id == report.client_id,
+                CorrelationFinding.hunt_id == job_id,
+            )
+            .options(selectinload(CorrelationFinding.asset))
+            .order_by(CorrelationFinding.risk_score.desc())
+        )
+        correlations: list[CorrelationFinding] = list(
+            (await session.execute(correlations_stmt)).scalars().all()
+        )
 
         # Load threats for the job
         threats_stmt = (
@@ -246,18 +267,51 @@ async def generate_report_pdf(report_id: UUID, job_id: UUID) -> bytes:
             (await session.execute(threats_stmt)).scalars().all()
         )
 
-        # Build stats
-        crit_high = sum(1 for i in iocs if i.severity.value in ("critical", "high"))
+        # Build client-facing stats. Internal pipeline counters stay available
+        # in the database, but the PDF leads with impact and actionability.
+        crit_high_iocs = sum(1 for i in iocs if i.severity.value in ("critical", "high"))
+        critical_alerts = sum(1 for a in alerts if a.severity.value == "critical")
+        high_alerts = sum(1 for a in alerts if a.severity.value == "high")
+        critical_high_alerts = critical_alerts + high_alerts
         result = report.hunting_job.result_summary or {}
         nlp_data = result.get("nlp", {})
+        risk_summary = report.risk_summary or {}
+        global_risk = str(risk_summary.get("global_risk_level") or "").lower()
+        if not global_risk:
+            if critical_alerts:
+                global_risk = "critical"
+            elif high_alerts:
+                global_risk = "high"
+            elif alerts:
+                global_risk = "medium"
+            else:
+                global_risk = "low"
+        if global_risk == "critical":
+            action_priority = "Immediate"
+        elif global_risk == "high":
+            action_priority = "High"
+        elif alerts:
+            action_priority = "Planned"
+        else:
+            action_priority = "Monitor"
 
         stats = {
-            "iocs_total":         len(iocs),
-            "iocs_critical_high": crit_high,
-            "alerts_total":       len(alerts),
-            "assets_impacted":    result.get("matched_assets", 0),
-            "sources_processed":  result.get("sources_processed", 0),
-            "items_collected":    result.get("items_processed", 0),
+            "iocs_total":           len(iocs),
+            "iocs_critical_high":   crit_high_iocs,
+            "alerts_total":         len(alerts),
+            "critical_alerts":      critical_alerts,
+            "high_alerts":          high_alerts,
+            "critical_high_alerts": critical_high_alerts,
+            "assets_impacted":      result.get("matched_assets", 0),
+            "findings_total":       len(correlations) or risk_summary.get(
+                "correlation_findings",
+                result.get("correlation_findings_total", 0),
+            ),
+            "global_risk":          global_risk,
+            "action_priority":      action_priority,
+            # Kept for appendix/scope footnotes only.
+            "sources_processed":    result.get("sources_processed", 0),
+            "items_collected":      result.get("items_processed", 0),
         }
 
         # AI summary — stored under nlp.rag.summary
@@ -325,11 +379,15 @@ async def generate_report_pdf(report_id: UUID, job_id: UUID) -> bytes:
             "period_end":   _period_end.strftime("%d %B %Y"),
             "iocs":         iocs,
             "alerts":       alerts,
+            "correlations": correlations,
             "threats":      threats,
             "stats":        stats,
             "ai_summary":   ai_summary,
             "nlp":          nlp_ctx if nlp_ctx else None,
-            "recommendations": _build_recommendations(iocs, alerts, threats),
+            "client_summary": report.executive_summary,
+            "technical_summary": report.technical_summary,
+            "risk_summary": risk_summary,
+            "recommendations": report.recommendations or _build_recommendations(iocs, alerts, threats),
         }
 
         # Render PDF in thread (WeasyPrint is synchronous/CPU-bound)
@@ -348,7 +406,6 @@ async def generate_report_pdf(report_id: UUID, job_id: UUID) -> bytes:
         report.status = ReportStatus.READY
         report.minio_object_key = object_key
         report.file_size_bytes = len(pdf_bytes)
-        await populate_report_content(session, report)
         report.review_status = "generated"
         await session.commit()
 

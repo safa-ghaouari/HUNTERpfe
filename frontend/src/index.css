@@ -112,11 +112,8 @@ code { font-family: "IBM Plex Mono", monospace; font-size: .9em; }
   border-bottom: 1px solid var(--border);
 }
 .portal-brand__mark {
-  width: 34px; height: 34px; border-radius: 9px;
-  background: linear-gradient(135deg, var(--teal), #00a080);
-  display: flex; align-items: center; justify-content: center;
-  font-family: "Space Grotesk", sans-serif; font-weight: 700;
-  font-size: .95rem; color: #fff; flex-shrink: 0;
+  width: 44px; height: 44px; border-radius: 11px;
+  object-fit: contain; flex-shrink: 0;
 }
 .portal-brand__title {
   font-family: "Space Grotesk", sans-serif; font-weight: 700;

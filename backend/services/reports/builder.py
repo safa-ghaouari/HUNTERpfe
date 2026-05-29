@@ -60,6 +60,22 @@ _CATEGORY_LABELS = {
     "other": "Other correlation",
 }
 
+_PUBLIC_MATCH_LABELS = {
+    "identity_compromise": "identity-risk detection",
+    "mitre_technique": "MITRE technique detection",
+    "pattern_match": "attack-pattern detection",
+    "sigma": "Sigma detection",
+    "ip": "network indicator",
+    "domain": "domain indicator",
+    "url": "URL indicator",
+    "hash": "file hash indicator",
+    "md5": "file hash indicator",
+    "sha1": "file hash indicator",
+    "sha256": "file hash indicator",
+    "email": "email indicator",
+    "cve": "vulnerability indicator",
+}
+
 
 def _correlation_category(match_type: Any) -> str:
     mt = str(match_type or "").strip().lower()
@@ -74,6 +90,23 @@ def _correlation_category(match_type: Any) -> str:
     if mt in _IOC_MATCH_TYPES:
         return "ioc"
     return "other"
+
+
+def _public_match_label(match_type: Any) -> str:
+    return _PUBLIC_MATCH_LABELS.get(str(match_type or "").strip().lower(), "security finding")
+
+
+def _clean_public_text(text: str | None) -> str:
+    if not text:
+        return ""
+    return (
+        str(text)
+        .replace("IDENTITY COMPROMISE", "Identity compromise")
+        .replace("unknown-asset", "environment")
+        .replace("127.0.0.1", "the affected host")
+        .replace("client environment", "the client environment")
+        .replace("the the client environment", "the client environment")
+    )
 
 
 def _top_severity(values: list[str]) -> str:
@@ -116,10 +149,12 @@ async def build_report_content(session: AsyncSession, report: Report) -> dict[st
     sigma_matches = await _load_sigma_matches(session, report)
     direct_enrichments = await _load_direct_enrichments(session, report)
 
+    hunt_result = hunt.result_summary or {} if hunt else {}
     alert_severities = [_severity(alert.severity) for alert in alerts]
     finding_severities = [_severity(finding.severity) for finding in findings]
     global_risk = _top_severity(alert_severities + finding_severities)
     max_risk_score = max([int(f.risk_score or 0) for f in findings] + [0])
+    ioc_scope_count = int(hunt_result.get("iocs_linked_total") or len(iocs) or 0)
 
     # Correlation breakdown by type — IoC overlap is only ONE kind of evidence.
     correlation_breakdown = Counter(_correlation_category(f.match_type) for f in findings)
@@ -133,24 +168,25 @@ async def build_report_content(session: AsyncSession, report: Report) -> dict[st
 
     recommendations = _build_recommendations(findings, alerts, vulnerabilities, assets)
     executive_summary = (
-        f"{client.name} has {len(findings)} correlation finding(s), {len(alerts)} alert(s), "
-        f"and {len(assets)} impacted asset(s) in this report scope. "
-        f"The current global risk level is {global_risk}."
+        f"{client.name} is assessed at {global_risk} risk for this hunt window. "
+        f"The report scope contains {len(alerts)} alert(s), {len(findings)} confirmed correlation finding(s), "
+        f"and {len(assets)} impacted asset(s)."
     )
     if len(findings) and ioc_findings == 0 and non_ioc_findings:
         executive_summary += (
-            f" Note: there were 0 IoC matches, but {non_ioc_findings} behavioral, "
-            "MITRE-technique and/or pattern correlation finding(s) were identified — "
-            "investigation value remains high despite no OSINT IoC overlap."
+            " No direct external IoC overlap was found in client telemetry; the detections are based on "
+            f"{non_ioc_findings} behavioral, identity, MITRE-technique and/or attack-pattern finding(s)."
         )
     technical_summary = (
-        f"Report scope contains {len(iocs)} IoC(s), {len(sigma_matches)} Sigma match(es), "
-        f"{len(vulnerabilities)} vulnerability finding(s), and {len(direct_enrichments)} direct enrichment result(s). "
-        f"Correlation breakdown: {correlation_line}."
+        f"Evidence reviewed for this hunt includes {ioc_scope_count} collected indicator(s), "
+        f"{len(alerts)} alert(s), {len(findings)} correlation finding(s), "
+        f"{len(sigma_matches)} Sigma match(es), and {len(vulnerabilities)} vulnerability finding(s). "
+        f"Finding categories: {correlation_line}."
     )
     risk_summary = {
         "global_risk_level": global_risk,
         "max_risk_score": max_risk_score,
+        "iocs_total": ioc_scope_count,
         "correlation_findings": len(findings),
         "correlation_breakdown": {k: int(correlation_breakdown.get(k, 0)) for k in _CATEGORY_ORDER if correlation_breakdown.get(k)},
         "alerts": len(alerts),
@@ -170,6 +206,7 @@ async def build_report_content(session: AsyncSession, report: Report) -> dict[st
                     "global_risk_level": global_risk,
                     "alerts": len(alerts),
                     "findings": len(findings),
+                    "iocs_total": ioc_scope_count,
                     "assets_impacted": len(assets),
                     "top_recommendations": [item["title"] for item in recommendations[:5]],
                 }
@@ -187,8 +224,8 @@ async def build_report_content(session: AsyncSession, report: Report) -> dict[st
                     "period_end": _value(report.period_end),
                     "job_type": _value(getattr(hunt, "type", None)) if hunt else None,
                     "job_status": _value(getattr(hunt, "status", None)) if hunt else None,
-                    "sources_processed": (hunt.result_summary or {}).get("sources_processed") if hunt else None,
-                    "items_processed": (hunt.result_summary or {}).get("items_processed") if hunt else None,
+                    "sources_processed": hunt_result.get("sources_processed") if hunt else None,
+                    "items_processed": hunt_result.get("items_processed") if hunt else None,
                 }
             ],
         ),
@@ -198,7 +235,7 @@ async def build_report_content(session: AsyncSession, report: Report) -> dict[st
             items=[
                 {
                     "threat_category": (hunt.result_summary or {}).get("theme") if hunt else None,
-                    "related_iocs": len(iocs),
+                    "related_iocs": ioc_scope_count,
                     "confidence": _average([ioc.confidence for ioc in iocs]),
                 }
             ],
@@ -549,11 +586,12 @@ def _build_recommendations(
 
     for finding in findings[:10]:
         if finding.recommendation:
+            label = _public_match_label(finding.match_type)
             recommendations.append(
                 {
                     "priority": 1 if finding.severity in {"critical", "high"} else 2,
-                    "title": f"Respond to {finding.match_type} match {finding.matched_value}",
-                    "body": finding.recommendation,
+                    "title": _clean_public_text(f"Investigate {label}: {finding.matched_value}"),
+                    "body": _clean_public_text(finding.recommendation),
                 }
             )
 
@@ -562,8 +600,8 @@ def _build_recommendations(
             recommendations.append(
                 {
                     "priority": 1 if _severity(alert.severity) in {"critical", "high"} else 2,
-                    "title": f"Triage alert: {alert.title}",
-                    "body": alert.recommended_action,
+                    "title": _clean_public_text(f"Review detection: {alert.title}"),
+                    "body": _clean_public_text(alert.recommended_action),
                 }
             )
 
@@ -602,13 +640,16 @@ def _build_recommendations(
 
     deduped: list[dict[str, Any]] = []
     seen: set[tuple[str, str]] = set()
+    seen_bodies: set[str] = set()
     for item in recommendations:
         key = (item["title"], item["body"])
-        if key in seen:
+        body_key = str(item["body"]).strip().lower()
+        if key in seen or body_key in seen_bodies:
             continue
         seen.add(key)
+        seen_bodies.add(body_key)
         deduped.append(item)
-    return sorted(deduped, key=lambda item: item["priority"])[:20]
+    return sorted(deduped, key=lambda item: item["priority"])[:10]
 
 
 def _average(values: list[int]) -> int | None:

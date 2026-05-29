@@ -109,9 +109,7 @@ export default function HunterLandingPage() {
       <header className="hl-header">
         <div className="hl-header__inner">
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <div className="hl-logo-mark">
-              <ShieldCheck size={24} />
-            </div>
+            <img className="hl-logo-mark" src="/logo.png" alt="HUNTER" />
             <div>
               <p style={{ margin: 0, fontSize: 18, fontWeight: 700, letterSpacing: "0.05em" }}>
                 HUNTER

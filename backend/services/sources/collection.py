@@ -23,6 +23,11 @@ _ABUSE_CH_ITEM_LIMIT = 500   # URLhaus CSV has thousands of rows; take the fresh
 _STRUCTURED_IOC_LIMIT = 500  # per collection run for OTX / CIRCL structured extraction
 _CIRCL_EVENTS_TO_FETCH = 5  # most-recent MISP events to download from the CIRCL manifest
 _ARTICLE_TEXT_LIMIT = 12_000
+_RSS_FEED_CONTENT_HOSTS = {
+    "isc.sans.edu",
+    "bleepingcomputer.com",
+    "www.bleepingcomputer.com",
+}
 
 DEFAULT_ABUSE_CH_DATASET_URL = "https://urlhaus-api.abuse.ch/v2/files/exports/{auth_key}/recent.csv"
 PUBLIC_ABUSE_CH_RECENT_CSV_URL = "https://urlhaus.abuse.ch/downloads/csv_recent/"
@@ -211,7 +216,11 @@ def _scrape_article_with_newspaper(url: str) -> tuple[str, str]:
 
 
 def _scrape_article_with_bs4(url: str, headers: dict[str, str]) -> tuple[str, str]:
-    html = _read_text_from_url(url, _BROWSER_SCRAPE_HEADERS)
+    scrape_headers = dict(_BROWSER_SCRAPE_HEADERS)
+    for key in ("Authorization", "Auth-Key", "X-OTX-API-KEY"):
+        if headers.get(key):
+            scrape_headers[key] = headers[key]
+    html = _read_text_from_url(url, scrape_headers)
     soup = BeautifulSoup(html, "html.parser")
     title = (soup.title.get_text(" ", strip=True) if soup.title else "").strip()
     container = soup.find("article") or soup.find("main") or soup.body or soup
@@ -228,6 +237,19 @@ def _scrape_article_text(url: str, headers: dict[str, str]) -> tuple[str, str]:
         except Exception:
             pass
     return _scrape_article_with_bs4(url, headers)
+
+
+def _uses_feed_content_for_article(url: str) -> bool:
+    host = (urlparse(url).hostname or "").lower()
+    return host in _RSS_FEED_CONTENT_HOSTS
+
+
+def _http_status_from_exception(exc: Exception) -> int | None:
+    response = getattr(exc, "response", None)
+    status_code = getattr(response, "status_code", None)
+    if isinstance(status_code, int):
+        return status_code
+    return None
 
 
 def _clean_html_text(value: str | None) -> str:
@@ -262,17 +284,26 @@ def _collect_rss_entries(source: Source) -> tuple[list[dict], list[str]]:
     parsed_feed = feedparser.parse(payload)
     notes: list[str] = []
     entries: list[dict] = []
+    blocked_fallbacks = 0
+    unavailable_fallbacks = 0
 
     for feed_entry in parsed_feed.entries[:_RSS_ITEM_LIMIT]:
         title = str(feed_entry.get("title") or source.name).strip()
         link = str(feed_entry.get("link") or "").strip()
         summary = _clean_html_text(feed_entry.get("summary") or feed_entry.get("description"))
         article_title, article_body = "", ""
-        if link:
+        if link and not _uses_feed_content_for_article(link):
             try:
                 article_title, article_body = _scrape_article_text(link, headers)
             except Exception as exc:
-                notes.append(f"article scrape failed for '{link}': {exc}")
+                status_code = _http_status_from_exception(exc)
+                if status_code in {401, 403}:
+                    blocked_fallbacks += 1
+                else:
+                    unavailable_fallbacks += 1
+                    logger.debug("RSS article scrape fallback for %s: %s", link, exc)
+        elif link:
+            blocked_fallbacks += 1
 
         content = "\n".join(p for p in [title, summary, article_title, article_body, link] if p).strip()
         if not content:
@@ -286,6 +317,17 @@ def _collect_rss_entries(source: Source) -> tuple[list[dict], list[str]]:
             "content": content,
             "published_at": _parse_feed_datetime(feed_entry),
         })
+
+    if blocked_fallbacks:
+        notes.append(
+            f"RSS article body fallback used for {blocked_fallbacks} item(s) after full article access was blocked; "
+            "feed title/summary was stored instead"
+        )
+    if unavailable_fallbacks:
+        notes.append(
+            f"RSS article body fallback used for {unavailable_fallbacks} item(s) after full article scraping was unavailable; "
+            "feed title/summary was stored instead"
+        )
 
     return entries, notes
 

@@ -183,7 +183,7 @@ async def test_report_builder_loads_hunt_linked_reused_iocs(db_session, admin_us
     content = await build_report_content(db_session, report)
     ioc_section = next(section for section in content["report_sections"] if section["key"] == "iocs_detected")
 
-    assert "Report scope contains 1 IoC" in content["technical_summary"]
+    assert "Evidence reviewed for this hunt includes 1 collected indicator" in content["technical_summary"]
     assert ioc_section["items"][0]["value"] == "reused.example.test"
 
 

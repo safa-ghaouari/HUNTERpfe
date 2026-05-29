@@ -2,7 +2,6 @@ import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
-  ShieldCheck,
   Mail,
   Lock,
   Eye,
@@ -108,9 +107,7 @@ export default function Login() {
       <header className="hs-header">
         <div className="hs-header__inner">
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <div className="hs-logo-mark">
-              <ShieldCheck size={24} />
-            </div>
+            <img className="hs-logo-mark" src="/logo.png" alt="HUNTER" />
             <div>
               <p style={{ margin: 0, fontSize: 18, fontWeight: 700, letterSpacing: "0.05em" }}>
                 HUNTER
@@ -187,7 +184,7 @@ export default function Login() {
               <div className="hs-card__body">
                 <div className="hs-card-header">
                   <div className="hs-card-icon">
-                    <ShieldCheck size={32} />
+                    <img src="/logo.png" alt="HUNTER" style={{ width: 52, height: 52, objectFit: "contain" }} />
                   </div>
                   <h2 className="hs-card-title">Sign in to HUNTER</h2>
                   <p className="hs-card-sub">Enter your credentials to continue</p>
