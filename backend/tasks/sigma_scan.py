@@ -30,10 +30,17 @@ from backend.models.alert import Alert
 from backend.models.asset import Asset
 from backend.models.client import Client
 from backend.models.enums import AlertStatus, AssetCriticality, AssetType
+from backend.models.sigma import SigmaExecution, SigmaMatch
 from backend.services.correlation import _get_or_create_asset
-from backend.services.deduplication import alert_fingerprint
+from backend.services.deduplication import alert_fingerprint, sigma_match_fingerprint
 from backend.services.email_service import notify_alert_created
-from backend.services.sigma.runner import run_sigma_rules_for_client
+from backend.services.mitre.mapping import sanitize_evidence
+from backend.services.sigma.runner import (
+    _SIGMA_RULES_DIR,
+    _load_compiled_rules,
+    run_sigma_rules_for_client,
+)
+from backend.services.sigma.service import _parse_es_timestamp, import_sigma_rule
 from backend.tasks.celery_app import celery_app
 from backend.tasks.loop_runner import run_async
 
@@ -64,6 +71,159 @@ def _asset_type_from_source(hit_source: dict) -> AssetType:
         return AssetType.OTHER
 
 
+# ── DB persistence of the Sigma run (audit trail + report evidence) ─────────────
+
+async def _resolve_asset_for_hit(session: AsyncSession, client_id: UUID, es_hit: dict):
+    """Best-effort asset resolution for a Sigma hit (idempotent, never raises)."""
+    src = es_hit.get("_source", {}) or {}
+    try:
+        return await _get_or_create_asset(
+            session,
+            client_id=client_id,
+            hostname=src.get("hostname"),
+            ip_address=src.get("ip_address"),
+            asset_type_value=src.get("asset_type"),
+            os_value=src.get("os"),
+        )
+    except Exception:
+        return None
+
+
+async def _persist_sigma_run(
+    session: AsyncSession,
+    *,
+    client_id: UUID,
+    hunting_job_id: UUID | None,
+    sigma_hits: list[dict],
+) -> None:
+    """Mirror a completed file-runner scan into the DB tables.
+
+    The on-disk Sigma engine remains the source of truth for detection; this
+    records the run as SigmaRule / SigmaExecution / SigmaMatch rows so the
+    report's Sigma Evidence section and an auditable execution history are
+    populated. Best-effort: callers wrap this so persistence never breaks the
+    alert pipeline.
+    """
+    compiled = _load_compiled_rules()
+    if not compiled:
+        return
+
+    # 1. Upsert the on-disk YAML rules into the DB and map Sigma YAML id -> row.
+    #    Sigma YAML often has a `date:` field that PyYAML parses into a Python
+    #    date — not JSON-serializable for the JSONB columns — so round-trip
+    #    through json (default=str) to coerce dates/datetimes to strings first.
+    import json
+
+    import yaml as _yaml
+
+    rule_map = {}
+    for path in sorted(_SIGMA_RULES_DIR.glob("*.yml")):
+        try:
+            parsed = _yaml.safe_load(path.read_text(encoding="utf-8"))
+            json_safe = json.loads(json.dumps(parsed, default=str))
+            sigma_rule, _ = await import_sigma_rule(session, rule=json_safe)
+            rule_map[sigma_rule.rule_id] = sigma_rule
+            await session.flush()
+        except Exception:
+            logger.warning("Sigma rule import failed for %s", path.name, exc_info=True)
+
+    # 2. Group this scan's hits by Sigma YAML rule id.
+    hits_by_rule: dict[str, list[dict]] = {}
+    for hit_entry in sigma_hits:
+        hits_by_rule.setdefault(str(hit_entry["rule_id"]), []).append(hit_entry)
+
+    now = datetime.now(timezone.utc)
+
+    # Dedup policy — scope-aware and idempotent:
+    #   - Always dedup within this single run (a rule can return the same event
+    #     more than once).
+    #   - Also dedup against prior matches *of the same scope*: a hunt run dedups
+    #     against earlier matches for the SAME hunt, the periodic background scan
+    #     dedups against the non-hunt pool. This keeps each distinct hunt's
+    #     evidence (so the hunt-scoped report populates) while making re-runs
+    #     idempotent and stopping the 15-minute cycle from re-storing forever.
+    seen_fingerprints: set[str] = set()
+
+    # 3. One execution per rule that ran; one match row per (deduped) hit.
+    for entry in compiled:
+        sigma_rule = rule_map.get(str(entry["rule_id"]))
+        if sigma_rule is None:
+            continue
+
+        execution = SigmaExecution(
+            rule_id=sigma_rule.id,
+            client_id=client_id,
+            hunt_id=hunting_job_id,
+            status="success",
+            backend="elasticsearch",
+            query=entry.get("query"),
+            started_at=now,
+            finished_at=now,
+            matches_count=0,
+        )
+        session.add(execution)
+        await session.flush()
+
+        persisted = 0
+        for hit_entry in hits_by_rule.get(str(entry["rule_id"]), []):
+            es_hit = hit_entry.get("hit", {}) or {}
+            matched_at = _parse_es_timestamp(es_hit)
+            asset = await _resolve_asset_for_hit(session, client_id, es_hit)
+            asset_id = asset.id if asset else None
+
+            fingerprint = sigma_match_fingerprint(
+                client_id=client_id,
+                rule_id=sigma_rule.id,
+                event_id=es_hit.get("_id"),
+                asset_id=asset_id,
+                matched_at=matched_at,
+            )
+            if fingerprint in seen_fingerprints:
+                continue
+            seen_fingerprints.add(fingerprint)
+            scope_filter = (
+                SigmaExecution.hunt_id == hunting_job_id
+                if hunting_job_id is not None
+                else SigmaExecution.hunt_id.is_(None)
+            )
+            already = await session.execute(
+                select(SigmaMatch.id)
+                .join(SigmaExecution, SigmaExecution.id == SigmaMatch.execution_id)
+                .where(SigmaMatch.fingerprint == fingerprint, scope_filter)
+                .limit(1)
+            )
+            if already.scalar_one_or_none() is not None:
+                continue
+
+            session.add(
+                SigmaMatch(
+                    execution_id=execution.id,
+                    rule_id=sigma_rule.id,
+                    client_id=client_id,
+                    event_id=None,
+                    asset_id=asset_id,
+                    matched_at=matched_at,
+                    severity=sigma_rule.level
+                    or getattr(entry.get("severity"), "value", None),
+                    evidence={
+                        "rule_id": sigma_rule.rule_id,
+                        "title": sigma_rule.title,
+                        "mitre_techniques": sigma_rule.mitre_techniques,
+                        "backend": "elasticsearch",
+                        "es_index": es_hit.get("_index"),
+                        "es_doc_id": es_hit.get("_id"),
+                    },
+                    raw_match=sanitize_evidence(es_hit),
+                    fingerprint=fingerprint,
+                )
+            )
+            persisted += 1
+
+        execution.matches_count = persisted
+
+    await session.flush()
+
+
 # ── per-client scan ────────────────────────────────────────────────────────────
 
 async def _scan_client(
@@ -77,6 +237,19 @@ async def _scan_client(
     )
     if not sigma_hits:
         return 0
+
+    # Record the run (rules/executions/matches) for the audit trail and the
+    # report's Sigma Evidence section. Detection itself is unchanged — this is
+    # purely additive and must never break alert creation.
+    try:
+        await _persist_sigma_run(
+            session,
+            client_id=client.id,
+            hunting_job_id=hunting_job_id,
+            sigma_hits=sigma_hits,
+        )
+    except Exception:
+        logger.exception("Sigma run persistence failed for client %s", client.id)
 
     new_alerts = 0
     seen_fingerprints: set[str] = set()

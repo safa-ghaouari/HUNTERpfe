@@ -52,7 +52,7 @@ async def soc_dashboard(
     # Recent hunting jobs — scalar columns only, no relationship joins
     job_rows = (await session.execute(
         select(
-            HuntingJob.id, HuntingJob.type, HuntingJob.status,
+            HuntingJob.id, HuntingJob.client_id, HuntingJob.type, HuntingJob.status,
             HuntingJob.created_at, HuntingJob.started_at, HuntingJob.finished_at,
             HuntingJob.result_summary,
         )
@@ -79,6 +79,7 @@ async def soc_dashboard(
         "recent_jobs": [
             {
                 "id": str(r.id),
+                "client_id": str(r.client_id) if r.client_id else None,
                 "type": r.type.value,
                 "status": r.status.value,
                 "created_at": r.created_at.isoformat(),

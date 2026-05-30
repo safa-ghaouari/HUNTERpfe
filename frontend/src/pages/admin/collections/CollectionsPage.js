@@ -42,7 +42,6 @@ const SOURCE_OPTS = [
   { value: "circl",    label: "CIRCL" },
   { value: "abuse_ch", label: "Abuse.ch" },
   { value: "nvd",      label: "NIST NVD" },
-  { value: "manual",   label: "Manual" },
 ];
 const TYPE_OPTS  = Object.entries(IOC_LABEL).map(([v, l]) => ({ value: v, label: l }));
 const SEV_OPTS   = ["critical", "high", "medium", "low", "info"].map((v) => ({ value: v, label: tc(v) }));
@@ -120,15 +119,23 @@ export default function CollectionsPage() {
   // ── Trigger modal ───────────────────────────────────────────────────────
 
   const handleTrigger = async (e) => {
-    e.preventDefault();
+    if (e && typeof e.preventDefault === "function") e.preventDefault();
+    if (submitting) return;
     setSubmitting(true);
     try {
       await collections.create({
         source_id: triggerForm.source_id || undefined,
         seed_text: triggerForm.seed_text || undefined,
       });
-      toast("Collection job queued", "success");
+      // Collection runs asynchronously (it can take ~30–60s). Close the modal,
+      // reset the form, and surface the runs history so the queued job is
+      // immediately visible (pending → running → success) instead of looking
+      // like nothing happened.
+      toast("Collection job queued — running in the background", "success");
       setShowTrigger(false);
+      setTriggerForm({ source_id: "", seed_text: "" });
+      setShowHistory(true);
+      loadHistory();
       loadIocs(page);
     } catch (err) {
       toast(err.response?.data?.detail || "Failed to queue collection", "error");
@@ -311,7 +318,7 @@ export default function CollectionsPage() {
               <button type="button" className="portal-button portal-button--secondary" onClick={() => setShowTrigger(false)}>
                 Cancel
               </button>
-              <button type="submit" className="portal-button portal-button--primary" disabled={submitting}>
+              <button type="button" onClick={handleTrigger} className="portal-button portal-button--primary" disabled={submitting}>
                 {submitting ? "Queuing…" : "Trigger"}
               </button>
             </div>

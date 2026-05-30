@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import AdminLayout from "../../../components/layouts/AdminLayout";
 import {
@@ -274,7 +274,6 @@ function IntegrationsTab({ clientId }) {
   useEffect(() => { load(); }, [load]);
 
   const configured = data.filter((e) => e.configured);
-  const available  = data.filter((e) => !e.configured);
 
   return (
     <>
@@ -286,18 +285,6 @@ function IntegrationsTab({ clientId }) {
           </button>
         }
       >
-        <div
-          style={{
-            padding: ".75rem 1rem", marginBottom: "1rem", borderRadius: 6,
-            background: "var(--surface-2)", border: "1px solid var(--border)",
-            color: "var(--text-2)", fontSize: ".85rem", lineHeight: 1.5,
-          }}
-        >
-          Integrations are configured by the client in their own portal
-          (<code>/client/integrations</code>). The SOC analyst sees them here as
-          read-only and can select them when launching a hunt.
-        </div>
-
         {loading ? <LoadingState /> :
          error   ? <ErrorState label="Could not load integrations." detail={error} onRetry={load} /> :
          configured.length === 0 ? (
@@ -332,41 +319,44 @@ function IntegrationsTab({ clientId }) {
           />
          )}
       </Panel>
-
-      {available.length > 0 && !loading && !error && (
-        <Panel title={`${available.length} platform${available.length !== 1 ? "s" : ""} available but not configured`}>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: ".5rem" }}>
-            {available.map((entry) => (
-              <span
-                key={entry.platform}
-                style={{
-                  padding: ".25rem .6rem", borderRadius: 999,
-                  background: "var(--surface-2)", color: "var(--text-2)",
-                  border: "1px solid var(--border)", fontSize: ".8rem",
-                }}
-              >
-                {entry.display_name}
-              </span>
-            ))}
-          </div>
-        </Panel>
-      )}
     </>
   );
 }
 
 // ── Alerts tab ────────────────────────────────────────────────────────────────
 
+// Local-time YYYY-MM-DD key, matching what fdt() displays in the Created column,
+// so the date filter lines up with the dates the analyst actually sees.
+function localDateKey(value) {
+  if (!value) return "";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return String(value).slice(0, 10);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
 function AlertsTab({ clientId }) {
   const [list, setList]   = useState(null);
   const [error, setError] = useState("");
+  const [dateFilter, setDateFilter] = useState("");
+  const defaultedRef = useRef(false);
   const navigate = useNavigate();
 
   const load = useCallback(() => {
     setList(null);
     import("../../../api/alertsApi")
       .then((m) => m.alerts.list({ client_id: clientId, limit: 200 }))
-      .then((r) => { setList(r.data || []); setError(""); })
+      .then((r) => {
+        const rows = r.data || [];
+        setList(rows);
+        setError("");
+        // On first load, default to the most recent alert's day so the analyst
+        // sees a focused view instead of the whole backlog at once.
+        if (!defaultedRef.current && rows.length) {
+          const latest = rows.reduce((a, b) => ((a.created_at || "") > (b.created_at || "") ? a : b));
+          setDateFilter(localDateKey(latest.created_at));
+          defaultedRef.current = true;
+        }
+      })
       .catch((e) => setError(e.response?.data?.detail || "Failed to load alerts."));
   }, [clientId]);
 
@@ -374,24 +364,56 @@ function AlertsTab({ clientId }) {
 
   if (error) return <Panel title="Alerts"><ErrorState label="Could not load alerts." detail={error} onRetry={load} /></Panel>;
   if (list === null) return <Panel title="Alerts"><LoadingState /></Panel>;
-  if (list.length === 0) return <Panel title="Alerts"><EmptyState label="No alerts for this client." /></Panel>;
+
+  const filtered = dateFilter
+    ? list.filter((a) => localDateKey(a.created_at) === dateFilter)
+    : list;
+
+  const dateInputStyle = {
+    background: "var(--surface-2)", color: "var(--text-1)",
+    border: "1px solid var(--border)", borderRadius: 6,
+    padding: ".35rem .55rem", fontSize: ".82rem",
+  };
 
   return (
     <Panel
-      title={`Alerts (${list.length})`}
-      actions={<button className="portal-button portal-button--secondary portal-button--sm" onClick={load}>Refresh</button>}
+      title={`Alerts (${filtered.length}${dateFilter ? ` on ${dateFilter}` : ""})`}
+      actions={
+        <div style={{ display: "flex", alignItems: "center", gap: ".5rem" }}>
+          <input
+            type="date"
+            value={dateFilter}
+            onChange={(e) => setDateFilter(e.target.value)}
+            aria-label="Filter alerts by date"
+            style={dateInputStyle}
+          />
+          <button
+            className={`portal-button portal-button--sm ${dateFilter ? "portal-button--secondary" : "portal-button--primary"}`}
+            onClick={() => setDateFilter("")}
+          >
+            All dates
+          </button>
+          <button className="portal-button portal-button--secondary portal-button--sm" onClick={load}>Refresh</button>
+        </div>
+      }
     >
-      <DataTable
-        columns={[
-          { key: "title",     label: "Title",    render: (_v, a) => <span style={{ color: "var(--text-1)", fontWeight: 600 }}>{a.title || "—"}</span> },
-          { key: "severity",  label: "Severity", render: (_v, a) => <StatusPill tone={a.severity === "critical" ? "danger" : a.severity === "high" ? "warning" : "neutral"}>{a.severity}</StatusPill> },
-          { key: "status",    label: "Status",   render: (_v, a) => <StatusPill tone={a.status === "open" ? "warning" : a.status === "closed" ? "neutral" : "info"}>{a.status}</StatusPill> },
-          { key: "created_at", label: "Created", render: (_v, a) => <span style={{ fontSize: ".82rem", color: "var(--text-2)" }}>{fdt(a.created_at)}</span> },
-        ]}
-        rows={list}
-        rowKey={(a) => a.id}
-        onRowClick={(a) => navigate(`/admin/alerts/${a.id}`)}
-      />
+      {list.length === 0 ? (
+        <EmptyState label="No alerts for this client." />
+      ) : filtered.length === 0 ? (
+        <EmptyState label={`No alerts on ${dateFilter}.`} detail="Pick another date or choose “All dates”." />
+      ) : (
+        <DataTable
+          columns={[
+            { key: "title",     label: "Title",    render: (_v, a) => <span style={{ color: "var(--text-1)", fontWeight: 600 }}>{a.title || "—"}</span> },
+            { key: "severity",  label: "Severity", render: (_v, a) => <StatusPill tone={a.severity === "critical" ? "danger" : a.severity === "high" ? "warning" : "neutral"}>{a.severity}</StatusPill> },
+            { key: "status",    label: "Status",   render: (_v, a) => <StatusPill tone={a.status === "open" ? "warning" : a.status === "closed" ? "neutral" : "info"}>{a.status}</StatusPill> },
+            { key: "created_at", label: "Created", render: (_v, a) => <span style={{ fontSize: ".82rem", color: "var(--text-2)" }}>{fdt(a.created_at)}</span> },
+          ]}
+          rows={filtered}
+          rowKey={(a) => a.id}
+          onRowClick={(a) => navigate(`/admin/alerts/${a.id}`)}
+        />
+      )}
     </Panel>
   );
 }
@@ -424,11 +446,14 @@ function ReportsTab({ clientId }) {
     >
       <DataTable
         columns={[
-          { key: "title",       label: "Title",   render: (r) => <span style={{ color: "var(--text-1)", fontWeight: 600 }}>{r.title || "—"}</span> },
-          { key: "report_type", label: "Type",    render: (r) => <span style={{ fontSize: ".82rem", color: "var(--text-2)" }}>{tc(r.report_type)}</span> },
-          { key: "status",      label: "Status",  render: (r) => <StatusPill tone={r.status === "ready" ? "success" : r.status === "failed" ? "danger" : "info"}>{r.status}</StatusPill> },
-          { key: "period_end",  label: "Period",  render: (r) => <span style={{ fontSize: ".82rem", color: "var(--text-2)" }}>{r.period_start} → {r.period_end}</span> },
-          { key: "created_at",  label: "Created", render: (r) => <span style={{ fontSize: ".82rem", color: "var(--text-2)" }}>{fdt(r.created_at)}</span> },
+          { key: "title",       label: "Title",   render: (_v, r) => <span style={{ color: "var(--text-1)", fontWeight: 600 }}>{r.title || "—"}</span> },
+          { key: "report_type", label: "Type",    render: (_v, r) => <span style={{ fontSize: ".82rem", color: "var(--text-2)" }}>{tc(r.report_type)}</span> },
+          { key: "status",      label: "Status",  render: (_v, r) => {
+            const s = String(r.status || "").toLowerCase();
+            return <StatusPill tone={s === "ready" ? "success" : s === "failed" ? "danger" : "info"}>{r.status || "—"}</StatusPill>;
+          } },
+          { key: "period_end",  label: "Period",  render: (_v, r) => <span style={{ fontSize: ".82rem", color: "var(--text-2)" }}>{r.period_start ? `${r.period_start} → ${r.period_end}` : "—"}</span> },
+          { key: "created_at",  label: "Created", render: (_v, r) => <span style={{ fontSize: ".82rem", color: "var(--text-2)" }}>{fdt(r.created_at)}</span> },
         ]}
         rows={list}
         rowKey={(r) => r.id}

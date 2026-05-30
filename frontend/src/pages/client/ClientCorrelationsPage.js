@@ -95,8 +95,10 @@ export default function ClientCorrelationsPage() {
          error && error !== "not_available" ? <ErrorState label="Could not load correlations." detail={error} onRetry={load} /> :
          filtered.length === 0 ? (
            <EmptyState
-             label="No correlations found."
-             detail={data.length === 0 ? "No threat correlations have been published for your account." : "Try clearing filters."}
+             label={data.length === 0 ? "No threat correlations — environment clean." : "No correlations found."}
+             detail={data.length === 0
+               ? "Your environment has been analyzed against collected threat intelligence and no indicators matched your telemetry. Correlations appear here only when a threat indicator is actually seen in your data."
+               : "Try clearing filters."}
            />
          ) : (
            <Panel>

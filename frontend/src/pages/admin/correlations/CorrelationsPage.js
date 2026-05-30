@@ -8,6 +8,7 @@ import {
 import CorrelationSeverityBadge from "../../../components/correlations/CorrelationSeverityBadge";
 import RiskScoreBadge from "../../../components/correlations/RiskScoreBadge";
 import { correlations } from "../../../api/correlationApi";
+import { hunting } from "../../../api/huntsApi";
 
 function fdt(v) { return v ? new Date(v).toLocaleString() : "—"; }
 
@@ -47,6 +48,11 @@ export default function CorrelationsPage() {
   const huntIdParam   = searchParams.get("hunt_id");
   const clientIdParam = searchParams.get("client_id");
 
+  // When scoped to a hunt that produced no findings, we load the hunt's own
+  // result_summary so the empty state can prove the hunt actually RAN and
+  // searched the client's data (vs. looking like it never executed).
+  const [huntSummary, setHuntSummary] = useState(null);
+
   const load = useCallback(() => {
     setLoading(true);
     const params = {};
@@ -62,6 +68,15 @@ export default function CorrelationsPage() {
   }, [severity, matchType, huntIdParam, clientIdParam]);
 
   useEffect(() => { load(); }, [load]);
+
+  // Fetch the hunt's result_summary only when scoped to a hunt, so we can show
+  // its real run stats in the no-findings state.
+  useEffect(() => {
+    if (!huntIdParam) { setHuntSummary(null); return; }
+    hunting.get(huntIdParam)
+      .then((r) => setHuntSummary(r.data?.result_summary || null))
+      .catch(() => setHuntSummary(null));
+  }, [huntIdParam]);
 
   const filtered = data.filter((c) => {
     if (!search) return true;
@@ -95,10 +110,14 @@ export default function CorrelationsPage() {
         {loading ? <LoadingState /> :
          error   ? <ErrorState label="Could not load correlations." detail={error} onRetry={load} /> :
          filtered.length === 0 ? (
-           <EmptyState
-             label="No correlations found."
-             detail={data.length === 0 ? "Run a hunt or correlation job to see findings here." : "Try clearing filters."}
-           />
+           huntIdParam && data.length === 0 && huntSummary ? (
+             <NoMatchPanel summary={huntSummary} huntId={huntIdParam} />
+           ) : (
+             <EmptyState
+               label="No correlations found."
+               detail={data.length === 0 ? "Run a hunt or correlation job to see findings here." : "Try clearing filters."}
+             />
+           )
          ) : (
            <Panel>
              <DataTable
@@ -122,5 +141,47 @@ export default function CorrelationsPage() {
          )}
       </div>
     </AdminLayout>
+  );
+}
+
+/**
+ * Shown when a hunt-scoped Correlations view has zero findings. Reads the
+ * hunt's real result_summary so a clean environment is clearly distinguished
+ * from "correlation never ran". No fabricated data — all numbers come from the
+ * hunt job itself.
+ */
+function NoMatchPanel({ summary, huntId }) {
+  const iocs    = summary.correlation_iocs ?? summary.iocs_extracted ?? 0;
+  const ingested = summary.logs_ingested ?? 0;
+  const items   = summary.items_processed ?? 0;
+  const reason  = summary.correlation_zero_match_reason || summary.zero_match_reason;
+  const iocTypes = summary.correlation_ioc_types || {};
+  const typeList = Object.entries(iocTypes).map(([t, n]) => `${n} ${t.toUpperCase()}`).join(", ");
+
+  return (
+    <Panel>
+      <div style={{ padding: "1.25rem 1.5rem" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: ".6rem", marginBottom: ".6rem" }}>
+          <span style={{ fontSize: "1.1rem" }}>✓</span>
+          <strong style={{ fontSize: "1.02rem" }}>Correlation ran — no matches.</strong>
+        </div>
+        <p style={{ margin: "0 0 .9rem", color: "var(--text-muted, #94a3b8)", lineHeight: 1.5 }}>
+          This hunt executed and searched the client&apos;s telemetry; none of the
+          collected indicators overlapped the environment. An empty result here means
+          the environment looks clean for this hypothesis — not that correlation failed to run.
+        </p>
+        <ul style={{ margin: 0, paddingLeft: "1.1rem", lineHeight: 1.7, fontSize: ".9rem" }}>
+          <li><strong>{iocs}</strong> indicator(s) correlated{typeList ? <> ({typeList})</> : null}</li>
+          <li><strong>{ingested}</strong> client log record(s) ingested · <strong>{items}</strong> intel item(s) processed</li>
+          <li><strong>0</strong> finding(s) created</li>
+          {reason ? (
+            <li style={{ color: "var(--text-muted, #94a3b8)" }}>Reason: {reason}</li>
+          ) : null}
+        </ul>
+        <div style={{ marginTop: ".9rem", fontSize: ".82rem", color: "var(--text-muted, #94a3b8)" }}>
+          Hunt {String(huntId).slice(0, 8)}…
+        </div>
+      </div>
+    </Panel>
   );
 }

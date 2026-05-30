@@ -751,13 +751,6 @@ export default function PortalShell({ title, subtitle, role, user, items, active
               </div>
 
               <div className="topbar-right">
-<div className="topbar-search" aria-hidden="true">
-                  <span className="topbar-search-icon">
-                    <Icon name="search" size={12} color="currentColor" />
-                  </span>
-                  <input readOnly value="" placeholder="Search..." />
-                </div>
-
                 <div ref={bellRef} style={{ position: "relative" }}>
                   <button
                     className="topbar-bell"

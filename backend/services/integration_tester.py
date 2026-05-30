@@ -161,11 +161,47 @@ def _probe_openvas(config: dict, secrets: dict) -> tuple[bool, str]:
 
 
 def _probe_wazuh(config: dict, secrets: dict) -> tuple[bool, str]:
-    """GET to the Wazuh API root — any HTTP response means reachable."""
+    """Probe the Wazuh management API AND the Indexer where alerts actually live.
+
+    The management API (55000) has no alerts endpoint — hunts read alerts from
+    the Wazuh Indexer (OpenSearch, 9200). A green check therefore must validate
+    the Indexer, otherwise it falsely implies hunts will collect data.
+    """
     url = config.get("url") or ""
     if not url:
         return False, "Manager URL is not configured."
-    return _http_probe(url)
+    verify = bool(config.get("verify_tls", False))
+    api_ok, api_msg = _http_probe(url, verify_ssl=verify)
+
+    indexer_url = (config.get("indexer_url") or "").strip().rstrip("/")
+    if not indexer_url:
+        return api_ok, (
+            f"Manager API: {api_msg} — but no Indexer URL is set, so hunts will "
+            "collect 0 alerts. Add the Indexer URL (port 9200)."
+        )
+
+    iu = secrets.get("indexer_username") or secrets.get("username") or ""
+    ip = secrets.get("indexer_password") or secrets.get("password") or ""
+    try:
+        resp = requests.get(
+            f"{indexer_url}/_cluster/health",
+            auth=(iu, ip) if iu and ip else None,
+            timeout=8,
+            verify=verify,
+        )
+    except requests.exceptions.SSLError as exc:
+        return False, f"Manager API OK; Indexer TLS error: {exc}"
+    except Exception as exc:
+        return False, f"Manager API OK ({api_msg}); but Indexer at {indexer_url} is unreachable: {exc}"
+
+    if resp.status_code == 200:
+        return True, f"Manager API OK and Indexer reachable (HTTP 200) — alert collection ready."
+    if resp.status_code in (401, 403):
+        return False, (
+            f"Manager API OK, but Indexer auth failed (HTTP {resp.status_code}) — "
+            "check the Indexer Username/Password."
+        )
+    return True, f"Manager API OK; Indexer responded HTTP {resp.status_code}."
 
 
 def _probe_elastic(config: dict, secrets: dict) -> tuple[bool, str]:

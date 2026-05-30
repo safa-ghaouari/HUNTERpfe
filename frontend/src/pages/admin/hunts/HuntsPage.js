@@ -29,15 +29,6 @@ const STATUS_OPTS = [
   { value: "cancelled", label: "Cancelled" },
 ];
 
-const TYPE_OPTS = [
-  { value: "",            label: "All types" },
-  { value: "full_hunt",   label: "Full hunt" },
-  { value: "collection",  label: "Collection" },
-  { value: "nlp",         label: "NLP" },
-  { value: "correlation", label: "Correlation" },
-  { value: "report_gen",  label: "Report gen" },
-];
-
 export default function HuntsPage() {
   const navigate = useNavigate();
 
@@ -46,14 +37,12 @@ export default function HuntsPage() {
   const [loading, setLoading]   = useState(true);
   const [error, setError]       = useState("");
   const [statusFilter, setStatusFilter] = useState("");
-  const [typeFilter, setTypeFilter]     = useState("");
   const [search, setSearch]             = useState("");
 
   const load = useCallback(() => {
     setLoading(true);
     const params = {};
     if (statusFilter) params.status = statusFilter;
-    if (typeFilter)   params.type   = typeFilter;
 
     Promise.all([
       hunts.list(params),
@@ -68,7 +57,7 @@ export default function HuntsPage() {
       })
       .catch((e) => setError(e.response?.data?.detail || "Failed to load hunts."))
       .finally(() => setLoading(false));
-  }, [statusFilter, typeFilter]);
+  }, [statusFilter]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -93,12 +82,6 @@ export default function HuntsPage() {
           actions={
             <div style={{ display: "flex", gap: ".6rem" }}>
               <button
-                className="portal-button portal-button--secondary"
-                onClick={() => navigate("/admin/hunts/new")}
-              >
-                Manual hunt
-              </button>
-              <button
                 className="portal-button portal-button--primary"
                 onClick={() => navigate("/admin/launch")}
               >
@@ -111,7 +94,6 @@ export default function HuntsPage() {
         <div style={{ display: "flex", gap: ".75rem", flexWrap: "wrap", marginBottom: ".5rem" }}>
           <SearchBar value={search} onChange={setSearch} placeholder="Search hunts…" />
           <FilterSelect value={statusFilter} onChange={setStatusFilter} options={STATUS_OPTS} placeholder="Status" />
-          <FilterSelect value={typeFilter}   onChange={setTypeFilter}   options={TYPE_OPTS}   placeholder="Type" />
           <button className="portal-button portal-button--secondary portal-button--sm" onClick={load}>
             Refresh
           </button>
