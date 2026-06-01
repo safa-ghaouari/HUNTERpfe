@@ -23,7 +23,7 @@ import smtplib
 from email.message import EmailMessage
 from types import SimpleNamespace
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.config import settings
@@ -187,6 +187,39 @@ async def notify_hunt_summary(session: AsyncSession, job) -> None:
         if not recipient:
             logger.warning("ALERT_NOTIFICATION_EMAIL not set; skipping hunt summary email")
             return
+
+        # ── Idempotency guard ────────────────────────────────────────────────
+        # Claim the notification slot with a single atomic UPDATE so that
+        # concurrent or repeated invocations for the same job (double dispatch,
+        # Celery retry, re-run after transient failure) cannot produce duplicate
+        # inbox entries.  The UPDATE succeeds—and returns the row—only when the
+        # flag is not yet set; a no-op UPDATE means another caller already sent.
+        job_id = getattr(job, "id", None)
+        if job_id is not None:
+            claimed = (
+                await session.execute(
+                    text(
+                        "UPDATE hunting_jobs"
+                        " SET result_summary = jsonb_set("
+                        "   coalesce(result_summary, '{}'),"
+                        "   '{notification_sent}',"
+                        "   'true'::jsonb,"
+                        "   true"
+                        " )"
+                        " WHERE id = :job_id"
+                        " AND coalesce(result_summary->>'notification_sent', 'false') != 'true'"
+                        " RETURNING id"
+                    ),
+                    {"job_id": str(job_id)},
+                )
+            ).scalar_one_or_none()
+            await session.commit()
+            if claimed is None:
+                logger.info(
+                    "Hunt summary email already sent for job %s; skipping duplicate",
+                    job_id,
+                )
+                return
 
         rs = job.result_summary or {}
         status = getattr(getattr(job, "status", None), "value", getattr(job, "status", "unknown"))
