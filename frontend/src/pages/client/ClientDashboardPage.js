@@ -7,7 +7,7 @@ import {
 
 import ClientLayout from "../../components/layouts/ClientLayout";
 import {
-  EmptyState, ErrorState, LoadingState, Panel, PortalPageHeader, StatCard,
+  EmptyState, ErrorState, Icon, LoadingState, Panel,
 } from "../../components/PortalShell";
 import { alerts } from "../../api/alertsApi";
 import { reports } from "../../api/reportsApi";
@@ -65,35 +65,29 @@ function startOfRange(days) {
 function tcase(s) {
   return String(s || "").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
-
-// ── MTTR (Mean Time To Resolution) ──────────────────────────────────────────
-// resolved = alerts with both created_at and triage_closed_at set.
-// Returns { mttrMs, count, prettyLabel } where mttrMs is the mean in ms.
-function computeMttr(alertList) {
-  const resolved = alertList.filter(
-    (a) => a.created_at && a.triage_closed_at,
-  );
-  if (resolved.length === 0) return { mttrMs: null, count: 0, prettyLabel: "—" };
-
-  const sumMs = resolved.reduce((acc, a) => {
-    const created = new Date(a.created_at).getTime();
-    const closed  = new Date(a.triage_closed_at).getTime();
-    return acc + Math.max(0, closed - created);
-  }, 0);
-  const mttrMs = sumMs / resolved.length;
-  return { mttrMs, count: resolved.length, prettyLabel: prettyDuration(mttrMs) };
+function compact(n) {
+  if (n == null) return "—";
+  if (n < 1000) return String(n);
+  if (n < 1_000_000) return `${(n / 1000).toFixed(1).replace(/\.0$/, "")}k`;
+  return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
 }
 
-function prettyDuration(ms) {
-  if (ms == null || !Number.isFinite(ms)) return "—";
-  const sec = ms / 1000;
-  if (sec < 60)        return `${Math.round(sec)}s`;
-  const min = sec / 60;
-  if (min < 60)        return `${min.toFixed(1)} min`;
-  const hr  = min / 60;
-  if (hr  < 24)        return `${hr.toFixed(1)} h`;
-  const day = hr  / 24;
-  return `${day.toFixed(1)} d`;
+function ClientKpiCard({ label, value, detail, icon, tone = "cyan", onClick }) {
+  return (
+    <button
+      type="button"
+      className={`soc-card soc-kpi soc-kpi--${tone}`}
+      onClick={onClick}
+      aria-label={`Open ${label}`}
+    >
+      <div className="soc-kpi__top">
+        <span>{label}</span>
+        <Icon name={icon} size={17} />
+      </div>
+      <div className="soc-kpi__value">{value}</div>
+      <div className="soc-kpi__sub">{detail}</div>
+    </button>
+  );
 }
 
 // ── Chart data builders ──────────────────────────────────────────────────────
@@ -204,7 +198,6 @@ export default function ClientDashboardPage() {
   const openAlerts     = inRange.filter((a) => a.status === "open").length;
   const criticalAlerts = inRange.filter((a) => a.severity === "critical").length;
   const latestReport   = reportData && reportData.length ? reportData[0] : null;
-  const mttr           = useMemo(() => computeMttr(inRange), [inRange]);
   const recommendations = useMemo(() => {
     if (!allAlerts) return [];
     return allAlerts
@@ -220,75 +213,68 @@ export default function ClientDashboardPage() {
 
   return (
     <ClientLayout>
-      <div className="portal-page-grid">
-        <PortalPageHeader
-          eyebrow="Client Portal"
-          title="Security Overview"
-          subtitle="Your current security posture"
-          actions={
-            <div style={{ display: "flex", gap: ".4rem", alignItems: "center", flexWrap: "wrap" }}>
-              <div role="group" aria-label="Time range" style={{ display: "inline-flex", borderRadius: ".4rem", overflow: "hidden", border: "1px solid var(--border)" }}>
-                {RANGE_OPTS.map((opt) => (
-                  <button
-                    key={opt.value}
-                    onClick={() => setDays(opt.value)}
-                    className="portal-button portal-button--sm"
-                    style={{
-                      borderRadius: 0, border: "none",
-                      background: days === opt.value ? "var(--accent)" : "var(--surface-2)",
-                      color: days === opt.value ? "white" : "var(--text-1)",
-                      fontWeight: days === opt.value ? 600 : 400,
-                    }}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-              <button className="portal-button portal-button--secondary portal-button--sm" onClick={load} disabled={loading}>
-                {loading ? "…" : "Refresh"}
-              </button>
+      <div className="portal-page-grid soc-overview">
+        <section className="soc-hero">
+          <div>
+            <div className="soc-eyebrow">Client Security Center</div>
+            <h1>Security Overview</h1>
+            <p>Your current security posture and latest SOC activity.</p>
+          </div>
+          <div className="soc-hero__actions">
+            <div className="client-soc-range" role="group" aria-label="Time range">
+              {RANGE_OPTS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  className={`soc-pill${days === opt.value ? " is-active" : ""}`}
+                  onClick={() => setDays(opt.value)}
+                  aria-pressed={days === opt.value}
+                >
+                  {opt.label}
+                </button>
+              ))}
             </div>
-          }
-        />
+            <button type="button" className="soc-btn" onClick={load} disabled={loading}>
+              {loading ? "Refreshing..." : "Refresh"}
+            </button>
+          </div>
+        </section>
 
         {/* ── Stat cards ───────────────────────────────────────────────────── */}
-        <div className="stats-grid">
-          <StatCard
+        <section className="soc-grid soc-kpis client-soc-kpis">
+          <ClientKpiCard
             label={`Open Alerts (${days}d)`}
-            value={loading ? "…" : openAlerts}
-            tone={criticalAlerts > 0 ? "red" : "teal"}
+            value={loading ? "..." : compact(openAlerts)}
+            tone={criticalAlerts > 0 ? "red" : "cyan"}
             detail={errors.alerts ? "Unavailable" : `${criticalAlerts} critical`}
+            icon="alerts"
+            onClick={() => navigate("/client/alerts")}
           />
-          <StatCard
+          <ClientKpiCard
             label={`Total Alerts (${days}d)`}
-            value={loading ? "…" : inRange.length}
-            tone="teal"
+            value={loading ? "..." : compact(inRange.length)}
+            tone="cyan"
             detail={errors.alerts ? "Unavailable" : "Across all severities"}
+            icon="dashboard"
+            onClick={() => navigate("/client/alerts")}
           />
-          <StatCard
+          <ClientKpiCard
             label="Published Reports"
-            value={loading ? "…" : (reportData ? reportData.length : "—")}
-            tone="teal"
+            value={loading ? "..." : (reportData ? compact(reportData.length) : "—")}
+            tone="purple"
             detail={errors.reports ? "Unavailable" : (latestReport ? `Latest: ${fdt(latestReport.published_at).slice(0, 10)}` : "No reports")}
+            icon="reports"
+            onClick={() => navigate("/client/reports")}
           />
-          <StatCard
+          <ClientKpiCard
             label="Recommendations"
-            value={loading ? "…" : recommendations.length}
+            value={loading ? "..." : compact(recommendations.length)}
             tone="amber"
             detail="From open alerts"
+            icon="iocs"
+            onClick={() => navigate("/client/recommendations")}
           />
-          <StatCard
-            label={`MTTR (${days}d)`}
-            value={loading ? "…" : mttr.prettyLabel}
-            tone="teal"
-            detail={
-              errors.alerts ? "Unavailable"
-              : mttr.count === 0
-                ? "No resolved alerts yet"
-                : `Across ${mttr.count} resolved alert${mttr.count === 1 ? "" : "s"}`
-            }
-          />
-        </div>
+        </section>
 
         {/* ── Charts row 1: volume + severity ─────────────────────────────── */}
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 2fr) minmax(0, 1fr)", gap: "1rem" }}>

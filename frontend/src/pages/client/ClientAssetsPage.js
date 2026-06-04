@@ -104,7 +104,6 @@ export default function ClientAssetsPage() {
                  { key: "hostname",    label: "Asset",       render: (_, row) => assetLabel(row) },
                  { key: "ip_address",  label: "IP",          render: (v) => v || "—" },
                  { key: "asset_type",  label: "Type",        render: (v) => tc(v) },
-                 { key: "os",          label: "OS",          render: (v) => v || "—" },
                  { key: "criticality", label: "Criticality", render: (v) => <StatusPill tone={criticalityTone(v)}>{tc(v)}</StatusPill> },
                  { key: "last_seen",   label: "Last seen",   render: (_, row) => fdt(lastSeen(row)) },
                ]}

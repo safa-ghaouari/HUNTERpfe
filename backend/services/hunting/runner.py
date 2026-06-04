@@ -1554,3 +1554,50 @@ async def run_hunting_job(job_id: UUID) -> None:
         # One summary email per hunt (replaces per-alert emails). Best-effort.
         from backend.services.email_service import notify_hunt_summary
         await notify_hunt_summary(session, final_job)
+
+        # In-app notification for the client when their hunt completes. Best-effort:
+        # never let a notification failure affect the hunt outcome.
+        try:
+            if final_status == JobStatus.SUCCESS:
+                from backend.services.notifications.service import notify_all_soc, notify_client_users
+
+                rs = final_job.result_summary or {}
+                alerts_raised = int(rs.get("alerts_created", 0) or 0)
+                theme = rs.get("theme") or (final_job.params or {}).get("theme") or "threat hunt"
+
+                if final_job.client_id is not None:
+                    if alerts_raised > 0:
+                        await notify_client_users(
+                            session,
+                            client_id=final_job.client_id,
+                            title=f"{alerts_raised} new alert(s) from your threat hunt",
+                            message=(
+                                f"A {theme} hunt completed and raised {alerts_raised} alert(s) "
+                                "for your environment. Review them in Alerts."
+                            ),
+                            notification_type="alert",
+                            severity="high",
+                        )
+                    else:
+                        await notify_client_users(
+                            session,
+                            client_id=final_job.client_id,
+                            title="Threat hunt completed",
+                            message=f"A {theme} hunt completed for your environment with no new alerts.",
+                            notification_type="info",
+                            severity="low",
+                        )
+
+                # Surface hunts that raised alerts to the SOC team's bell.
+                if alerts_raised > 0:
+                    await notify_all_soc(
+                        session,
+                        title=f"Hunt raised {alerts_raised} alert(s)",
+                        message=f"A {theme} hunt completed and raised {alerts_raised} alert(s) for triage.",
+                        notification_type="alert",
+                        severity="high",
+                        client_id=final_job.client_id,
+                    )
+                await session.commit()
+        except Exception:
+            pass

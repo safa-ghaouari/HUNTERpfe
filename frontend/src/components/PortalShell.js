@@ -628,25 +628,31 @@ export default function PortalShell({ title, subtitle, role, user, items, active
     };
   }, [role]);
 
-  // ── Open alerts (count + list for the topbar bell panel) ────────────────────
+  // ── Bell panel: notifications (report published, critical events) + open alerts ─
   const [openAlerts, setOpenAlerts] = useState([]);
+  const [notifs, setNotifs] = useState([]);
   const [bellOpen, setBellOpen] = useState(false);
   const bellRef = useRef(null);
 
   useEffect(() => {
     let cancelled = false;
 
-    function loadAlerts() {
+    function loadBell() {
       import("../api/alertsApi")
         .then((m) => (role === "admin_soc"
           ? m.alerts.list({ status: "open", limit: 200 })
           : m.alerts.clientList({ status: "open", limit: 200 })))
         .then((r) => { if (!cancelled) setOpenAlerts(r.data || []); })
         .catch(() => { if (!cancelled) setOpenAlerts([]); });
+
+      import("../api/notificationsApi")
+        .then((m) => m.notifications.list())
+        .then((r) => { if (!cancelled) setNotifs(r.data || []); })
+        .catch(() => { if (!cancelled) setNotifs([]); });
     }
 
-    loadAlerts();
-    const timer = window.setInterval(loadAlerts, 30000);
+    loadBell();
+    const timer = window.setInterval(loadBell, 30000);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
@@ -669,13 +675,38 @@ export default function PortalShell({ title, subtitle, role, user, items, active
 
   const openAlertCount = openAlerts.length;
 
+  // Unified bell feed: notifications (report published, hunt/critical events)
+  // first, then open alerts — newest first. Notifications carry their own
+  // severity; alerts use their severity.
+  const bellItems = [
+    ...notifs.map((n) => ({
+      id: `n-${n.id}`,
+      kind: "notification",
+      title: n.title || "Notification",
+      severity: n.severity || "info",
+      ts: n.created_at,
+      unread: !n.is_read,
+      to: n.type === "report" ? "reports" : "alerts",
+    })),
+    ...openAlerts.map((a) => ({
+      id: `a-${a.id}`,
+      kind: "alert",
+      alertId: a.id,
+      title: a.title || "Untitled alert",
+      severity: a.severity,
+      ts: a.created_at,
+      unread: false,
+    })),
+  ].sort((x, y) => new Date(y.ts || 0) - new Date(x.ts || 0));
+
+  const bellUnreadCount = notifs.filter((n) => !n.is_read).length;
+
   const updateTweak = (key, value) => {
     setTweaks((current) => ({ ...current, [key]: value }));
   };
 
   return (
-    <ToastProvider>
-      <PortalUiCtx.Provider value={portalUi}>
+    <PortalUiCtx.Provider value={portalUi}>
         <div className="portal-shell">
           <aside className="portal-sidebar">
             <div className="portal-brand">
@@ -723,8 +754,8 @@ export default function PortalShell({ title, subtitle, role, user, items, active
                 onClick={() => setTheme((current) => (current === "light" ? "dark" : "light"))}
               >
                 <span style={{ display: "flex", alignItems: "center", gap: ".45rem" }}>
-                  <Icon name={theme === "light" ? "moon" : "sun"} size={14} color="var(--teal)" />
-                  <span>{theme === "light" ? "Dark mode" : "Light mode"}</span>
+                  <Icon name={theme === "light" ? "sun" : "moon"} size={14} color="var(--teal)" />
+                  <span>{theme === "light" ? "Light mode" : "Dark mode"}</span>
                 </span>
                 <span className={`portal-theme-toggle__knob${theme === "dark" ? " is-dark" : ""}`} />
               </button>
@@ -760,7 +791,7 @@ export default function PortalShell({ title, subtitle, role, user, items, active
                     title={openAlertCount > 0 ? `${openAlertCount} open alert${openAlertCount === 1 ? "" : "s"}` : "No open alerts"}
                   >
                     <Icon name="bell" size={15} color="currentColor" />
-                    {openAlertCount > 0 && <span className="topbar-bell__dot" />}
+                    {(bellUnreadCount > 0 || bellItems.length > 0) && <span className="topbar-bell__dot" />}
                   </button>
                   {bellOpen && (
                     <div
@@ -779,49 +810,53 @@ export default function PortalShell({ title, subtitle, role, user, items, active
                         display: "flex", alignItems: "center", justifyContent: "space-between",
                       }}>
                         <div style={{ fontSize: ".88rem", fontWeight: 700, color: "var(--text-1)" }}>
-                          Open alerts
+                          Notifications
                         </div>
                         <div style={{ fontSize: ".75rem", color: "var(--text-2)" }}>
-                          {openAlertCount === 0
-                            ? "No open alerts"
-                            : `${openAlertCount} total`}
+                          {bellItems.length === 0
+                            ? "Nothing new"
+                            : `${notifs.length} notification${notifs.length === 1 ? "" : "s"} · ${openAlertCount} open alert${openAlertCount === 1 ? "" : "s"}`}
                         </div>
                       </div>
 
                       <div style={{ overflowY: "auto", flex: 1 }}>
-                        {openAlerts.length === 0 ? (
+                        {bellItems.length === 0 ? (
                           <div style={{
                             padding: "1.75rem 1rem", textAlign: "center",
                             fontSize: ".82rem", color: "var(--text-3)",
                           }}>
-                            Nothing to triage right now.
+                            Nothing new right now.
                           </div>
                         ) : (
-                          openAlerts.slice(0, 10).map((a) => {
-                            const sevColor = a.severity === "critical" ? "#ff4d72"
-                              : a.severity === "high"   ? "#ff8c3c"
-                              : a.severity === "medium" ? "#ffb84d"
-                              : a.severity === "low"    ? "#00d4a0"
-                              :                            "#4d94ff";
+                          bellItems.slice(0, 12).map((item) => {
+                            const sevColor = item.severity === "critical" ? "#ff4d72"
+                              : item.severity === "high"   ? "#ff8c3c"
+                              : item.severity === "medium" ? "#ffb84d"
+                              : item.severity === "low"    ? "#00d4a0"
+                              :                              "#4d94ff";
                             return (
                               <button
-                                key={a.id}
+                                key={item.id}
                                 type="button"
                                 onClick={() => {
                                   setBellOpen(false);
-                                  navigate(role === "admin_soc"
-                                    ? `/admin/alerts/${a.id}`
-                                    : `/client/alerts/${a.id}`);
+                                  const base = role === "admin_soc" ? "/admin" : "/client";
+                                  if (item.kind === "alert") {
+                                    navigate(`${base}/alerts/${item.alertId}`);
+                                  } else if (typeof onNavigate === "function") {
+                                    onNavigate(item.to || "alerts");
+                                  }
                                 }}
                                 style={{
                                   display: "block", width: "100%", textAlign: "left",
                                   padding: ".7rem 1rem", border: "none",
-                                  background: "transparent", cursor: "pointer",
+                                  background: item.unread ? "rgba(77,148,255,0.06)" : "transparent",
+                                  cursor: "pointer",
                                   borderBottom: "1px solid var(--border)",
                                   transition: "background .1s",
                                 }}
                                 onMouseEnter={(e) => e.currentTarget.style.background = "var(--surface-2)"}
-                                onMouseLeave={(e) => e.currentTarget.style.background = "transparent"}
+                                onMouseLeave={(e) => e.currentTarget.style.background = item.unread ? "rgba(77,148,255,0.06)" : "transparent"}
                               >
                                 <div style={{ display: "flex", alignItems: "flex-start", gap: ".55rem" }}>
                                   <span style={{
@@ -834,7 +869,7 @@ export default function PortalShell({ title, subtitle, role, user, items, active
                                       fontSize: ".82rem", fontWeight: 600, color: "var(--text-1)",
                                       overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
                                     }}>
-                                      {a.title || "Untitled alert"}
+                                      {item.title}
                                     </div>
                                     <div style={{
                                       fontSize: ".7rem", color: "var(--text-2)", marginTop: ".15rem",
@@ -844,10 +879,10 @@ export default function PortalShell({ title, subtitle, role, user, items, active
                                         fontWeight: 700, color: sevColor, textTransform: "uppercase",
                                         letterSpacing: ".04em",
                                       }}>
-                                        {a.severity}
+                                        {item.kind === "notification" ? "NOTICE" : item.severity}
                                       </span>
                                       <span>•</span>
-                                      <span>{new Date(a.created_at).toLocaleString()}</span>
+                                      <span>{item.ts ? new Date(item.ts).toLocaleString() : ""}</span>
                                     </div>
                                   </div>
                                 </div>
@@ -954,7 +989,6 @@ export default function PortalShell({ title, subtitle, role, user, items, active
             ) : null}
           </div>
         ) : null}
-      </PortalUiCtx.Provider>
-    </ToastProvider>
+    </PortalUiCtx.Provider>
   );
 }

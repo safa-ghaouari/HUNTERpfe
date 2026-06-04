@@ -14,6 +14,7 @@ import pytest
 
 from backend.services.risk_scoring import (
     SOURCE_RELIABILITY,
+    build_alert_recommendation,
     build_explanation,
     build_recommendation,
     calculate_risk_score,
@@ -449,3 +450,18 @@ class TestBuildRecommendation:
     def test_all_match_types_produce_non_empty_recommendation(self, match_type):
         rec = build_recommendation("high", match_type, "test_value")
         assert len(rec) > 0
+
+
+class TestBuildAlertRecommendation:
+    def test_unseen_ip_login_recommends_account_response(self):
+        rec = build_alert_recommendation(
+            "info",
+            "Unseen IP Address 41.188.84.98 From User Login (khattrat.rachid)",
+        )
+        assert "block the source IP" in rec
+        assert "reset the user's credentials" in rec
+        assert "revoke active sessions" in rec
+
+    def test_mitre_alert_uses_technique_specific_action(self):
+        rec = build_alert_recommendation("high", "Suspicious PowerShell callback", "T1059")
+        assert "T1059" in rec

@@ -227,6 +227,30 @@ async def publish_admin_report(
         resource_id=report.id,
         request=request,
     )
+    # Notify the client's users AND the SOC team that the report was published.
+    # Best-effort: never let a notification failure break publishing.
+    try:
+        from backend.services.notifications.service import notify_all_soc, notify_client_users
+
+        if report.client_id is not None:
+            await notify_client_users(
+                session,
+                client_id=report.client_id,
+                title="Your threat hunt report is ready",
+                message=f"The report \"{report.title}\" has been published and is available to download.",
+                notification_type="report",
+                severity="medium",
+            )
+        await notify_all_soc(
+            session,
+            title="Report published",
+            message=f"\"{report.title}\" was published to the client.",
+            notification_type="report",
+            severity="medium",
+            client_id=report.client_id,
+        )
+    except Exception:
+        pass
     await session.commit()
     await session.refresh(report)
     return ReportAdminRead.model_validate(report)

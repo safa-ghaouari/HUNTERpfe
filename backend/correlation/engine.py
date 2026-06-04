@@ -589,6 +589,7 @@ async def _process_match(
             evidence=evidence,
             hunt_id=hunt_id,
         )
+        await _try_auto_map_correlation_finding(session, existing)
         return 0, 1
 
     finding = CorrelationFinding(
@@ -665,6 +666,7 @@ async def _process_sigma_match(
 
     existing = await find_existing_by_fingerprint(session, fingerprint=fingerprint)
     if existing:
+        await _try_auto_map_correlation_finding(session, existing)
         return 0, 1
 
     finding = CorrelationFinding(
@@ -692,6 +694,7 @@ async def _process_sigma_match(
     try:
         session.add(finding)
         await session.flush()
+        await _try_auto_map_correlation_finding(session, finding)
     except IntegrityError:
         await session.rollback()
         return 0, 0
@@ -857,8 +860,10 @@ async def _correlate_identity_alerts(
             existing.explanation = explanation
             existing.recommendation = recommendation
             existing.evidence = evidence
+            await _try_auto_map_correlation_finding(session, existing)
+            await _try_identity_enrichment(session, existing)
             continue
-        session.add(CorrelationFinding(
+        finding = CorrelationFinding(
             client_id=client_id,
             hunt_id=hunting_job_id,
             match_type="identity_compromise",
@@ -875,7 +880,11 @@ async def _correlate_identity_alerts(
             first_seen=info["first"],
             last_seen=info["last"],
             frequency=len(alerts),
-        ))
+        )
+        session.add(finding)
+        await session.flush()
+        await _try_auto_map_correlation_finding(session, finding)
+        await _try_identity_enrichment(session, finding)
         created += 1
     return created
 
@@ -1014,8 +1023,9 @@ async def _correlate_mitre_techniques(
             existing.recommendation = recommendation
             existing.evidence = evidence
             existing.score_breakdown = breakdown
+            await _try_auto_map_correlation_finding(session, existing)
             continue
-        session.add(CorrelationFinding(
+        finding = CorrelationFinding(
             client_id=client_id,
             hunt_id=hunting_job_id,
             match_type="mitre_technique",
@@ -1033,7 +1043,10 @@ async def _correlate_mitre_techniques(
             first_seen=now,
             last_seen=now,
             frequency=detections,
-        ))
+        )
+        session.add(finding)
+        await session.flush()
+        await _try_auto_map_correlation_finding(session, finding)
         created += 1
     return created
 
@@ -1229,6 +1242,19 @@ async def _try_auto_map_alert(session: AsyncSession, alert: Alert) -> None:
         await auto_map_alert(session, alert)
     except Exception as exc:
         logger.warning("Automatic MITRE mapping skipped for alert %s: %s", alert.id, exc)
+
+
+async def _try_identity_enrichment(
+    session: AsyncSession,
+    finding: CorrelationFinding,
+) -> None:
+    """Best-effort local identity-risk enrichment for identity findings."""
+    try:
+        from backend.services.enrichment_service import ensure_identity_correlation_enrichment
+
+        await ensure_identity_correlation_enrichment(session, finding)
+    except Exception as exc:
+        logger.warning("Automatic identity enrichment skipped for finding %s: %s", finding.id, exc)
 
 
 # ---------------------------------------------------------------------------

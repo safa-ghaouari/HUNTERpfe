@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
+import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
@@ -33,6 +34,8 @@ logger = logging.getLogger(__name__)
 SUPPORTED_OBSERVABLE_TYPES = {"ip", "domain", "url", "hash", "cve", "email"}
 HASH_TYPES = {"md5", "sha1", "sha256", "file_hash"}
 DEFAULT_TIMEOUT_SECONDS = 20
+IDENTITY_ANALYTICS_PROVIDER = "HUNTER Identity Analytics"
+_IPV4_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 
 
 @dataclass(frozen=True)
@@ -199,6 +202,83 @@ async def run_enrichment(
 
     await session.flush()
     return results
+
+
+async def ensure_identity_correlation_enrichment(
+    session: AsyncSession,
+    finding: CorrelationFinding,
+) -> list[EnrichmentResult]:
+    """Persist locally derived identity-risk context for an identity finding."""
+    if finding.match_type != "identity_compromise":
+        raise EnrichmentServiceError("Identity analytics requires an identity compromise finding.")
+
+    evidence = finding.evidence if isinstance(finding.evidence, dict) else {}
+    alerts = evidence.get("alerts") if isinstance(evidence.get("alerts"), list) else []
+    signals = sorted({str(signal).strip() for signal in evidence.get("signal_types", []) if signal})
+    observed_ips = sorted({
+        ip
+        for alert in alerts
+        if isinstance(alert, dict)
+        for ip in _IPV4_RE.findall(str(alert.get("title") or ""))
+    })
+    account = str(evidence.get("account") or finding.matched_value).strip()
+    alert_count = int(evidence.get("alert_count") or len(alerts) or finding.frequency or 0)
+    signal_label = ", ".join(signal.replace("_", " ") for signal in signals) or "identity anomaly"
+    ip_detail = f" Observed sign-in IPs: {', '.join(observed_ips)}." if observed_ips else ""
+    assessment = "likely_compromised_account" if finding.severity == "critical" else "review_required"
+    summary = (
+        f"Account {account} has {alert_count} correlated identity alert(s): {signal_label}."
+        f"{ip_detail}"
+    )
+    fingerprint = enrichment_fingerprint(
+        provider=IDENTITY_ANALYTICS_PROVIDER,
+        observable_type="user",
+        observable_value=f"{finding.id}:{account}",
+    )
+    result = (
+        await session.execute(
+            select(EnrichmentResult)
+            .where(
+                EnrichmentResult.correlation_finding_id == finding.id,
+                EnrichmentResult.provider == IDENTITY_ANALYTICS_PROVIDER,
+            )
+            .order_by(EnrichmentResult.created_at.desc())
+        )
+    ).scalars().first()
+
+    values = {
+        "client_id": finding.client_id,
+        "correlation_finding_id": finding.id,
+        "observable_type": "user",
+        "observable_value": account,
+        "provider": IDENTITY_ANALYTICS_PROVIDER,
+        "status": "success",
+        "score": finding.risk_score,
+        "malicious": None,
+        "confidence": finding.confidence,
+        "summary": summary,
+        "result": sanitize_evidence({
+            "analysis_type": "identity_compromise",
+            "assessment": assessment,
+            "account": account,
+            "alert_count": alert_count,
+            "signal_types": signals,
+            "observed_ips": observed_ips,
+            "mitre_technique": evidence.get("mitre_technique"),
+            "recommendation": finding.recommendation,
+        }),
+        "raw_response": None,
+        "error_message": None,
+        "fingerprint": fingerprint,
+    }
+    if result is None:
+        result = EnrichmentResult(**values)
+        session.add(result)
+    else:
+        for field, value in values.items():
+            setattr(result, field, value)
+    await session.flush()
+    return [result]
 
 
 async def _fresh_enrichment_by_fingerprint(

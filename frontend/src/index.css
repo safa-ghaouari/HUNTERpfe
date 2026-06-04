@@ -1365,6 +1365,66 @@ code { font-family: "IBM Plex Mono", monospace; font-size: .9em; }
   margin-top: .9rem;
 }
 
+/* Multi-select list for threat hypotheses (one or more + select all). */
+.launch-center-multi {
+  border: 1px solid var(--launch-line);
+  background: #091120;
+  border-radius: 10px;
+  max-height: 230px;
+  overflow-y: auto;
+  padding: .3rem;
+}
+.launch-center-multi--empty {
+  color: var(--launch-muted, #94a3b8);
+  font-size: .82rem;
+  padding: .72rem .8rem;
+}
+.launch-center-multi__item {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  padding: .5rem .6rem;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: .84rem;
+  color: var(--launch-text);
+}
+.launch-center-multi__item:hover { background: rgba(34, 211, 238, .06); }
+.launch-center-multi__item input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 16px; height: 16px; flex-shrink: 0;
+  margin: 0;
+  border: 1px solid var(--launch-line-strong, #2b3b55);
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+  position: relative;
+  transition: background .12s, border-color .12s;
+}
+.launch-center-multi__item input[type="checkbox"]:hover { border-color: var(--teal, #22d3ee); }
+.launch-center-multi__item input[type="checkbox"]:checked {
+  background: var(--teal, #22d3ee);
+  border-color: var(--teal, #22d3ee);
+}
+.launch-center-multi__item input[type="checkbox"]:checked::after {
+  content: "";
+  position: absolute;
+  left: 5px; top: 1.5px;
+  width: 4px; height: 8px;
+  border: solid #04121f;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.launch-center-multi__all {
+  font-weight: 700;
+  border-bottom: 1px solid var(--launch-line);
+  border-radius: 8px 8px 0 0;
+  position: sticky;
+  top: -.3rem;
+  background: #0b1424;
+}
+
 .launch-center-mini {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1701,6 +1761,26 @@ code { font-family: "IBM Plex Mono", monospace; font-size: .9em; }
 
 .soc-kpis {
   grid-template-columns: repeat(5, minmax(150px, 1fr));
+}
+
+.client-soc-kpis {
+  grid-template-columns: repeat(4, minmax(150px, 1fr));
+}
+
+.client-soc-range {
+  display: flex;
+  gap: .35rem;
+  align-items: center;
+}
+
+.client-soc-range .soc-pill {
+  padding: .55rem .75rem;
+}
+
+.client-soc-range .soc-pill.is-active {
+  border-color: rgba(34, 211, 238, .62);
+  background: rgba(34, 211, 238, .14);
+  color: var(--soc-cyan);
 }
 
 .soc-three {

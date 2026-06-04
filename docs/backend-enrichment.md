@@ -144,6 +144,12 @@ If the request omits an observable, HUNTER derives it from the finding evidence
 or from `match_type` and `matched_value`. Enrichment results link back to the
 finding through `correlation_finding_id`.
 
+Identity-compromise correlations use a local `HUNTER Identity Analytics`
+enrichment instead of sending usernames to reputation providers. The stored
+result summarizes correlated identity signals, observed sign-in IPs, risk
+score, confidence, and the recommended containment action. The correlation
+engine keeps this local result current as identity alerts change.
+
 ## Alert Integration
 
 Alerts can be enriched through:

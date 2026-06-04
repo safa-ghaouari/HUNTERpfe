@@ -29,6 +29,7 @@ from backend.schemas.enrichment import (
 from backend.services.enrichment_service import (
     EnrichmentServiceError,
     ensure_default_enrichment_providers,
+    ensure_identity_correlation_enrichment,
     get_alert_observable,
     get_correlation_observable,
     run_enrichment,
@@ -352,20 +353,23 @@ async def run_correlation_enrichment(
 ) -> EnrichmentRunResult:
     finding = await _get_correlation_or_404(session, correlation_id)
     try:
-        observable = (
-            validate_observable(payload.observable_type, payload.observable_value)
-            if payload.observable_type and payload.observable_value
-            else get_correlation_observable(finding)
-        )
-        results = await run_enrichment(
-            session,
-            observable_type=observable[0],
-            observable_value=observable[1],
-            providers=payload.providers,
-            client_id=finding.client_id,
-            correlation_finding_id=finding.id,
-            force_refresh=payload.force_refresh,
-        )
+        if finding.match_type == "identity_compromise" and not payload.observable_type:
+            results = await ensure_identity_correlation_enrichment(session, finding)
+        else:
+            observable = (
+                validate_observable(payload.observable_type, payload.observable_value)
+                if payload.observable_type and payload.observable_value
+                else get_correlation_observable(finding)
+            )
+            results = await run_enrichment(
+                session,
+                observable_type=observable[0],
+                observable_value=observable[1],
+                providers=payload.providers,
+                client_id=finding.client_id,
+                correlation_finding_id=finding.id,
+                force_refresh=payload.force_refresh,
+            )
     except EnrichmentServiceError as exc:
         raise _service_error_to_http(exc) from exc
     await session.commit()

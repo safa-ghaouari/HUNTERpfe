@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { EmptyState, FormField, FormInput, FormSelect, LoadingState, Panel, useToast } from "../PortalShell";
 import MitreTechniqueBadge from "./MitreTechniqueBadge";
 import { mitre } from "../../api/mitreApi";
@@ -26,6 +26,8 @@ export default function MitreMappingsPanel({ entityType, entityId }) {
   const [error, setError]         = useState("");
   const [showForm, setShowForm]   = useState(false);
   const [autoMapping, setAutoMapping] = useState(false);
+  const [autoError, setAutoError] = useState("");
+  const autoAttempted = useRef("");
 
   const [techniqueId, setTechniqueId] = useState("");
   const [confidence,  setConfidence]  = useState("");
@@ -33,17 +35,17 @@ export default function MitreMappingsPanel({ entityType, entityId }) {
   const [saving,      setSaving]      = useState(false);
   const [formError,   setFormError]   = useState("");
 
-  const listFn = entityType === "alert"
+  const listFn = useCallback(entityType === "alert"
     ? () => mitre.listAlertMappings(entityId)
-    : () => mitre.listCorrelationMappings(entityId);
+    : () => mitre.listCorrelationMappings(entityId), [entityId, entityType]);
 
-  const createFn = entityType === "alert"
+  const createFn = useCallback(entityType === "alert"
     ? (data) => mitre.createAlertMapping(entityId, data)
-    : (data) => mitre.createCorrelationMapping(entityId, data);
+    : (data) => mitre.createCorrelationMapping(entityId, data), [entityId, entityType]);
 
-  const autoMapFn = entityType === "alert"
+  const autoMapFn = useCallback(entityType === "alert"
     ? () => mitre.autoMapAlert(entityId)
-    : () => mitre.autoMapCorrelation(entityId);
+    : () => mitre.autoMapCorrelation(entityId), [entityId, entityType]);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -54,7 +56,7 @@ export default function MitreMappingsPanel({ entityType, entityId }) {
         else setError(e.response?.data?.detail || "Failed to load MITRE mappings.");
       })
       .finally(() => setLoading(false));
-  }, [entityId, entityType]); // eslint-disable-line
+  }, [listFn]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -79,19 +81,36 @@ export default function MitreMappingsPanel({ entityType, entityId }) {
     }
   }
 
-  async function handleAutoMap() {
+  const handleAutoMap = useCallback(async ({ notify = true } = {}) => {
     setAutoMapping(true);
+    setAutoError("");
     try {
       await autoMapFn();
-      toast("Auto-mapping complete.", "success");
-      load();
+      if (notify) toast("Auto-mapping complete.", "success");
+      await load();
     } catch (err) {
       const msg = err.response?.data?.detail || "Auto-mapping failed.";
-      toast(msg, "error");
+      if (notify) toast(msg, "error");
+      else setAutoError(msg);
     } finally {
       setAutoMapping(false);
     }
-  }
+  }, [autoMapFn, load, toast]);
+
+  useEffect(() => {
+    const autoKey = `${entityType}:${entityId}`;
+    if (
+      loading
+      || error
+      || mappings.length > 0
+      || autoMapping
+      || autoAttempted.current === autoKey
+    ) {
+      return;
+    }
+    autoAttempted.current = autoKey;
+    handleAutoMap({ notify: false });
+  }, [autoMapping, entityId, entityType, error, handleAutoMap, loading, mappings.length]);
 
   return (
     <Panel
@@ -100,10 +119,10 @@ export default function MitreMappingsPanel({ entityType, entityId }) {
         <div style={{ display: "flex", gap: ".4rem" }}>
           <button
             className="portal-button portal-button--secondary portal-button--sm"
-            onClick={handleAutoMap}
+            onClick={() => handleAutoMap()}
             disabled={autoMapping}
           >
-            {autoMapping ? "Mapping…" : "Auto-map"}
+            {autoMapping ? "Mapping…" : "Refresh mappings"}
           </button>
           <button
             className="portal-button portal-button--secondary portal-button--sm"
@@ -141,16 +160,20 @@ export default function MitreMappingsPanel({ entityType, entityId }) {
       )}
 
       {loading ? <LoadingState /> :
+       autoMapping ? <LoadingState label="Mapping ATT&CK techniques automatically..." /> :
        error ? <div style={{ color: "var(--text-2)", fontSize: ".9rem" }}>{error}</div> :
        mappings.length === 0 ? (
-         <EmptyState label="No MITRE mappings." detail="Use Auto-map or add manually." />
+         <EmptyState
+           label="No MITRE mappings."
+           detail={autoError || "Automatic mapping found no supported ATT&CK technique. Add a mapping manually if analyst review identifies one."}
+         />
        ) : (
          <div style={{ display: "flex", flexDirection: "column", gap: ".5rem" }}>
            {mappings.map((m, i) => (
              <div key={m.id || i} style={{ display: "flex", alignItems: "center", gap: ".75rem", padding: ".5rem .75rem", background: "var(--surface-2)", borderRadius: ".4rem", flexWrap: "wrap" }}>
-               <MitreTechniqueBadge techniqueId={m.technique_id} tactic={m.tactic} name={m.name} />
-               {m.tactic && (
-                 <span style={{ fontSize: ".82rem", color: "var(--text-2)" }}>{m.tactic}</span>
+               <MitreTechniqueBadge techniqueId={m.technique_id} tactic={m.technique?.tactic || m.tactic} name={m.technique?.name || m.name} />
+               {(m.technique?.tactic || m.tactic) && (
+                 <span style={{ fontSize: ".82rem", color: "var(--text-2)" }}>{m.technique?.tactic || m.tactic}</span>
                )}
                {m.confidence != null && (
                  <span style={{ fontSize: ".82rem", color: "var(--text-2)" }}>Confidence: {m.confidence}%</span>

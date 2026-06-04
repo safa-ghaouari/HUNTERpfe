@@ -6,10 +6,10 @@ import ReportReviewStatusBadge from "./ReportReviewStatusBadge";
 import { reports } from "../../api/reportsApi";
 
 const REVIEW_STATUS_OPTS = [
-  { value: "",               label: "— Keep current —" },
-  { value: "reviewed",       label: "Reviewed" },
-  { value: "needs_revision", label: "Needs revision" },
-  { value: "published",      label: "Mark as published" },
+  { value: "",                    label: "— Keep current —" },
+  { value: "reviewed_by_soc",     label: "Reviewed" },
+  { value: "published_to_client", label: "Mark as published" },
+  { value: "archived",            label: "Archive" },
 ];
 
 export default function ReportReviewPanel({ report, onUpdated }) {

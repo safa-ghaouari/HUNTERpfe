@@ -5,9 +5,10 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from backend.models.enums import AlertStatus, AlertVerdict, Severity
+from backend.services.risk_scoring import build_alert_recommendation, derive_alert_scoring
 from backend.services.secrets import sanitize_secret_data
 
 
@@ -54,6 +55,16 @@ class AlertClientRead(BaseModel):
     def sanitize_client_evidence(cls, value: dict | None) -> dict | None:
         return sanitize_secret_data(value)
 
+    @model_validator(mode="after")
+    def _fill_default_recommended_action(self) -> "AlertClientRead":
+        if not self.recommended_action:
+            self.recommended_action = build_alert_recommendation(
+                self.severity,
+                self.title,
+                self.mitre_technique_id,
+            )
+        return self
+
 
 class AlertAdminRead(BaseModel):
     """Full alert view for SOC analysts — includes all triage fields."""
@@ -75,6 +86,9 @@ class AlertAdminRead(BaseModel):
     # Triage fields
     verdict: AlertVerdict | None = None
     confidence_score: int | None = None
+    # Auto-computed risk score (0-100). Filled at read time from the alert's
+    # evidence/severity so the SOC table always shows a value.
+    risk_score: int | None = None
     false_positive_reason: str | None = None
     analyst_note: str | None = None
     recommended_action: str | None = None
@@ -92,6 +106,26 @@ class AlertAdminRead(BaseModel):
     @classmethod
     def sanitize_admin_evidence(cls, value: dict | None) -> dict | None:
         return sanitize_secret_data(value)
+
+    @model_validator(mode="after")
+    def _fill_derived_scoring(self) -> "AlertAdminRead":
+        """Populate risk_score / verdict / confidence from the scoring algorithm
+        when an analyst hasn't set them, so the UI shows the system's assessment
+        rather than blanks. Analyst-set values always win."""
+        derived = derive_alert_scoring(self.severity, self.evidence_summary)
+        if self.risk_score is None:
+            self.risk_score = derived["risk_score"]
+        if self.verdict is None:
+            self.verdict = AlertVerdict(derived["verdict"])
+        if self.confidence_score is None:
+            self.confidence_score = derived["confidence"]
+        if not self.recommended_action:
+            self.recommended_action = build_alert_recommendation(
+                self.severity,
+                self.title,
+                self.mitre_technique_id,
+            )
+        return self
 
 
 # ---------------------------------------------------------------------------

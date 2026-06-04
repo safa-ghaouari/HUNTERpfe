@@ -6,21 +6,25 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import requests
+import pytest
 
 from backend.api.routes.enrichment import _result_to_read, router as enrichment_router
+from backend.models.client import Client
+from backend.models.correlation import CorrelationFinding
 from backend.models.enrichment import EnrichmentProvider, EnrichmentResult
 from backend.schemas.enrichment import EnrichmentProviderCreate, EnrichmentProviderRead, EnrichmentResultRead
 from backend.services.enrichment_service import (
     _provider_key,
     _run_provider,
     enrichment_results_to_risk_context,
+    ensure_identity_correlation_enrichment,
     validate_observable,
 )
 from backend.services.risk_scoring import calculate_risk_score
 
 
 def test_observable_validation_normalizes_hash_alias():
-    assert validate_observable("sha256", "ABCD") == ("hash", "ABCD")
+    assert validate_observable("sha256", "ABCD") == ("hash", "abcd")
 
 
 def test_provider_read_schema_does_not_expose_api_key():
@@ -130,6 +134,46 @@ def test_risk_scoring_can_consume_enrichment_results():
     _, breakdown, _ = calculate_risk_score(enrichment=enrichment)
 
     assert breakdown["enrichment"] == 20
+
+
+@pytest.mark.asyncio
+async def test_identity_correlation_enrichment_summarizes_local_evidence(db_session):
+    client = Client(name="Identity Enrichment Client", api_key_vault_path="secret/test")
+    db_session.add(client)
+    await db_session.flush()
+    finding = CorrelationFinding(
+        client_id=client.id,
+        match_type="identity_compromise",
+        matched_value="alice",
+        source_internal="identity:alice",
+        confidence=87,
+        risk_score=98,
+        severity="critical",
+        recommendation="Reset the account and revoke active sessions.",
+        evidence={
+            "account": "alice",
+            "alert_count": 3,
+            "signal_types": ["stolen_credential", "impossible_travel", "unseen_ip"],
+            "mitre_technique": "T1078",
+            "alerts": [
+                {"title": "Unseen IP Address 197.231.9.41 From User Login (alice)"},
+                {"title": "Detected suspected stolen user credential for user alice"},
+            ],
+        },
+    )
+    db_session.add(finding)
+    await db_session.flush()
+
+    results = await ensure_identity_correlation_enrichment(db_session, finding)
+    repeated = await ensure_identity_correlation_enrichment(db_session, finding)
+
+    assert results[0].id == repeated[0].id
+    assert results[0].provider == "HUNTER Identity Analytics"
+    assert results[0].observable_type == "user"
+    assert results[0].observable_value == "alice"
+    assert results[0].score == 98
+    assert results[0].result["assessment"] == "likely_compromised_account"
+    assert results[0].result["observed_ips"] == ["197.231.9.41"]
 
 
 def test_enrichment_routes_import_expected_paths():

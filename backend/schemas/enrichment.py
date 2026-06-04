@@ -45,11 +45,19 @@ class EnrichmentProviderRead(BaseModel):
     enabled: bool
     requires_api_key: bool
     vault_path: str | None
+    # True when an API key has been stored for this provider (i.e. a Vault path
+    # is set). Derived so the UI can show "Configured" vs "Not configured".
+    api_key_configured: bool = False
     base_url: str | None
     created_at: datetime
     updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+    @model_validator(mode="after")
+    def _set_api_key_configured(self) -> "EnrichmentProviderRead":
+        self.api_key_configured = bool(self.vault_path and self.vault_path.strip())
+        return self
 
 
 class EnrichmentRunRequest(BaseModel):

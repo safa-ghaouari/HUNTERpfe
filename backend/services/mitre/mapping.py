@@ -90,6 +90,13 @@ DEFAULT_MITRE_TECHNIQUES: tuple[DefaultMitreTechnique, ...] = (
         "Credential dumping against LSASS memory.",
         "https://attack.mitre.org/techniques/T1003/001/",
     ),
+    DefaultMitreTechnique(
+        "T1078",
+        "Valid Accounts",
+        "Defense Evasion, Persistence, Privilege Escalation, Initial Access",
+        "Use of compromised or otherwise valid accounts.",
+        "https://attack.mitre.org/techniques/T1078/",
+    ),
 )
 
 DEFAULT_TECHNIQUE_BY_ID = {item.technique_id: item for item in DEFAULT_MITRE_TECHNIQUES}
@@ -214,6 +221,9 @@ def _suggest_from_context(context: dict[str, Any]) -> list[MitreSuggestion]:
     if _contains_any(text, ("lsass", "mimikatz", "credential dump", "sekurlsa", "procdump")):
         suggestions.append(MitreSuggestion("T1003.001", 80, "automatic", "Credential dumping or LSASS evidence was detected."))
 
+    if match_type == "identity_compromise" or _contains_any(text, ("account takeover", "compromised account", "valid account")):
+        suggestions.append(MitreSuggestion("T1078", 85, "automatic", "Compromised or anomalous valid-account activity was detected."))
+
     return suggestions
 
 
@@ -257,7 +267,7 @@ async def upsert_alert_mitre_mapping(
     evidence: dict[str, Any] | None,
 ) -> tuple[AlertMitreMapping, bool]:
     technique_id = normalize_technique_id(technique_id)
-    await _require_technique(session, technique_id)
+    technique = await _require_technique(session, technique_id)
     safe_evidence = sanitize_evidence(evidence)
 
     existing = (
@@ -280,6 +290,7 @@ async def upsert_alert_mitre_mapping(
     mapping = AlertMitreMapping(
         alert_id=alert.id,
         technique_id=technique_id,
+        technique=technique,
         confidence=confidence,
         source=source,
         evidence=safe_evidence,
@@ -302,7 +313,7 @@ async def upsert_correlation_mitre_mapping(
     evidence: dict[str, Any] | None,
 ) -> tuple[CorrelationMitreMapping, bool]:
     technique_id = normalize_technique_id(technique_id)
-    await _require_technique(session, technique_id)
+    technique = await _require_technique(session, technique_id)
     safe_evidence = sanitize_evidence(evidence)
 
     existing = (
@@ -325,6 +336,7 @@ async def upsert_correlation_mitre_mapping(
         hunt_id=finding.hunt_id,
         correlation_finding_id=finding.id,
         technique_id=technique_id,
+        technique=technique,
         confidence=confidence,
         source=source,
         evidence=safe_evidence,

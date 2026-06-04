@@ -29,6 +29,7 @@ from backend.models.secureworks import (
     SecureworksInvestigation,
 )
 from backend.services.deduplication import normalize_observable_value, stable_hash
+from backend.services.risk_scoring import build_alert_recommendation
 from backend.services.secureworks.mapper import (
     extract_secureworks_observables,
     map_alert,
@@ -447,16 +448,23 @@ async def _promote_to_unified_alert(
         return
 
     techniques = mapped.get("mitre_techniques") or []
+    title = (mapped.get("title") or "(untitled Secureworks alert)")[:500]
+    severity = triage_alert_severity(
+        title,
+        _SEVERITY_ENUM.get(mapped["severity_normalized"], Severity.MEDIUM),
+    )
     session.add(Alert(
         client_id=client_id,
-        title=(mapped.get("title") or "(untitled Secureworks alert)")[:500],
+        title=title,
         description=mapped.get("description"),
-        severity=triage_alert_severity(
-            mapped.get("title"),
-            _SEVERITY_ENUM.get(mapped["severity_normalized"], Severity.MEDIUM),
-        ),
+        severity=severity,
         status=AlertStatus.OPEN,
         mitre_technique_id=(techniques[0] if techniques else None),
+        recommended_action=build_alert_recommendation(
+            severity,
+            title,
+            techniques[0] if techniques else None,
+        ),
         fingerprint=fingerprint,
         created_at=mapped.get("event_time") or datetime.now(timezone.utc),
     ))

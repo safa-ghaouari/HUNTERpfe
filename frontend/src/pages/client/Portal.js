@@ -406,7 +406,6 @@ function ClientAssetsView() {
               { key: "hostname",   label: "Hostname",    render: (v) => v || "—" },
               { key: "ip_address", label: "IP Address",  render: (v) => v ? <code>{v}</code> : "—" },
               { key: "asset_type", label: "Type",        render: (v) => tc(v) },
-              { key: "os",         label: "OS",          render: (v) => v || "—" },
               { key: "criticality", label: "Criticality", render: (v) => <StatusPill tone={critTone(v)}>{tc(v)}</StatusPill> },
               { key: "discovered_at", label: "Discovered", render: fdt },
             ]} />
@@ -419,7 +418,6 @@ function ClientAssetsView() {
             <DetailRow label="Hostname"    value={detail.hostname}   mono />
             <DetailRow label="IP Address"  value={detail.ip_address} mono />
             <DetailRow label="Type"        value={tc(detail.asset_type)} />
-            <DetailRow label="OS"          value={detail.os} />
             <DetailRow label="Criticality" value={<StatusPill tone={critTone(detail.criticality)}>{tc(detail.criticality)}</StatusPill>} />
             <DetailRow label="Discovered"  value={fdt(detail.discovered_at)} />
             <DetailRow label="Added"       value={fdt(detail.created_at)} />

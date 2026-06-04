@@ -20,16 +20,6 @@ const SEVERITY_OPTS = [
   { value: "info",     label: "Info" },
 ];
 
-const STATUS_OPTS = [
-  { value: "",               label: "All statuses" },
-  { value: "open",           label: "Open" },
-  { value: "investigating",  label: "Investigating" },
-  { value: "suspicious",     label: "Suspicious" },
-  { value: "true_positive",  label: "Confirmed" },
-  { value: "resolved",       label: "Resolved" },
-  { value: "closed",         label: "Closed" },
-];
-
 export default function ClientAlertsPage() {
   const navigate = useNavigate();
 
@@ -38,19 +28,17 @@ export default function ClientAlertsPage() {
   const [error, setError]     = useState("");
   const [search,   setSearch]   = useState("");
   const [severity, setSeverity] = useState("");
-  const [status,   setStatus]   = useState("");
 
   const load = useCallback(() => {
     setLoading(true);
     const params = {};
     if (severity) params.severity = severity;
-    if (status)   params.status   = status;
 
     alerts.clientList(params)
       .then((r) => { setData(r.data); setError(""); })
       .catch((e) => setError(e.response?.data?.detail || "Failed to load alerts."))
       .finally(() => setLoading(false));
-  }, [severity, status]);
+  }, [severity]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -72,7 +60,6 @@ export default function ClientAlertsPage() {
         <div style={{ display: "flex", gap: ".75rem", flexWrap: "wrap", marginBottom: ".5rem" }}>
           <SearchBar value={search} onChange={setSearch} placeholder="Search alerts…" />
           <FilterSelect value={severity} onChange={setSeverity} options={SEVERITY_OPTS} placeholder="Severity" />
-          <FilterSelect value={status}   onChange={setStatus}   options={STATUS_OPTS}   placeholder="Status" />
           <button className="portal-button portal-button--secondary portal-button--sm" onClick={load}>
             Refresh
           </button>

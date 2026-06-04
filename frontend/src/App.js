@@ -2,6 +2,7 @@ import React from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
+import { ToastProvider } from "./components/PortalShell";
 import AdminRoute from "./components/routing/AdminRoute";
 import ClientRoute from "./components/routing/ClientRoute";
 import Login from "./pages/Login";
@@ -105,7 +106,8 @@ export default function App() {
   return (
     <BrowserRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
       <AuthProvider>
-        <Routes>
+        <ToastProvider>
+          <Routes>
           <Route path="/" element={<RootRoute />} />
           <Route path="/welcome" element={<HunterLandingPage />} />
           <Route path="/landing" element={<HunterLandingPage />} />
@@ -300,7 +302,8 @@ export default function App() {
           <Route path="/client" element={<Navigate to="/client/dashboard" replace />} />
 
           <Route path="*" element={<RoleRedirect />} />
-        </Routes>
+          </Routes>
+        </ToastProvider>
       </AuthProvider>
     </BrowserRouter>
   );

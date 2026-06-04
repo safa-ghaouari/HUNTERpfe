@@ -74,7 +74,7 @@ const PIPELINE_PHASES = [
 const DEFAULT_CONFIG = {
   client: "",
   source: SOURCE_OPTIONS[0].value,
-  hypothesis: "",
+  hypotheses: [],
   period: PERIOD_OPTIONS[0].value,
   priority: PRIORITY_OPTIONS[0].value,
   iocTypes: IOC_OPTIONS[0].value,
@@ -83,9 +83,15 @@ const DEFAULT_CONFIG = {
 function readInitialConfig() {
   try {
     const draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null");
-    return { ...DEFAULT_CONFIG, ...(draft || {}) };
+    const merged = { ...DEFAULT_CONFIG, ...(draft || {}) };
+    // Migrate older single-hypothesis drafts to the multi-select array.
+    if (!Array.isArray(merged.hypotheses)) {
+      merged.hypotheses = merged.hypothesis ? [merged.hypothesis] : [];
+    }
+    delete merged.hypothesis;
+    return merged;
   } catch {
-    return DEFAULT_CONFIG;
+    return { ...DEFAULT_CONFIG };
   }
 }
 
@@ -146,6 +152,39 @@ function LaunchSelect({ label, value, onChange, options, placeholder, disabled }
   );
 }
 
+function LaunchMultiSelect({ label, values, onChange, options, emptyLabel }) {
+  const allSelected = options.length > 0 && values.length === options.length;
+  const toggleOne = (value) =>
+    onChange(values.includes(value) ? values.filter((v) => v !== value) : [...values, value]);
+  const toggleAll = () => onChange(allSelected ? [] : options.map((o) => o.value));
+
+  return (
+    <label className="launch-center-field">
+      <span>{label}{values.length ? ` · ${values.length} selected` : ""}</span>
+      {options.length === 0 ? (
+        <div className="launch-center-multi launch-center-multi--empty">{emptyLabel}</div>
+      ) : (
+        <div className="launch-center-multi" role="listbox" aria-multiselectable="true">
+          <label className="launch-center-multi__item launch-center-multi__all">
+            <input type="checkbox" checked={allSelected} onChange={toggleAll} />
+            <span>Select all</span>
+          </label>
+          {options.map((option) => (
+            <label key={option.value} className="launch-center-multi__item">
+              <input
+                type="checkbox"
+                checked={values.includes(option.value)}
+                onChange={() => toggleOne(option.value)}
+              />
+              <span>{option.label}</span>
+            </label>
+          ))}
+        </div>
+      )}
+    </label>
+  );
+}
+
 function SummaryRow({ label, value }) {
   return (
     <div className="launch-center-summary-row">
@@ -181,10 +220,12 @@ export default function HuntLaunchPage() {
           .map(mapClient);
 
         setClientOptions(loadedClients);
+        // Keep the analyst's choice; default to the "Select a client" placeholder
+        // (empty) instead of auto-picking the first client on every reload.
         setConfig((current) => (
           loadedClients.some((client) => client.value === current.client)
             ? current
-            : { ...current, client: loadedClients[0]?.value || "" }
+            : { ...current, client: "" }
         ));
       }
 
@@ -194,11 +235,10 @@ export default function HuntLaunchPage() {
           .map(mapHypothesis);
 
         setHypothesisOptions(loadedHypotheses);
-        setConfig((current) => (
-          loadedHypotheses.some((hypothesis) => hypothesis.value === current.hypothesis)
-            ? current
-            : { ...current, hypothesis: loadedHypotheses[0]?.value || "" }
-        ));
+        setConfig((current) => {
+          const valid = new Set(loadedHypotheses.map((hypothesis) => hypothesis.value));
+          return { ...current, hypotheses: (current.hypotheses || []).filter((value) => valid.has(value)) };
+        });
       }
 
       setLoadingOptions(false);
@@ -210,16 +250,12 @@ export default function HuntLaunchPage() {
   }, []);
 
   const selected = useMemo(() => ({
-    client: findOption(clientOptions, config.client, { value: "", label: "No client selected" }),
+    client: clientOptions.find((option) => option.value === config.client)
+      || { value: "", apiId: null, label: "No client selected" },
     source: findOption(SOURCE_OPTIONS, config.source, SOURCE_OPTIONS[0]),
-    hypothesis: findOption(hypothesisOptions, config.hypothesis, {
-      value: "",
-      label: "No threat hypotheses available",
-      summary: "No hypothesis selected",
-      severity: "-",
-      mitre: "-",
-      focus: "-",
-    }),
+    hypotheses: (config.hypotheses || [])
+      .map((value) => hypothesisOptions.find((option) => option.value === value))
+      .filter(Boolean),
     period: findOption(PERIOD_OPTIONS, config.period, PERIOD_OPTIONS[0]),
     priority: findOption(PRIORITY_OPTIONS, config.priority, PRIORITY_OPTIONS[0]),
     iocTypes: findOption(IOC_OPTIONS, config.iocTypes, IOC_OPTIONS[0]),
@@ -242,8 +278,8 @@ export default function HuntLaunchPage() {
     setLaunchError("");
     setConfig({
       ...DEFAULT_CONFIG,
-      client: clientOptions[0]?.value || "",
-      hypothesis: hypothesisOptions[0]?.value || "",
+      client: "",
+      hypotheses: [],
     });
     if (typeof toast === "function") {
       toast("Draft cleared.", "info");
@@ -254,9 +290,9 @@ export default function HuntLaunchPage() {
     setSaving(true);
     setLaunchError("");
 
-    if (!selected.hypothesis.apiId) {
+    if (!selected.hypotheses.length) {
       setSaving(false);
-      setLaunchError("Select a real threat hypothesis before launching.");
+      setLaunchError("Select at least one threat hypothesis before launching.");
       return;
     }
 
@@ -273,7 +309,8 @@ export default function HuntLaunchPage() {
 
     if (selected.client.apiId) payload.client_id = selected.client.apiId;
     if (selected.source.value !== "all") payload.platform = selected.source.value;
-    payload.hypothesis_id = selected.hypothesis.apiId;
+    // Backend merges multiple hypothesis_ids into one hunt covering all patterns.
+    payload.hypothesis_ids = selected.hypotheses.map((hypothesis) => hypothesis.apiId);
     if (extractTargets.length > 0) {
       payload.extract_targets = extractTargets;
       payload.params.extract_targets = extractTargets;
@@ -359,25 +396,25 @@ export default function HuntLaunchPage() {
               </div>
 
               <div className="launch-center-section">
-                <LaunchSelect
-                  label="Threat hypothesis"
-                  value={config.hypothesis}
-                  onChange={(value) => updateConfig("hypothesis", value)}
+                <LaunchMultiSelect
+                  label="Threat hypotheses"
+                  values={config.hypotheses}
+                  onChange={(values) => updateConfig("hypotheses", values)}
                   options={hypothesisOptions}
-                  placeholder={hypothesisOptions.length ? "Select a threat hypothesis" : "No threat hypotheses available"}
+                  emptyLabel="No threat hypotheses available"
                 />
                 <div className="launch-center-mini">
                   <div>
                     <span>Severity</span>
-                    <b>{selected.hypothesis.severity}</b>
+                    <b>{selected.hypotheses[0]?.severity || "-"}</b>
                   </div>
                   <div>
                     <span>MITRE</span>
-                    <b>{selected.hypothesis.mitre}</b>
+                    <b>{selected.hypotheses[0]?.mitre || "-"}</b>
                   </div>
                   <div>
-                    <span>Focus</span>
-                    <b>{selected.hypothesis.focus}</b>
+                    <span>Selected</span>
+                    <b>{selected.hypotheses.length || "None"}</b>
                   </div>
                 </div>
               </div>
@@ -442,7 +479,7 @@ export default function HuntLaunchPage() {
                   <strong>Ready to launch</strong>
                   <p>This hunt will run in the background and results will appear in Hunts, Alerts, Correlations, and Reports.</p>
                 </div>
-                <button type="button" className="portal-button portal-button--primary" onClick={launchHunt} disabled={saving || !selected.hypothesis.apiId}>
+                <button type="button" className="portal-button portal-button--primary" onClick={launchHunt} disabled={saving || !selected.hypotheses.length}>
                   <Icon name="launch" size={16} />
                   {saving ? "Launching..." : "Launch Hunt"}
                 </button>
@@ -456,7 +493,16 @@ export default function HuntLaunchPage() {
               <p className="launch-center-summary__hint">Quick review before starting.</p>
               <SummaryRow label="Client" value={selected.client.label} />
               <SummaryRow label="Source" value={selected.source.short || selected.source.label} />
-              <SummaryRow label="Hypothesis" value={selected.hypothesis.summary} />
+              <SummaryRow
+                label="Hypotheses"
+                value={
+                  selected.hypotheses.length === 0
+                    ? "None selected"
+                    : selected.hypotheses.length === 1
+                    ? selected.hypotheses[0].label
+                    : `${selected.hypotheses.length} selected`
+                }
+              />
               <SummaryRow label="Period" value={selected.period.short || selected.period.label} />
               <SummaryRow label="Priority" value={selected.priority.label} />
               <SummaryRow label="IoCs" value={selected.iocTypes.short || selected.iocTypes.label} />
@@ -476,8 +522,8 @@ export default function HuntLaunchPage() {
                 </div>
               </div>
 
-              <div className={selected.hypothesis.apiId ? "launch-center-ready" : "launch-center-error"}>
-                {selected.hypothesis.apiId ? "Configuration is complete" : "Select a real threat hypothesis to launch"}
+              <div className={selected.hypotheses.length ? "launch-center-ready" : "launch-center-error"}>
+                {selected.hypotheses.length ? "Configuration is complete" : "Select at least one threat hypothesis to launch"}
               </div>
             </div>
           </aside>

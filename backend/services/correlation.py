@@ -32,7 +32,7 @@ from backend.models.threat import Threat
 from backend.correlation.dedup import compute_fingerprint, find_existing_by_fingerprint
 from backend.services.deduplication import alert_fingerprint
 from backend.services.email_service import notify_alert_created
-from backend.services.risk_scoring import score_correlation_evidence
+from backend.services.risk_scoring import build_alert_recommendation, score_correlation_evidence
 
 
 def _parse_hit_time(value) -> datetime | None:
@@ -514,6 +514,7 @@ async def correlate_iocs_for_client(
         if existing_alert is not None:
             continue
 
+        title = f"{primary_ioc.type.value.upper()} {primary_ioc.value_normalized} detected on {asset_name}"
         alert = Alert(
             client_id=client_id,
             hunting_job_id=hunting_job_id,
@@ -521,10 +522,11 @@ async def correlate_iocs_for_client(
             threat_id=threat.id if threat is not None else None,
             severity=severity,
             status=AlertStatus.OPEN,
-            title=f"{primary_ioc.type.value.upper()} {primary_ioc.value_normalized} detected on {asset_name}",
+            title=title,
             description=description,
             raw_log_ref=f"{hit.get('_index')}:{hit.get('_id')}",
             mitre_technique_id=primary_technique,
+            recommended_action=build_alert_recommendation(severity, title, primary_technique),
             fingerprint=fingerprint,
         )
         alert.iocs = matched_iocs
@@ -735,6 +737,7 @@ async def run_hypothesis_hunts_for_client(
             continue
         seen_fingerprints.add(fingerprint)
 
+        title = f"{primary_hyp.attack_name} pattern matched on {asset_name}"
         alert = Alert(
             client_id=client_id,
             hunting_job_id=hunting_job_id,
@@ -742,10 +745,11 @@ async def run_hypothesis_hunts_for_client(
             threat_id=threat.id if threat is not None else None,
             severity=severity,
             status=AlertStatus.OPEN,
-            title=f"{primary_hyp.attack_name} pattern matched on {asset_name}",
+            title=title,
             description=description,
             raw_log_ref=f"{hit.get('_index')}:{hit.get('_id')}",
             mitre_technique_id=primary_technique,
+            recommended_action=build_alert_recommendation(severity, title, primary_technique),
             fingerprint=fingerprint,
         )
         session.add(alert)

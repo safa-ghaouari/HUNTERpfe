@@ -35,6 +35,7 @@ from backend.services.correlation import _get_or_create_asset
 from backend.services.deduplication import alert_fingerprint, sigma_match_fingerprint
 from backend.services.email_service import notify_alert_created
 from backend.services.mitre.mapping import sanitize_evidence
+from backend.services.risk_scoring import build_alert_recommendation
 from backend.services.sigma.runner import (
     _SIGMA_RULES_DIR,
     _load_compiled_rules,
@@ -164,7 +165,8 @@ async def _persist_sigma_run(
         session.add(execution)
         await session.flush()
 
-        persisted = 0
+        found = 0       # distinct detections this run (what the rule matched)
+        persisted = 0   # new SigmaMatch rows actually stored (after history dedup)
         for hit_entry in hits_by_rule.get(str(entry["rule_id"]), []):
             es_hit = hit_entry.get("hit", {}) or {}
             matched_at = _parse_es_timestamp(es_hit)
@@ -181,6 +183,7 @@ async def _persist_sigma_run(
             if fingerprint in seen_fingerprints:
                 continue
             seen_fingerprints.add(fingerprint)
+            found += 1
             scope_filter = (
                 SigmaExecution.hunt_id == hunting_job_id
                 if hunting_job_id is not None
@@ -219,7 +222,9 @@ async def _persist_sigma_run(
             )
             persisted += 1
 
-        execution.matches_count = persisted
+        # Report detections FOUND this run (so the executions panel reflects real
+        # activity), not just newly-stored rows — dedup still controls storage.
+        execution.matches_count = found
 
     await session.flush()
 
@@ -315,6 +320,7 @@ async def _scan_client(
         if message_excerpt:
             description_lines.append(f"Message: {message_excerpt}")
 
+        title = f"[Sigma] {hit_entry['title']} on {asset_label}"
         alert = Alert(
             client_id=client.id,
             hunting_job_id=hunting_job_id,
@@ -322,10 +328,15 @@ async def _scan_client(
             threat_id=None,
             severity=hit_entry["severity"],
             status=AlertStatus.OPEN,
-            title=f"[Sigma] {hit_entry['title']} on {asset_label}",
+            title=title,
             description="\n".join(description_lines),
             raw_log_ref=ref,
             mitre_technique_id=hit_entry["mitre_id"],
+            recommended_action=build_alert_recommendation(
+                hit_entry["severity"],
+                title,
+                hit_entry["mitre_id"],
+            ),
             fingerprint=fingerprint,
         )
         session.add(alert)

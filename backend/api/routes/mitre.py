@@ -68,7 +68,7 @@ def _alert_mapping_to_read(mapping: AlertMitreMapping) -> AlertMitreMappingRead:
         source=mapping.source,
         evidence=mapping.evidence,
         created_at=mapping.created_at,
-        technique=None,
+        technique=MitreTechniqueRead.model_validate(mapping.technique) if mapping.technique else None,
     )
 
 
@@ -82,7 +82,7 @@ def _correlation_mapping_to_read(mapping: CorrelationMitreMapping) -> Correlatio
         source=mapping.source,
         evidence=mapping.evidence,
         created_at=mapping.created_at,
-        technique=None,
+        technique=MitreTechniqueRead.model_validate(mapping.technique) if mapping.technique else None,
     )
 
 

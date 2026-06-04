@@ -30,6 +30,7 @@ technique list route is called:
 | T1566.002 | Spearphishing Link | Initial Access |
 | T1204.002 | Malicious File | Execution |
 | T1003.001 | LSASS Memory | Credential Access |
+| T1078 | Valid Accounts | Defense Evasion, Persistence, Privilege Escalation, Initial Access |
 
 The backend does not download MITRE data or require internet access.
 
@@ -47,6 +48,7 @@ not assert confirmed attacker intent.
 | `schtasks`, scheduled task, task scheduler behavior | T1053.005 Scheduled Task |
 | File hash, malware, malicious file execution context | T1204.002 Malicious File |
 | LSASS, Mimikatz, credential dumping terms | T1003.001 LSASS Memory |
+| Identity compromise, account takeover, anomalous valid-account activity | T1078 Valid Accounts |
 
 ## Alert Mapping
 

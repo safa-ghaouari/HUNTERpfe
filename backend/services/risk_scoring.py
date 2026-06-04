@@ -212,3 +212,93 @@ def build_recommendation(severity: str, match_type: str, matched_value: str) -> 
     }.get(match_type, "")
 
     return f"{base} {specifics}".strip()
+
+
+def build_alert_recommendation(
+    severity: Any,
+    title: str | None = None,
+    mitre_technique_id: str | None = None,
+) -> str:
+    """Build a useful action for alerts created without an explicit recommendation."""
+    severity_value = str(getattr(severity, "value", severity) or "").lower()
+    title_value = (title or "").lower()
+
+    if "unseen ip address" in title_value and "user login" in title_value:
+        return (
+            "Confirm whether the login came from an expected IP address and location. "
+            "If unauthorized, block the source IP, reset the user's credentials, "
+            "revoke active sessions, and review recent account activity."
+        )
+
+    if any(
+        indicator in title_value
+        for indicator in (
+            "stolen credential",
+            "compromised credential",
+            "impossible travel",
+        )
+    ):
+        return (
+            "Validate the user's recent sign-ins immediately. If compromise is confirmed, "
+            "reset credentials, revoke active sessions, enforce MFA, and review account activity."
+        )
+
+    if mitre_technique_id:
+        return build_recommendation(severity_value, "mitre", mitre_technique_id)
+
+    return build_recommendation(severity_value, "", "")
+
+
+# ---------------------------------------------------------------------------
+# Alert-level derived scoring (read-time, explainable)
+# ---------------------------------------------------------------------------
+# Alerts created from correlation findings already carry a rich
+# evidence_summary.scoring.risk_score; sigma/simple alerts do not, so we fall
+# back to a baseline derived from severity. From the risk score we derive a
+# suggested verdict + confidence using the same banding the analyst-facing
+# suggest_verdict() uses, so the Alerts table can show a value instead of "—".
+
+_SEVERITY_BASELINE_RISK = {
+    "critical": 85,
+    "high": 65,
+    "medium": 40,
+    "low": 15,
+    "info": 5,
+}
+
+
+def derive_alert_scoring(severity: Any, evidence_summary: dict | None) -> dict[str, Any]:
+    """Return {risk_score, verdict, confidence} for an alert.
+
+    Pure / no I/O. ``severity`` may be an enum or string. Reads
+    evidence_summary.scoring.risk_score when present, else a severity baseline.
+    """
+    evidence = evidence_summary or {}
+    scoring = evidence.get("scoring") or {}
+    sev = str(getattr(severity, "value", severity) or "").lower()
+
+    raw_risk = scoring.get("risk_score")
+    risk = int(raw_risk) if isinstance(raw_risk, (int, float)) else _SEVERITY_BASELINE_RISK.get(sev, 10)
+    risk = max(0, min(100, risk))
+
+    is_kev = bool((evidence.get("context") or {}).get("is_cisa_kev", False))
+    criticality = str((evidence.get("asset") or {}).get("criticality", "low") or "low").lower()
+    frequency = (evidence.get("match") or {}).get("frequency", 1)
+
+    if is_kev:
+        verdict, confidence = "true_positive", 90
+    elif risk >= 81:
+        verdict, confidence = "true_positive", 85
+    elif risk >= 61:
+        verdict, confidence = "suspicious", 75
+    elif risk >= 31:
+        verdict, confidence = "suspicious", 60
+    else:
+        verdict, confidence = "undetermined", 50
+
+    if criticality in ("critical", "high"):
+        confidence = min(100, confidence + 10)
+    if isinstance(frequency, int) and frequency >= 5:
+        confidence = min(100, confidence + 5)
+
+    return {"risk_score": risk, "verdict": verdict, "confidence": confidence}

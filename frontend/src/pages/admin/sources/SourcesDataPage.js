@@ -20,13 +20,11 @@ import { clients, collections, sourceData, sources } from "../../../api";
 
 const PER_PAGE = 25;
 const SOURCE_TYPE_OPTS = [
-  { value: "rss", label: "RSS" },
-  { value: "otx", label: "AlienVault OTX" },
-  { value: "circl", label: "CIRCL" },
-  { value: "abuse_ch", label: "Abuse.ch" },
-  { value: "nvd", label: "NIST NVD" },
-  { value: "manual", label: "Manual" },
-  { value: "secureworks", label: "Secureworks" },
+  { value: "rss", label: "RSS / Atom feed" },
+  { value: "otx", label: "Threat intelligence API" },
+  { value: "abuse_ch", label: "Blocklist / CSV feed" },
+  { value: "nvd", label: "Vulnerability (CVE) feed" },
+  { value: "secureworks", label: "XDR connector" },
 ];
 
 function fdt(v) {
@@ -55,6 +53,7 @@ export default function SourcesDataPage() {
   const [runningCollection, setRunningCollection] = useState(false);
   const [showAddSource, setShowAddSource] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [sourceForm, setSourceForm] = useState({
     name: "",
     type: "rss",
@@ -144,7 +143,8 @@ export default function SourcesDataPage() {
   };
 
   const onCreateSource = async (e) => {
-    e.preventDefault();
+    if (e && typeof e.preventDefault === "function") e.preventDefault();
+    if (creating) return;
     const payload = {
       name: sourceForm.name.trim(),
       type: sourceForm.type,
@@ -228,6 +228,46 @@ export default function SourcesDataPage() {
     }
   };
 
+  const onDeleteSelected = async () => {
+    if (deleting) return;
+    if (selectedSourceIds.length === 0) {
+      toast("Select at least one source first", "warning");
+      return;
+    }
+
+    const ok = window.confirm(
+      `Delete ${selectedSourceIds.length} selected source(s)? This cannot be undone.`
+    );
+    if (!ok) return;
+
+    setDeleting(true);
+    try {
+      const results = await Promise.allSettled(
+        selectedSourceIds.map((sourceId) => sources.delete(sourceId))
+      );
+      // A 404 means the source is already gone (e.g. a stale row) — treat that
+      // as a success so the list still gets cleaned up.
+      const successCount = results.filter(
+        (r) => r.status === "fulfilled" || r.reason?.response?.status === 404
+      ).length;
+      const failureCount = results.length - successCount;
+
+      if (successCount > 0 && failureCount === 0) {
+        toast(`Deleted ${successCount} source(s)`, "success");
+      } else if (successCount > 0) {
+        toast(`Deleted ${successCount} source(s), ${failureCount} failed`, "warning");
+      } else {
+        toast("Failed to delete selected sources", "error");
+      }
+      setSelectedSourceIds([]);
+      loadSources();
+    } catch (e) {
+      toast(e.response?.data?.detail || "Failed to delete selected sources", "error");
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   return (
     <AdminLayout>
       <div className="portal-page-grid">
@@ -260,6 +300,13 @@ export default function SourcesDataPage() {
                 {runningCollection
                   ? "Queuing..."
                   : `Search + Vectorize Selected (${selectedSourceIds.length})`}
+              </button>
+              <button
+                className="portal-button portal-button--danger"
+                onClick={onDeleteSelected}
+                disabled={deleting || selectedSourceIds.length === 0}
+              >
+                {deleting ? "Deleting..." : `Delete Selected (${selectedSourceIds.length})`}
               </button>
               <button className="portal-button portal-button--primary" onClick={() => setShowAddSource(true)}>
                 + Add Source
@@ -398,7 +445,7 @@ export default function SourcesDataPage() {
                 >
                   Cancel
                 </button>
-                <button className="portal-button portal-button--primary" type="submit" disabled={creating}>
+                <button className="portal-button portal-button--primary" type="button" onClick={onCreateSource} disabled={creating}>
                   {creating ? "Creating..." : "Create Source"}
                 </button>
               </div>

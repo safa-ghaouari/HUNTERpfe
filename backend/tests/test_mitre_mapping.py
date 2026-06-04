@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from uuid import uuid4
 
-from backend.api.routes.mitre import router as mitre_router
+from backend.api.routes.mitre import _correlation_mapping_to_read, router as mitre_router
 from backend.models.alert import Alert
 from backend.models.correlation import CorrelationFinding
 from backend.models.enums import AlertStatus, Severity
+from backend.models.mitre import CorrelationMitreMapping, MitreTechnique
 from backend.schemas.mitre import MitreMappingClientRead
 from backend.services.mitre.mapping import (
     DEFAULT_TECHNIQUE_BY_ID,
@@ -28,6 +30,7 @@ def test_default_mitre_technique_catalog_contains_required_rules():
         "T1566.002",
         "T1204.002",
         "T1003.001",
+        "T1078",
     } <= set(DEFAULT_TECHNIQUE_BY_ID)
 
 
@@ -79,9 +82,47 @@ def test_powershell_command_maps_to_powershell_execution():
     assert "T1059.001" in _suggestion_ids(suggest_mitre_for_alert(alert))
 
 
+def test_identity_compromise_maps_to_valid_accounts():
+    finding = CorrelationFinding(
+        client_id=uuid4(),
+        match_type="identity_compromise",
+        matched_value="alice",
+        source_internal="identity:alice",
+        evidence={"signal_types": ["stolen_credential", "impossible_travel"]},
+    )
+
+    assert "T1078" in _suggestion_ids(suggest_mitre_for_correlation(finding))
+
+
 def test_client_safe_mitre_schema_does_not_expose_raw_evidence():
     assert "evidence" not in MitreMappingClientRead.model_fields
     assert "source_internal" not in MitreMappingClientRead.model_fields
+
+
+def test_correlation_mapping_read_includes_technique_metadata():
+    now = datetime.now(timezone.utc)
+    technique = MitreTechnique(
+        id=uuid4(),
+        technique_id="T1078",
+        name="Valid Accounts",
+        tactic="Defense Evasion",
+        created_at=now,
+        updated_at=now,
+    )
+    mapping = CorrelationMitreMapping(
+        id=uuid4(),
+        correlation_finding_id=uuid4(),
+        technique_id="T1078",
+        technique=technique,
+        confidence=85,
+        source="automatic",
+        created_at=now,
+    )
+
+    read = _correlation_mapping_to_read(mapping)
+
+    assert read.technique is not None
+    assert read.technique.name == "Valid Accounts"
 
 
 def test_sanitize_evidence_redacts_secret_like_keys():

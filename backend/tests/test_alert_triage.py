@@ -427,6 +427,39 @@ class TestRBACSchemaIsolation:
         fields = AlertClientRead.model_fields
         assert "evidence_summary" in fields
 
+    def test_client_read_fills_missing_recommended_action(self):
+        from backend.schemas.alert_triage import AlertClientRead
+
+        now = datetime.now(timezone.utc)
+        alert = AlertClientRead.model_validate({
+            "id": uuid.uuid4(),
+            "client_id": uuid.uuid4(),
+            "severity": "info",
+            "status": "open",
+            "title": "Unseen IP Address 41.188.84.98 From User Login (alice)",
+            "created_at": now,
+            "updated_at": now,
+        })
+
+        assert "block the source IP" in alert.recommended_action
+
+    def test_client_read_preserves_explicit_recommended_action(self):
+        from backend.schemas.alert_triage import AlertClientRead
+
+        now = datetime.now(timezone.utc)
+        alert = AlertClientRead.model_validate({
+            "id": uuid.uuid4(),
+            "client_id": uuid.uuid4(),
+            "severity": "info",
+            "status": "open",
+            "title": "Unseen IP Address 41.188.84.98 From User Login (alice)",
+            "recommended_action": "Use the SOC-approved playbook.",
+            "created_at": now,
+            "updated_at": now,
+        })
+
+        assert alert.recommended_action == "Use the SOC-approved playbook."
+
 
 # ---------------------------------------------------------------------------
 # Route / import smoke tests

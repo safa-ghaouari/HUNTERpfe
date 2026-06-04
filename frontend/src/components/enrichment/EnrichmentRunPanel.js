@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   EmptyState, FormField, FormInput, FormSelect, LoadingState, Panel, StatusPill, useToast,
 } from "../PortalShell";
@@ -31,6 +31,11 @@ function StatusBadge({ status }) {
   return <StatusPill tone={tone}>{label}</StatusPill>;
 }
 
+function errorMessage(error, fallback) {
+  const detail = error.response?.data?.detail;
+  return Array.isArray(detail) ? detail.map((item) => item.msg).join("; ") : detail || fallback;
+}
+
 export default function EnrichmentRunPanel({ entityType, entityId }) {
   const toast = useToast();
   const [results, setResults]   = useState([]);
@@ -39,9 +44,13 @@ export default function EnrichmentRunPanel({ entityType, entityId }) {
   const [showForm, setShowForm] = useState(false);
   const [running, setRunning]   = useState(false);
   const [formError, setFormError] = useState("");
+  const [autoRunning, setAutoRunning] = useState(false);
+  const [autoMessage, setAutoMessage] = useState("");
+  const autoAttempted = useRef("");
 
   const [obsType,  setObsType]  = useState("");
   const [obsValue, setObsValue] = useState("");
+  const linkedEntity = entityType === "alert" || entityType === "correlation";
 
   const listFn = useCallback(() => {
     if (entityType === "alert") return enrichment.listAlertEnrichment(entityId);
@@ -49,24 +58,77 @@ export default function EnrichmentRunPanel({ entityType, entityId }) {
     return enrichment.listResults({ limit: 20 });
   }, [entityType, entityId]);
 
-  const runFn = (payload) => {
+  const runFn = useCallback((payload) => {
     if (entityType === "alert") return enrichment.runAlertEnrichment(entityId, payload);
     if (entityType === "correlation") return enrichment.runCorrelationEnrichment(entityId, payload);
     return enrichment.run(payload);
-  };
+  }, [entityType, entityId]);
 
-  const load = useCallback(() => {
+  const load = useCallback(async () => {
     setLoading(true);
-    listFn()
-      .then((r) => { setResults(r.data || []); setError(""); })
-      .catch((e) => {
-        if (e.response?.status === 404) { setResults([]); setError(""); }
-        else setError(e.response?.data?.detail || "Failed to load enrichment results.");
-      })
-      .finally(() => setLoading(false));
+    try {
+      const response = await listFn();
+      const loadedResults = response.data || [];
+      setResults(loadedResults);
+      setError("");
+      return loadedResults;
+    } catch (e) {
+      if (e.response?.status === 404) {
+        setResults([]);
+        setError("");
+      } else {
+        setError(e.response?.data?.detail || "Failed to load enrichment results.");
+      }
+      return null;
+    } finally {
+      setLoading(false);
+    }
   }, [listFn]);
 
   useEffect(() => { load(); }, [load]);
+
+  useEffect(() => {
+    const autoKey = `${entityType}:${entityId}`;
+    if (
+      !linkedEntity
+      || loading
+      || error
+      || results.length > 0
+      || autoAttempted.current === autoKey
+    ) {
+      return undefined;
+    }
+
+    autoAttempted.current = autoKey;
+    let cancelled = false;
+
+    async function runAutomaticEnrichment() {
+      setAutoRunning(true);
+      setAutoMessage("");
+      try {
+        const response = await runFn({});
+        if (!cancelled) {
+          const automaticResults = response.data?.results || [];
+          setResults(automaticResults);
+          if (automaticResults.length === 0) {
+            setAutoMessage("No automatic enrichment results were returned.");
+          }
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setAutoMessage(errorMessage(
+            err,
+            "No automatic enrichment is available for this record."
+          ));
+        }
+      } finally {
+        if (!cancelled) setAutoRunning(false);
+      }
+    }
+
+    runAutomaticEnrichment();
+    return () => { cancelled = true; };
+  }, [entityId, entityType, error, linkedEntity, loading, results.length, runFn]);
 
   async function handleRun() {
     if (!obsType)        { setFormError("Observable type is required."); return; }
@@ -75,14 +137,14 @@ export default function EnrichmentRunPanel({ entityType, entityId }) {
     setRunning(true);
     setFormError("");
     try {
-      await runFn({ observable_type: obsType, observable_value: obsValue.trim() });
-      toast("Enrichment job submitted.", "success");
+      const response = await runFn({ observable_type: obsType, observable_value: obsValue.trim() });
+      setResults(response.data?.results || []);
+      setAutoMessage("");
+      toast("Enrichment complete.", "success");
       setShowForm(false);
       setObsType(""); setObsValue("");
-      load();
     } catch (err) {
-      const msg = err.response?.data?.detail || "Enrichment run failed.";
-      setFormError(Array.isArray(msg) ? msg.map((d) => d.msg).join("; ") : msg);
+      setFormError(errorMessage(err, "Enrichment run failed."));
     } finally {
       setRunning(false);
     }
@@ -96,7 +158,7 @@ export default function EnrichmentRunPanel({ entityType, entityId }) {
           className="portal-button portal-button--secondary portal-button--sm"
           onClick={() => { setShowForm((s) => !s); setFormError(""); }}
         >
-          {showForm ? "Cancel" : "Run enrichment"}
+          {showForm ? "Cancel" : "Custom enrichment"}
         </button>
       }
     >
@@ -120,9 +182,18 @@ export default function EnrichmentRunPanel({ entityType, entityId }) {
       )}
 
       {loading ? <LoadingState /> :
+       autoRunning ? <LoadingState label="Enriching observable automatically..." /> :
        error ? <div style={{ color: "var(--text-2)", fontSize: ".9rem" }}>{error}</div> :
        results.length === 0 ? (
-         <EmptyState label="No enrichment results." detail="Run enrichment to analyse observables from this record." />
+         <EmptyState
+           label="No enrichment results."
+           detail={
+             autoMessage
+             || (linkedEntity
+               ? "Automatic enrichment runs for IP addresses, domains, URLs, hashes, CVEs, and email addresses. Use Custom enrichment to override the observable."
+               : "Use Custom enrichment to analyse an observable.")
+           }
+         />
        ) : (
          <div style={{ display: "flex", flexDirection: "column", gap: ".5rem" }}>
            {results.map((r, i) => (
@@ -154,6 +225,21 @@ export default function EnrichmentRunPanel({ entityType, entityId }) {
                </div>
                {r.summary && (
                  <div style={{ fontSize: ".85rem", marginTop: ".3rem" }}>{r.summary}</div>
+               )}
+               {r.result?.signal_types?.length > 0 && (
+                 <div style={{ fontSize: ".82rem", color: "var(--text-2)", marginTop: ".3rem" }}>
+                   Signals: {r.result.signal_types.map((signal) => signal.replaceAll("_", " ")).join(", ")}
+                 </div>
+               )}
+               {r.result?.observed_ips?.length > 0 && (
+                 <div style={{ fontSize: ".82rem", color: "var(--text-2)", marginTop: ".2rem" }}>
+                   Observed IPs: {r.result.observed_ips.join(", ")}
+                 </div>
+               )}
+               {r.result?.recommendation && (
+                 <div style={{ fontSize: ".82rem", color: "var(--text-2)", marginTop: ".3rem" }}>
+                   Recommendation: {r.result.recommendation}
+                 </div>
                )}
                <div style={{ fontSize: ".78rem", color: "var(--text-2)", marginTop: ".25rem" }}>{fdt(r.created_at)}</div>
              </div>
