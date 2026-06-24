@@ -1,0 +1,158 @@
+<mxfile host="app.diagrams.net" agent="Claude Code" version="24.0.0">
+  <diagram id="cti-osint-pipeline" name="Pipeline CTI/OSINT → Vectorisation">
+    <mxGraphModel dx="1600" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1700" pageHeight="1000" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- Title -->
+        <mxCell id="title" value="Pipeline CTI / OSINT : de la consultation des sources à la vectorisation" style="text;html=1;align=center;verticalAlign=middle;fontSize=22;fontStyle=1;fontColor=#1F2933;" vertex="1" parent="1">
+          <mxGeometry x="60" y="20" width="1580" height="38" as="geometry" />
+        </mxCell>
+        <mxCell id="subtitle" value="Collecte externe &#8226; analyse intelligente &#8226; extraction d'IoC &#8226; préparation pour la recherche &amp; la vectorisation" style="text;html=1;align=center;verticalAlign=middle;fontSize=14;fontColor=#52606D;" vertex="1" parent="1">
+          <mxGeometry x="60" y="56" width="1580" height="24" as="geometry" />
+        </mxCell>
+
+        <!-- ===== External CTI/OSINT sources ===== -->
+        <mxCell id="ext" value="Sources CTI / OSINT externes&#10;&#10;RSS &#8226; abuse.ch (URLhaus)&#10;AlienVault OTX &#8226; CIRCL MISP&#10;NVD &#8226; CISA KEV" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EDE7F6;strokeColor=#6A4FB6;fontSize=13;fontStyle=1;align=center;verticalAlign=middle;arcSize=8;fontColor=#3F2C73;" vertex="1" parent="1">
+          <mxGeometry x="70" y="360" width="220" height="160" as="geometry" />
+        </mxCell>
+
+        <!-- ===== Stage 1: Consultation des sources ===== -->
+        <mxCell id="s1" value="1 &#8226; Consultation des sources" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E3F0FF;strokeColor=#2E6FB0;fontSize=14;fontStyle=1;verticalAlign=top;arcSize=8;fontColor=#1A4971;spacingTop=8;" vertex="1" parent="1">
+          <mxGeometry x="340" y="120" width="250" height="300" as="geometry" />
+        </mxCell>
+        <mxCell id="s1a" value="Source (RSS/OTX/NVD…)&#10;models/source.py" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#2E6FB0;fontSize=11;align=center;" vertex="1" parent="1">
+          <mxGeometry x="360" y="165" width="210" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="s1b" value="API de gestion des sources&#10;api/routes/sources.py" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#2E6FB0;fontSize=11;align=center;" vertex="1" parent="1">
+          <mxGeometry x="360" y="227" width="210" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="s1c" value="Planification périodique&#10;services/sources/scheduler.py" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#2E6FB0;fontSize=11;align=center;" vertex="1" parent="1">
+          <mxGeometry x="360" y="289" width="210" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="s1d" value="Sources par défaut + CISA KEV&#10;services/sources/defaults.py" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F4F9FF;strokeColor=#2E6FB0;fontSize=11;align=center;fontStyle=2;" vertex="1" parent="1">
+          <mxGeometry x="360" y="351" width="210" height="48" as="geometry" />
+        </mxCell>
+
+        <!-- ===== Stage 2: Collecte externe ===== -->
+        <mxCell id="s2" value="2 &#8226; Collecte externe" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E6F7EC;strokeColor=#2E8B57;fontSize=14;fontStyle=1;verticalAlign=top;arcSize=8;fontColor=#1E5E3A;spacingTop=8;" vertex="1" parent="1">
+          <mxGeometry x="630" y="120" width="250" height="300" as="geometry" />
+        </mxCell>
+        <mxCell id="s2a" value="collect_source_entries()&#10;services/sources/collection.py" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#2E8B57;fontSize=11;align=center;" vertex="1" parent="1">
+          <mxGeometry x="650" y="165" width="210" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="s2b" value="Collecteurs RSS / abuse.ch /&#10;OTX / CIRCL / NVD" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#2E8B57;fontSize=11;align=center;" vertex="1" parent="1">
+          <mxGeometry x="650" y="227" width="210" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="s2c" value="Scraping d'articles&#10;newspaper3k / BeautifulSoup" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#2E8B57;fontSize=11;align=center;" vertex="1" parent="1">
+          <mxGeometry x="650" y="289" width="210" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="s2d" value="Orchestration async + dédup&#10;services/hunting/runner.py" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EEFBF2;strokeColor=#2E8B57;fontSize=11;align=center;fontStyle=2;" vertex="1" parent="1">
+          <mxGeometry x="650" y="351" width="210" height="48" as="geometry" />
+        </mxCell>
+
+        <!-- ===== Stage 3: Analyse intelligente ===== -->
+        <mxCell id="s3" value="3 &#8226; Analyse intelligente" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#D9822B;fontSize=14;fontStyle=1;verticalAlign=top;arcSize=8;fontColor=#9C5A11;spacingTop=8;" vertex="1" parent="1">
+          <mxGeometry x="920" y="120" width="250" height="300" as="geometry" />
+        </mxCell>
+        <mxCell id="s3a" value="NER spaCy&#10;services/nlp/ner.py" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#D9822B;fontSize=11;align=center;" vertex="1" parent="1">
+          <mxGeometry x="940" y="165" width="210" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="s3b" value="Classification SecBERT&#10;services/nlp/classifier.py" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#D9822B;fontSize=11;align=center;" vertex="1" parent="1">
+          <mxGeometry x="940" y="227" width="210" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="s3c" value="Clustering sklearn (KMeans/DBSCAN)&#10;services/nlp/clustering.py" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#D9822B;fontSize=11;align=center;" vertex="1" parent="1">
+          <mxGeometry x="940" y="289" width="210" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="s3d" value="Synthèse RAG LangChain + Ollama&#10;services/nlp/llm_rag.py" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF8EF;strokeColor=#D9822B;fontSize=11;align=center;fontStyle=2;" vertex="1" parent="1">
+          <mxGeometry x="940" y="351" width="210" height="48" as="geometry" />
+        </mxCell>
+
+        <!-- ===== Stage 4: Extraction IoC ===== -->
+        <mxCell id="s4" value="4 &#8226; Extraction des IoC" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FDEFF4;strokeColor=#B0306F;fontSize=14;fontStyle=1;verticalAlign=top;arcSize=8;fontColor=#7A1F4B;spacingTop=8;" vertex="1" parent="1">
+          <mxGeometry x="1210" y="120" width="250" height="300" as="geometry" />
+        </mxCell>
+        <mxCell id="s4a" value="extract_iocs()&#10;services/ioc_extraction.py" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#B0306F;fontSize=11;align=center;" vertex="1" parent="1">
+          <mxGeometry x="1230" y="165" width="210" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="s4b" value="normalize_text (dé-defang [.] hxxp)&#10;regex IP/URL/domaine/CVE/hash" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#B0306F;fontSize=11;align=center;" vertex="1" parent="1">
+          <mxGeometry x="1230" y="227" width="210" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="s4c" value="Score sévérité &amp; confiance&#10;+ TLP" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#B0306F;fontSize=11;align=center;" vertex="1" parent="1">
+          <mxGeometry x="1230" y="289" width="210" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="s4d" value="Upsert + dédup des IoC&#10;runner._upsert_iocs / models/ioc.py" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FEF3F8;strokeColor=#B0306F;fontSize=11;align=center;fontStyle=2;" vertex="1" parent="1">
+          <mxGeometry x="1230" y="351" width="210" height="48" as="geometry" />
+        </mxCell>
+
+        <!-- ===== Stage 5: Préparation recherche & vectorisation ===== -->
+        <mxCell id="s5" value="5 &#8226; Recherche intelligente &amp; vectorisation (RAG)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E0F7FA;strokeColor=#0E7C86;fontSize=14;fontStyle=1;verticalAlign=top;arcSize=8;fontColor=#08545B;spacingTop=8;" vertex="1" parent="1">
+          <mxGeometry x="630" y="560" width="540" height="300" as="geometry" />
+        </mxCell>
+        <mxCell id="s5a" value="Découpage en chunks (~1000 car.) + IoC par chunk&#10;services/rag/chunking.py" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0E7C86;fontSize=11;align=center;" vertex="1" parent="1">
+          <mxGeometry x="655" y="605" width="490" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="s5b" value="Embeddings MiniLM-L6-v2 (384-dim, sentence-transformers)&#10;services/rag/embedding_service.py" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0E7C86;fontSize=11;align=center;" vertex="1" parent="1">
+          <mxGeometry x="655" y="661" width="490" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="s5c" value="index_article_chunks() &#8226; search_similar_chunks() — pgvector, cosinus&#10;services/rag/vector_store.py" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0E7C86;fontSize=11;align=center;" vertex="1" parent="1">
+          <mxGeometry x="655" y="717" width="490" height="44" as="geometry" />
+        </mxCell>
+        <mxCell id="s5d" value="Stockage des vecteurs&#10;article_chunks (pgvector) — models/article_chunk.py" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EAFBFC;strokeColor=#0E7C86;fontSize=11;align=center;fontStyle=2;" vertex="1" parent="1">
+          <mxGeometry x="655" y="773" width="490" height="44" as="geometry" />
+        </mxCell>
+
+        <!-- ===== Knowledge base (articles) ===== -->
+        <mxCell id="kb" value="📚 Base de connaissances&#10;articles + article_hunt_links&#10;(PostgreSQL)" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=14;fillColor=#FFF8E1;strokeColor=#B8860B;fontSize=12;fontColor=#6B5300;align=center;" vertex="1" parent="1">
+          <mxGeometry x="360" y="600" width="220" height="120" as="geometry" />
+        </mxCell>
+
+        <!-- ===== Flow arrows (horizontal pipeline) ===== -->
+        <mxCell id="f0" value="consulte" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#6A4FB6;strokeWidth=2;endArrow=block;fontSize=11;fontColor=#3F2C73;" edge="1" parent="1" source="ext" target="s1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f1" value="récupère" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#2E8B57;strokeWidth=2;endArrow=block;fontSize=11;fontColor=#1E5E3A;" edge="1" parent="1" source="s1" target="s2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f2" value="contenus" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#D9822B;strokeWidth=2;endArrow=block;fontSize=11;fontColor=#9C5A11;" edge="1" parent="1" source="s2" target="s3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f3" value="texte analysé" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#B0306F;strokeWidth=2;endArrow=block;fontSize=11;fontColor=#7A1F4B;" edge="1" parent="1" source="s3" target="s4">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Collecte -> base de connaissances -->
+        <mxCell id="f4" value="persiste les articles" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#B8860B;strokeWidth=2;endArrow=block;dashed=1;fontSize=11;fontColor=#6B5300;exitX=0.5;exitY=1;exitDx=0;exitDy=0;" edge="1" parent="1" source="s2" target="kb">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <!-- base -> vectorisation -->
+        <mxCell id="f5" value="alimente" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#0E7C86;strokeWidth=2;endArrow=block;fontSize=11;fontColor=#08545B;" edge="1" parent="1" source="kb" target="s5a">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <!-- IoC -> chunking indicators -->
+        <mxCell id="f6" value="IoC par chunk" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#B0306F;strokeWidth=2;endArrow=block;dashed=1;fontSize=11;fontColor=#7A1F4B;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=1;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="s4" target="s5">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <!-- internal stage5 chain -->
+        <mxCell id="f7" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#0E7C86;strokeWidth=1.5;endArrow=block;" edge="1" parent="1" source="s5a" target="s5b">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f8" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#0E7C86;strokeWidth=1.5;endArrow=block;" edge="1" parent="1" source="s5b" target="s5c">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="f9" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#0E7C86;strokeWidth=1.5;endArrow=block;" edge="1" parent="1" source="s5c" target="s5d">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Legend -->
+        <mxCell id="legend" value="Légende :  &#8594; flux du pipeline      ⇢ persistance / réutilisation des données" style="text;html=1;align=left;verticalAlign=middle;fontSize=12;fontColor=#52606D;" vertex="1" parent="1">
+          <mxGeometry x="1210" y="600" width="420" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="note" value="Orchestration : tasks/nlp_pipeline.py + services/hunting/runner.py&#10;Dégradation gracieuse : sans pgvector / embeddings → repli mot-clé" style="text;html=1;align=left;verticalAlign=top;fontSize=11;fontColor=#52606D;fontStyle=2;" vertex="1" parent="1">
+          <mxGeometry x="1210" y="635" width="420" height="60" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

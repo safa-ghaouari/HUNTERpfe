@@ -1,0 +1,89 @@
+<mxfile host="app.diagrams.net" agent="Claude Code" version="24.0.0">
+  <diagram id="cti-presentation" name="Pipeline CTI - Présentation">
+    <mxGraphModel dx="1400" dy="800" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1400" pageHeight="780" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- Title -->
+        <mxCell id="title" value="De la veille des menaces à la recherche intelligente" style="text;html=1;align=center;verticalAlign=middle;fontSize=26;fontStyle=1;fontColor=#1F2933;" vertex="1" parent="1">
+          <mxGeometry x="100" y="50" width="1200" height="44" as="geometry" />
+        </mxCell>
+
+        <!-- Step 1 -->
+        <mxCell id="b1" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#6A4FB6;strokeColor=none;arcSize=12;" vertex="1" parent="1">
+          <mxGeometry x="120" y="300" width="200" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="i1" value="🌐" style="text;html=1;align=center;verticalAlign=middle;fontSize=40;fontColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="120" y="320" width="200" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="t1" value="Sources de menaces&#10;(CTI / OSINT)" style="text;html=1;align=center;verticalAlign=middle;fontSize=15;fontStyle=1;fontColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="130" y="378" width="180" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- Step 2 -->
+        <mxCell id="b2" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#2E8B57;strokeColor=none;arcSize=12;" vertex="1" parent="1">
+          <mxGeometry x="380" y="300" width="200" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="i2" value="📥" style="text;html=1;align=center;verticalAlign=middle;fontSize=40;fontColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="380" y="320" width="200" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="t2" value="Collecte&#10;des contenus" style="text;html=1;align=center;verticalAlign=middle;fontSize=15;fontStyle=1;fontColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="390" y="378" width="180" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- Step 3 -->
+        <mxCell id="b3" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#D9822B;strokeColor=none;arcSize=12;" vertex="1" parent="1">
+          <mxGeometry x="640" y="300" width="200" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="i3" value="🧠" style="text;html=1;align=center;verticalAlign=middle;fontSize=40;fontColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="640" y="320" width="200" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="t3" value="Analyse&#10;intelligente" style="text;html=1;align=center;verticalAlign=middle;fontSize=15;fontStyle=1;fontColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="650" y="378" width="180" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- Step 4 -->
+        <mxCell id="b4" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#B0306F;strokeColor=none;arcSize=12;" vertex="1" parent="1">
+          <mxGeometry x="900" y="300" width="200" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="i4" value="🎯" style="text;html=1;align=center;verticalAlign=middle;fontSize=40;fontColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="900" y="320" width="200" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="t4" value="Extraction&#10;des indicateurs (IoC)" style="text;html=1;align=center;verticalAlign=middle;fontSize=15;fontStyle=1;fontColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="910" y="378" width="180" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- Step 5 -->
+        <mxCell id="b5" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#0E7C86;strokeColor=none;arcSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1160" y="300" width="200" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="i5" value="🔎" style="text;html=1;align=center;verticalAlign=middle;fontSize=40;fontColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="1160" y="320" width="200" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="t5" value="Recherche intelligente&#10;(vectorisation)" style="text;html=1;align=center;verticalAlign=middle;fontSize=15;fontStyle=1;fontColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="1170" y="378" width="180" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- Arrows -->
+        <mxCell id="a1" style="html=1;endArrow=block;strokeColor=#9AA5B1;strokeWidth=3;startArrow=none;rounded=0;" edge="1" parent="1" source="b1" target="b2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a2" style="html=1;endArrow=block;strokeColor=#9AA5B1;strokeWidth=3;startArrow=none;rounded=0;" edge="1" parent="1" source="b2" target="b3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a3" style="html=1;endArrow=block;strokeColor=#9AA5B1;strokeWidth=3;startArrow=none;rounded=0;" edge="1" parent="1" source="b3" target="b4">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a4" style="html=1;endArrow=block;strokeColor=#9AA5B1;strokeWidth=3;startArrow=none;rounded=0;" edge="1" parent="1" source="b4" target="b5">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Subtitle / outcome -->
+        <mxCell id="outcome" value="Une base de connaissances prête pour la chasse aux menaces et l'aide à la décision" style="text;html=1;align=center;verticalAlign=middle;fontSize=15;fontStyle=2;fontColor=#52606D;" vertex="1" parent="1">
+          <mxGeometry x="120" y="520" width="1240" height="30" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

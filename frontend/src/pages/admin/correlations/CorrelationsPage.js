@@ -21,18 +21,6 @@ const SEVERITY_OPTS = [
   { value: "info",     label: "Info" },
 ];
 
-const MATCH_TYPE_OPTS = [
-  { value: "",             label: "All match types" },
-  { value: "ip",           label: "IP" },
-  { value: "domain",       label: "Domain" },
-  { value: "url",          label: "URL" },
-  { value: "hash",         label: "Hash" },
-  { value: "cve",          label: "CVE" },
-  { value: "email",        label: "Email" },
-  { value: "mitre",        label: "MITRE" },
-  { value: "multi_source", label: "Multi-source" },
-];
-
 export default function CorrelationsPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -42,7 +30,6 @@ export default function CorrelationsPage() {
   const [error, setError]     = useState("");
   const [search, setSearch]   = useState("");
   const [severity, setSeverity]   = useState("");
-  const [matchType, setMatchType] = useState("");
 
   // Pre-populate filters from query params (e.g. from hunt results)
   const huntIdParam   = searchParams.get("hunt_id");
@@ -57,7 +44,6 @@ export default function CorrelationsPage() {
     setLoading(true);
     const params = {};
     if (severity)  params.severity   = severity;
-    if (matchType) params.match_type = matchType;
     if (huntIdParam)   params.hunt_id   = huntIdParam;
     if (clientIdParam) params.client_id = clientIdParam;
 
@@ -65,7 +51,7 @@ export default function CorrelationsPage() {
       .then((r) => { setData(r.data); setError(""); })
       .catch((e) => setError(e.response?.data?.detail || "Failed to load correlations."))
       .finally(() => setLoading(false));
-  }, [severity, matchType, huntIdParam, clientIdParam]);
+  }, [severity, huntIdParam, clientIdParam]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -101,7 +87,6 @@ export default function CorrelationsPage() {
         <div style={{ display: "flex", gap: ".75rem", flexWrap: "wrap", marginBottom: ".5rem" }}>
           <SearchBar value={search} onChange={setSearch} placeholder="Search matched value…" />
           <FilterSelect value={severity}  onChange={setSeverity}  options={SEVERITY_OPTS}   placeholder="Severity" />
-          <FilterSelect value={matchType} onChange={setMatchType} options={MATCH_TYPE_OPTS} placeholder="Match type" />
           <button className="portal-button portal-button--secondary portal-button--sm" onClick={load}>
             Refresh
           </button>

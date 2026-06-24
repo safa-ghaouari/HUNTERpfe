@@ -1,0 +1,83 @@
+<mxfile host="app.diagrams.net" agent="Claude Code" version="24.0.0">
+  <diagram id="hunt-presentation" name="Hunt &amp; Corrélation - Présentation">
+    <mxGraphModel dx="1400" dy="800" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1500" pageHeight="800" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- Title -->
+        <mxCell id="title" value="Du lancement du hunt à l'identification des actifs impactés" style="text;html=1;align=center;verticalAlign=middle;fontSize=26;fontStyle=1;fontColor=#1F2933;" vertex="1" parent="1">
+          <mxGeometry x="100" y="50" width="1300" height="44" as="geometry" />
+        </mxCell>
+
+        <!-- Analyst actor -->
+        <mxCell id="analyst" value="Analyste SOC" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fontSize=13;fontStyle=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="90" y="350" width="50" height="100" as="geometry" />
+        </mxCell>
+
+        <!-- Step 1 -->
+        <mxCell id="b1" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#2E6FB0;strokeColor=none;arcSize=12;" vertex="1" parent="1">
+          <mxGeometry x="200" y="320" width="220" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="i1" value="🎯" style="text;html=1;align=center;verticalAlign=middle;fontSize=40;fontColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="200" y="340" width="220" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="t1" value="Préparation du hunt&#10;(choix du client &amp; de l'analyse)" style="text;html=1;align=center;verticalAlign=middle;fontSize=15;fontStyle=1;fontColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="210" y="398" width="200" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- Step 2 -->
+        <mxCell id="b2" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#2E8B57;strokeColor=none;arcSize=12;" vertex="1" parent="1">
+          <mxGeometry x="490" y="320" width="220" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="i2" value="🗄️" style="text;html=1;align=center;verticalAlign=middle;fontSize=40;fontColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="490" y="340" width="220" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="t2" value="Récupération interne&#10;(logs, alertes, vulnérabilités)" style="text;html=1;align=center;verticalAlign=middle;fontSize=15;fontStyle=1;fontColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="500" y="398" width="200" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- Step 3 -->
+        <mxCell id="b3" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#D9822B;strokeColor=none;arcSize=12;" vertex="1" parent="1">
+          <mxGeometry x="780" y="320" width="220" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="i3" value="🔗" style="text;html=1;align=center;verticalAlign=middle;fontSize=40;fontColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="780" y="340" width="220" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="t3" value="Corrélation des IoC&#10;(externe ⟷ interne)" style="text;html=1;align=center;verticalAlign=middle;fontSize=15;fontStyle=1;fontColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="790" y="398" width="200" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- Step 4 -->
+        <mxCell id="b4" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#B0306F;strokeColor=none;arcSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1070" y="320" width="220" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="i4" value="💻" style="text;html=1;align=center;verticalAlign=middle;fontSize=40;fontColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="1070" y="340" width="220" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="t4" value="Identification&#10;des actifs impactés" style="text;html=1;align=center;verticalAlign=middle;fontSize=15;fontStyle=1;fontColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="1080" y="398" width="200" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- Arrows -->
+        <mxCell id="a0" style="html=1;endArrow=block;strokeColor=#9AA5B1;strokeWidth=3;startArrow=none;rounded=0;" edge="1" parent="1" source="analyst" target="b1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a1" style="html=1;endArrow=block;strokeColor=#9AA5B1;strokeWidth=3;startArrow=none;rounded=0;" edge="1" parent="1" source="b1" target="b2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a2" style="html=1;endArrow=block;strokeColor=#9AA5B1;strokeWidth=3;startArrow=none;rounded=0;" edge="1" parent="1" source="b2" target="b3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a3" style="html=1;endArrow=block;strokeColor=#9AA5B1;strokeWidth=3;startArrow=none;rounded=0;" edge="1" parent="1" source="b3" target="b4">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Outcome -->
+        <mxCell id="outcome" value="Une vision claire des menaces confirmées et des machines à protéger en priorité" style="text;html=1;align=center;verticalAlign=middle;fontSize=15;fontStyle=2;fontColor=#52606D;" vertex="1" parent="1">
+          <mxGeometry x="200" y="540" width="1090" height="30" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

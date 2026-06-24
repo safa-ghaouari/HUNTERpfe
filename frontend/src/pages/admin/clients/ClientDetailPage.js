@@ -2,8 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import AdminLayout from "../../../components/layouts/AdminLayout";
 import {
-  DataTable, DetailRow, EmptyState, ErrorState, FormField, FormSelect,
-  LoadingState, Modal, Panel, StatusPill, useToast,
+  DataTable, DetailRow, EmptyState, ErrorState,
+  LoadingState, Panel, StatusPill, useToast,
 } from "../../../components/PortalShell";
 import { clients } from "../../../api/clientsApi";
 import { assets as assetsApi } from "../../../api/assetsApi";
@@ -15,18 +15,6 @@ function tc(v) {
 function fdt(v) { return v ? new Date(v).toLocaleString() : "—"; }
 
 const TABS = ["overview", "integrations", "alerts", "reports", "assets"];
-
-function downloadText(filename, text, type = "text/plain;charset=utf-8") {
-  const blob = new Blob([text || ""], { type });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
-}
 
 // ── Overview tab ──────────────────────────────────────────────────────────────
 
@@ -66,81 +54,8 @@ function OverviewTab({ client }) {
 
 // ── Client header with at-a-glance counts ─────────────────────────────────────
 
-function AgentConfigModal({ clientId, clientName, onClose }) {
-  const toast = useToast();
-  const [config, setConfig] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [section, setSection] = useState("filebeat_yaml");
-
-  const load = useCallback(() => {
-    setLoading(true);
-    setError("");
-    clients.getAgentConfig(clientId)
-      .then((r) => setConfig(r.data))
-      .catch((err) => setError(err.response?.data?.detail || "Failed to load agent configuration."))
-      .finally(() => setLoading(false));
-  }, [clientId]);
-
-  useEffect(() => { load(); }, [load]);
-
-  const sections = [
-    { value: "filebeat_yaml", label: "Filebeat YAML", filename: "filebeat.yml" },
-    { value: "winlogbeat_yaml", label: "Winlogbeat YAML", filename: "winlogbeat.yml" },
-    { value: "http_push_curl", label: "HTTP push curl", filename: "http-push.sh" },
-    { value: "syslog_instructions", label: "Syslog instructions", filename: "syslog-instructions.txt" },
-  ];
-  const selected = sections.find((item) => item.value === section) || sections[0];
-  const content = config?.[selected.value] || "";
-
-  async function copyCurrent() {
-    try {
-      await navigator.clipboard.writeText(content);
-      toast("Configuration copied.", "success");
-    } catch {
-      toast("Clipboard is unavailable in this browser.", "error");
-    }
-  }
-
-  function downloadCurrent() {
-    const safeName = String(clientName || "client").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "client";
-    downloadText(`${safeName}-${selected.filename}`, content);
-  }
-
-  return (
-    <Modal title="Agent Configuration" subtitle={clientName} onClose={onClose} size="lg">
-      {loading ? <LoadingState /> :
-       error ? <ErrorState label="Could not load agent config." detail={error} onRetry={load} /> :
-       config ? (
-        <>
-          <div className="detail-section" style={{ marginBottom: "1rem" }}>
-            <DetailRow label="Logstash host" value={config.logstash_host} />
-            <DetailRow label="Beats port" value={config.logstash_beats_port} />
-            <DetailRow label="Syslog port" value={config.logstash_syslog_port} />
-            <DetailRow label="HTTP port" value={config.logstash_http_port} />
-          </div>
-          <div style={{ display: "flex", gap: ".5rem", flexWrap: "wrap", alignItems: "flex-end", marginBottom: ".75rem" }}>
-            <FormField label="Package item">
-              <FormSelect value={section} onChange={setSection} options={sections} />
-            </FormField>
-            <button className="portal-button portal-button--secondary portal-button--sm" onClick={copyCurrent}>Copy</button>
-            <button className="portal-button portal-button--primary portal-button--sm" onClick={downloadCurrent}>Download</button>
-          </div>
-          <pre style={{
-            margin: 0, padding: "1rem", borderRadius: 8,
-            background: "var(--surface-2)", color: "var(--text-1)",
-            border: "1px solid var(--border)", overflow: "auto",
-            maxHeight: "46vh", fontSize: ".78rem", lineHeight: 1.5,
-          }}>{content}</pre>
-        </>
-       ) : null}
-    </Modal>
-  );
-}
-
 function ClientHeader({ client, clientId, onBack, onEdit, onSelectTab, refreshKey }) {
   const [counts, setCounts] = useState({ integrations: null, assets: null, alerts: null });
-  const [showAgentConfig, setShowAgentConfig] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -175,13 +90,6 @@ function ClientHeader({ client, clientId, onBack, onEdit, onSelectTab, refreshKe
 
   return (
     <>
-    {showAgentConfig ? (
-      <AgentConfigModal
-        clientId={clientId}
-        clientName={client.name}
-        onClose={() => setShowAgentConfig(false)}
-      />
-    ) : null}
     <div style={{
       display: "flex", flexDirection: "column", gap: "1rem",
       padding: "1.25rem 1.5rem", borderRadius: 10,
@@ -212,7 +120,6 @@ function ClientHeader({ client, clientId, onBack, onEdit, onSelectTab, refreshKe
         </div>
         <div style={{ display: "flex", gap: ".5rem", flexShrink: 0 }}>
           <button className="portal-button portal-button--secondary" onClick={onBack}>All clients</button>
-          <button className="portal-button portal-button--secondary" onClick={() => setShowAgentConfig(true)}>Agent config</button>
           <button className="portal-button portal-button--secondary" onClick={onEdit}>Edit</button>
         </div>
       </div>

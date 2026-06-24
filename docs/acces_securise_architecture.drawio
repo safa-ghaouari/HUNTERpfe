@@ -1,0 +1,121 @@
+<mxfile host="app.diagrams.net" agent="Claude Code" version="24.0.0">
+  <diagram id="acces-securise" name="Accès sécurisé &amp; Connexion clients">
+    <mxGraphModel dx="1426" dy="820" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1500" pageHeight="950" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- Title -->
+        <mxCell id="title" value="Accès sécurisé à la plateforme &amp; connexion des clients" style="text;html=1;align=center;verticalAlign=middle;fontSize=22;fontStyle=1;fontColor=#1F2933;" vertex="1" parent="1">
+          <mxGeometry x="60" y="20" width="1380" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="subtitle" value="Gestion des comptes &#8226; des rôles &#8226; des connecteurs" style="text;html=1;align=center;verticalAlign=middle;fontSize=14;fontColor=#52606D;" vertex="1" parent="1">
+          <mxGeometry x="60" y="58" width="1380" height="26" as="geometry" />
+        </mxCell>
+
+        <!-- Actor -->
+        <mxCell id="actor" value="Admin SOC&#10;/ Client" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fontSize=13;fontStyle=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="70" y="380" width="60" height="110" as="geometry" />
+        </mxCell>
+
+        <!-- ===== Pillar 1: Accès sécurisé ===== -->
+        <mxCell id="p1" value="1 &#8226; Accès sécurisé (Authentification)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E3F0FF;strokeColor=#2E6FB0;fontSize=15;fontStyle=1;verticalAlign=top;arcSize=6;fontColor=#1A4971;spacingTop=10;" vertex="1" parent="1">
+          <mxGeometry x="200" y="120" width="360" height="440" as="geometry" />
+        </mxCell>
+        <mxCell id="p1a" value="POST /auth/login&#10;routes/auth.py" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#2E6FB0;fontSize=12;align=center;" vertex="1" parent="1">
+          <mxGeometry x="230" y="170" width="300" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="p1b" value="JWT — création / vérification du jeton&#10;auth/jwt.py" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#2E6FB0;fontSize=12;align=center;" vertex="1" parent="1">
+          <mxGeometry x="230" y="240" width="300" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="p1c" value="Mots de passe hachés (bcrypt)&#10;auth/password.py" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#2E6FB0;fontSize=12;align=center;" vertex="1" parent="1">
+          <mxGeometry x="230" y="310" width="300" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="p1d" value="RBAC + Casbin (rôles &amp; politiques)&#10;auth/rbac.py &#8226; policy.csv" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#2E6FB0;fontSize=12;align=center;" vertex="1" parent="1">
+          <mxGeometry x="230" y="380" width="300" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="p1e" value="get_current_user_with_rbac(role)&#10;contrôle d'accès par endpoint" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F4F9FF;strokeColor=#2E6FB0;fontSize=12;align=center;fontStyle=2;" vertex="1" parent="1">
+          <mxGeometry x="230" y="450" width="300" height="50" as="geometry" />
+        </mxCell>
+
+        <!-- ===== Pillar 2: Comptes & Rôles ===== -->
+        <mxCell id="p2" value="2 &#8226; Gestion des comptes &amp; des rôles" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E6F7EC;strokeColor=#2E8B57;fontSize=15;fontStyle=1;verticalAlign=top;arcSize=6;fontColor=#1E5E3A;spacingTop=10;" vertex="1" parent="1">
+          <mxGeometry x="600" y="120" width="360" height="440" as="geometry" />
+        </mxCell>
+        <mxCell id="p2a" value="User (role: admin_soc | client)&#10;models/user.py" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#2E8B57;fontSize=12;align=center;" vertex="1" parent="1">
+          <mxGeometry x="630" y="170" width="300" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="p2b" value="Client (compte client)&#10;models/client.py" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#2E8B57;fontSize=12;align=center;" vertex="1" parent="1">
+          <mxGeometry x="630" y="240" width="300" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="p2c" value="POST /admin/clients/provision&#10;crée Client + Utilisateur (1 transaction)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#2E8B57;fontSize=12;align=center;" vertex="1" parent="1">
+          <mxGeometry x="630" y="310" width="300" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="p2d" value="POST /admin/clients/{id}/users&#10;ajout de comptes clients" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#2E8B57;fontSize=12;align=center;" vertex="1" parent="1">
+          <mxGeometry x="630" y="380" width="300" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="p2e" value="Protégé par RBAC : admin_soc requis&#10;routes/clients.py" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EEFBF2;strokeColor=#2E8B57;fontSize=12;align=center;fontStyle=2;" vertex="1" parent="1">
+          <mxGeometry x="630" y="450" width="300" height="50" as="geometry" />
+        </mxCell>
+
+        <!-- ===== Pillar 3: Connecteurs ===== -->
+        <mxCell id="p3" value="3 &#8226; Connecteurs (connexion des clients)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF3E0;strokeColor=#D9822B;fontSize=15;fontStyle=1;verticalAlign=top;arcSize=6;fontColor=#9C5A11;spacingTop=10;" vertex="1" parent="1">
+          <mxGeometry x="1000" y="120" width="380" height="440" as="geometry" />
+        </mxCell>
+        <mxCell id="p3a" value="ConnectorTemplate (catalogue d'outils)&#10;models/connectors.py" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#D9822B;fontSize=12;align=center;" vertex="1" parent="1">
+          <mxGeometry x="1030" y="170" width="320" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="p3b" value="ClientEnvironment + ClientConnector&#10;POST /admin/clients/onboard" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#D9822B;fontSize=12;align=center;" vertex="1" parent="1">
+          <mxGeometry x="1030" y="240" width="320" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="p3c" value="ConnectorAuthProfile (type d'auth)&#10;API_KEY &#8226; BASIC &#8226; BEARER &#8226; OAUTH2" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#D9822B;fontSize=12;align=center;" vertex="1" parent="1">
+          <mxGeometry x="1030" y="310" width="320" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="p3d" value="ConnectorAuthHandler&#10;connectors/auth.py" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF8EF;strokeColor=#D9822B;fontSize=12;align=center;fontStyle=2;" vertex="1" parent="1">
+          <mxGeometry x="1030" y="380" width="320" height="50" as="geometry" />
+        </mxCell>
+
+        <!-- ===== Vault ===== -->
+        <mxCell id="vault" value="🔒 HashiCorp Vault&#10;secrets clients &amp; connecteurs&#10;integrations/vault_client.py" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=14;fillColor=#FDE7E7;strokeColor=#C0392B;fontSize=12;fontColor=#7B241C;align=center;" vertex="1" parent="1">
+          <mxGeometry x="660" y="640" width="240" height="120" as="geometry" />
+        </mxCell>
+
+        <!-- ===== External tools ===== -->
+        <mxCell id="tools" value="Outils de sécurité du client&#10;&#10;Wazuh &#8226; FortiGate &#8226; OpenVAS&#10;Secureworks Taegis XDR &#8226; REST API" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EDE7F6;strokeColor=#6A4FB6;fontSize=13;fontStyle=1;align=center;verticalAlign=middle;arcSize=8;fontColor=#3F2C73;" vertex="1" parent="1">
+          <mxGeometry x="1060" y="640" width="280" height="120" as="geometry" />
+        </mxCell>
+
+        <!-- ===== Flow arrows ===== -->
+        <mxCell id="e1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#2E6FB0;strokeWidth=2;endArrow=block;" edge="1" parent="1" source="actor" target="p1a">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" value="émet le jeton" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#2E6FB0;strokeWidth=2;endArrow=block;fontSize=11;fontColor=#1A4971;" edge="1" parent="1" source="p1a" target="p1b">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" value="vérifie rôle &amp; politique" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#2E6FB0;strokeWidth=2;endArrow=block;fontSize=11;fontColor=#1A4971;" edge="1" parent="1" source="p1b" target="p1d">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e4" value="autorise l'accès admin" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#2E8B57;strokeWidth=2;endArrow=block;fontSize=11;fontColor=#1E5E3A;" edge="1" parent="1" source="p1e" target="p2c">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e5" value="onboarding des connecteurs" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#D9822B;strokeWidth=2;endArrow=block;fontSize=11;fontColor=#9C5A11;" edge="1" parent="1" source="p2c" target="p3b">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e6" value="écrit les secrets" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#C0392B;strokeWidth=2;endArrow=block;dashed=1;fontSize=11;fontColor=#7B241C;" edge="1" parent="1" source="p2c" target="vault">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e7" value="lit les secrets" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#C0392B;strokeWidth=2;endArrow=block;dashed=1;fontSize=11;fontColor=#7B241C;" edge="1" parent="1" source="p3d" target="vault">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e8" value="connexion authentifiée" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#6A4FB6;strokeWidth=2;endArrow=block;fontSize=11;fontColor=#3F2C73;" edge="1" parent="1" source="p3d" target="tools">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Legend -->
+        <mxCell id="legend" value="Légende :  &#8594; flux principal      ⇢ accès secret (Vault)" style="text;html=1;align=left;verticalAlign=middle;fontSize=12;fontColor=#52606D;" vertex="1" parent="1">
+          <mxGeometry x="200" y="800" width="600" height="24" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
